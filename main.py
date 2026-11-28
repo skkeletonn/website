@@ -1704,7 +1704,8 @@ def _login_required_api():
 def drive_page():
     try:
         overrides = flp_store.get_overrides()
-        flps = process_flp_data(flps_data, overrides)
+        drive_ids = flp_store.get_drive_file_ids()
+        flps = process_flp_data(flps_data, overrides, drive_ids)
         counts = defaultdict(int)
         for req in flp_store.list_requests():
             counts[req.get("flp_id")] += 1
@@ -1726,7 +1727,8 @@ def drive_page():
 @app.route('/drive/<flp_id>')
 def drive_detail_page(flp_id):
     overrides = flp_store.get_overrides()
-    flp = get_flp_by_id(flps_data, flp_id, overrides)
+    drive_ids = flp_store.get_drive_file_ids()
+    flp = get_flp_by_id(flps_data, flp_id, overrides, drive_ids)
     if not flp:
         return jsonify({"error": "FLP not found"}), 404
     try:
@@ -1758,7 +1760,7 @@ def drive_download(flp_id):
     gets a valid file, never a corrupt zip. The proxyed file is streamed in
     chunks (never loaded fully into memory) for Render's limited RAM.
     """
-    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides())
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
     if not flp:
         return jsonify({"error": "FLP not found."}), 404
     file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
@@ -2000,7 +2002,8 @@ def drive_admin_page():
     if provided != DRIVE_ADMIN_KEY:
         return render_template('drive_admin.html', authorized=False)
     overrides = flp_store.get_overrides()
-    flps = process_flp_data(flps_data, overrides)
+    drive_ids = flp_store.get_drive_file_ids()
+    flps = process_flp_data(flps_data, overrides, drive_ids)
     pending = flp_store.list_requests(status="pending")
     approved = flp_store.list_requests(status="approved")
     html_content = render_template(
@@ -2097,6 +2100,78 @@ def drive_admin_override_delete():
     flp_id = (data.get("flp_id") or "").strip()
     flp_store.delete_override(flp_id)
     return jsonify({"ok": True})
+
+
+@app.route('/api/drive/admin/import-ids', methods=['POST'])
+def drive_admin_import_ids():
+    """Bulk-import per-FLP Drive file IDs from a pasted list.
+
+    Accepts lines in any of these formats (one per line, blank lines ignored):
+      filename, drive_id
+      filename drive_id
+      filename=drive_id
+      https://drive.google.com/file/d/<drive_id>/view
+      https://drive.google.com/file/d/<drive_id>/preview
+
+    Matches filenames case-insensitively against the catalog. Existing mappings
+    are replaced. Returns how many were matched vs. skipped.
+    """
+    if not DRIVE_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "Drive admin is not configured."}), 404
+    data = request.get_json(silent=True) or {}
+    if (data.get("key") or "") != DRIVE_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "Invalid admin key."}), 403
+
+    raw = (data.get("text") or "").strip()
+    if not raw:
+        return jsonify({"ok": False, "error": "Nothing to import."}), 400
+
+    # Build a case-insensitive filename -> flp_id lookup from the catalog.
+    name_to_id = {}
+    for flp in flps_data:
+        name_to_id[flp.get("filename", "").strip().lower()] = flp.get("id") or flp.get("filename", "")
+
+    mapping = {}
+    skipped = []
+    import re
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        # Pull a Drive file ID out of a URL if present.
+        url_match = re.search(r'/file/d/([A-Za-z0-9_-]+)', line)
+        if url_match:
+            drive_id = url_match.group(1)
+            # filename is whatever precedes the URL, stripped of the URL host.
+            prefix = line[:url_match.start()]
+            # drop a leading "https://drive.google.com" or similar if the URL
+            # was on its own with a filename separated by whitespace
+            prefix = re.split(r'https?://', prefix)[0] if 'http' in prefix else prefix
+            filename = prefix.strip().rstrip(",").strip()
+        else:
+            # split on common separators
+            parts = re.split(r'[,\t=]|\s{2,}', line)
+            if len(parts) >= 2:
+                filename = parts[0].strip()
+                drive_id = parts[1].strip()
+            else:
+                skipped.append(line)
+                continue
+        if not filename or not drive_id:
+            skipped.append(line)
+            continue
+        flp_id = name_to_id.get(filename.lower())
+        if not flp_id:
+            skipped.append(line)
+            continue
+        mapping[flp_id] = drive_id
+
+    if not mapping:
+        return jsonify({"ok": False, "error": "No lines matched a project filename. Check the format.",
+                        "matched": 0, "skipped": skipped}), 400
+
+    flp_store.set_drive_file_ids(mapping)
+    return jsonify({"ok": True, "matched": len(mapping), "skipped": skipped})
 
 
 def _soundcloud_artwork(url):
