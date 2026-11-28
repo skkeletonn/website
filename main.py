@@ -22,6 +22,8 @@ from image_tools import (
     rotate_endpoint, format_endpoint, remove_bg_endpoint,
 )
 from scripts_data import scripts_data, process_script_data
+from flps_data import flps_data, FLP_CATEGORIES, process_flp_data, get_flp_by_id, FLP_DRIVE_FILE_ID
+import flp_store
 import sys as _sys, os as _os
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'templates'))
 from projects_data import projects, project_categories, process_projects_data, get_spotlight_projects
@@ -1652,6 +1654,309 @@ def submit_suggestion_route():
 
     _suggestion_history[ip].append(now)
     return jsonify({"ok": True})
+
+
+# ==========================================================================
+# FLP ARCHIVE
+# ==========================================================================
+
+FLP_REQUEST_KINDS = {
+    "name":       {"label": "NAME CHANGE",  "points": 10, "color": 0xC77DFF, "placeholder": "Proposed real name for this FLP"},
+    "cover":      {"label": "COVER IMAGE",  "points": 15, "color": 0x4CC9F0, "placeholder": "Direct image URL (imgur, etc.)"},
+    "soundcloud": {"label": "SOUNDCLOUD",   "points": 15, "color": 0xFFD166, "placeholder": "https://soundcloud.com/..."},
+}
+FLP_IP_COOLDOWN_SECONDS = 20
+FLP_IP_HOURLY_CAP = 10
+FLP_UID_DAILY_CAP = 12
+
+_flp_request_history = defaultdict(list)
+
+
+def _flp_client_ip():
+    fwd = request.headers.get("X-Forwarded-For", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.remote_addr or "unknown"
+
+
+@app.route('/flps')
+def flps_page():
+    try:
+        overrides = flp_store.get_overrides()
+        flps = process_flp_data(flps_data, overrides)
+        # Request counts per FLP (shown as the "comments" count on cards)
+        counts = defaultdict(int)
+        for req in flp_store.list_requests():
+            counts[req.get("flp_id")] += 1
+        html_content = render_template(
+            'flps.html',
+            flps=flps,
+            categories=FLP_CATEGORIES,
+            drive_file_id=FLP_DRIVE_FILE_ID,
+            request_counts=dict(counts),
+            leaderboard=flp_store.get_leaderboard(limit=10),
+        )
+        return inject_meta_tags(html_content, FLP_META_TAGS)
+    except Exception as e:
+        logger.error(f"flps.html render failed: {e}")
+        return jsonify({"error": "FLP archive not found"}), 404
+
+
+@app.route('/flps/<flp_id>')
+def flp_detail_page(flp_id):
+    overrides = flp_store.get_overrides()
+    flp = get_flp_by_id(flps_data, flp_id, overrides)
+    if not flp:
+        return jsonify({"error": "FLP not found"}), 404
+    try:
+        requests_for_flp = flp_store.list_requests(flp_id=flp_id)
+        html_content = render_template(
+            'flp_detail.html',
+            flp=flp,
+            requests=requests_for_flp,
+            drive_file_id=FLP_DRIVE_FILE_ID,
+            request_kinds=FLP_REQUEST_KINDS,
+        )
+        return inject_meta_tags(html_content, FLP_DETAIL_META_TAGS)
+    except Exception as e:
+        logger.error(f"flp_detail.html render failed: {e}")
+        return jsonify({"error": "FLP not found"}), 404
+
+
+@app.route('/api/flps/request', methods=['POST'])
+def submit_flp_request():
+    if not SUGGESTION_WEBHOOK_URL:
+        return jsonify({"ok": False, "error": "Requests are not configured on the server."}), 503
+
+    data = request.get_json(silent=True) or {}
+    flp_id = (data.get("flp_id") or "").strip()
+    kind = (data.get("kind") or "").strip()
+    value = (data.get("value") or "").strip()
+    notes = (data.get("notes") or "").strip()
+    uid = (data.get("uid") or "").strip()[:64]
+    username = (data.get("username") or "").strip()[:40]
+
+    if not flp_id or not uid or not username:
+        return jsonify({"ok": False, "error": "Missing FLP, username, or client id."}), 400
+    if kind not in FLP_REQUEST_KINDS:
+        return jsonify({"ok": False, "error": "Unknown request type."}), 400
+    if not value:
+        return jsonify({"ok": False, "error": "Add something to the request."}), 400
+    if len(value) > 500:
+        return jsonify({"ok": False, "error": "That value is too long (500 chars max)."}), 400
+
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides())
+    if not flp:
+        return jsonify({"ok": False, "error": "FLP not found."}), 404
+
+    # IP rate limit (same pattern as /api/suggestion)
+    ip = _flp_client_ip()
+    now = time.time()
+    history = [t for t in _flp_request_history[ip] if now - t < 3600]
+    _flp_request_history[ip] = history
+    if history and now - history[-1] < FLP_IP_COOLDOWN_SECONDS:
+        wait = int(FLP_IP_COOLDOWN_SECONDS - (now - history[-1]))
+        return jsonify({"ok": False, "error": f"Slow down — try again in {wait}s."}), 429
+    if len(history) >= FLP_IP_HOURLY_CAP:
+        return jsonify({"ok": False, "error": "Hourly limit hit. Try again later."}), 429
+
+    # Per-user daily cap so points can't be farmed
+    if flp_store.request_count_today(uid) >= FLP_UID_DAILY_CAP:
+        return jsonify({"ok": False, "error": "Daily request limit hit. Try again tomorrow."}), 429
+
+    meta = FLP_REQUEST_KINDS[kind]
+    embed = {
+        "title": f"FLP Request — {meta['label']}",
+        "description": f"**FLP:** `{flp['filename']}` — {flp['display_name']}\n"
+                       f"**{meta['label']}:** {value}\n"
+                       f"**By:** {username}\n"
+                       f"**Notes:** {notes or '—'}",
+        "color": meta["color"],
+        "timestamp": datetime.utcnow().isoformat(),
+    }
+
+    try:
+        r = requests.post(
+            SUGGESTION_WEBHOOK_URL,
+            json={"username": "vadrifts", "embeds": [embed]},
+            timeout=8,
+        )
+        if r.status_code >= 300:
+            logger.warning(f"FLP request webhook returned {r.status_code}: {r.text[:200]}")
+            return jsonify({"ok": False, "error": "Discord didn't accept that. Try again."}), 502
+    except requests.RequestException as exc:
+        logger.exception(f"FLP request webhook failed: {exc}")
+        return jsonify({"ok": False, "error": "Could not reach Discord. Try again."}), 502
+
+    rid = flp_store.add_request(
+        flp_id, kind, value, notes, username, uid, meta["points"]
+    )
+    if rid is None:
+        return jsonify({"ok": False, "error": "Could not save the request."}), 500
+
+    # Points are awarded on submission (Genius-style); approval bonus comes later.
+    flp_store.award_points(uid, username, meta["points"])
+    _flp_request_history[ip].append(now)
+    return jsonify({"ok": True, "points": meta["points"], "request_id": rid})
+
+
+@app.route('/api/flps/points', methods=['GET', 'POST'])
+def flp_points_route():
+    uid = ""
+    username = ""
+    if request.method == 'POST':
+        data = request.get_json(silent=True) or {}
+        uid = (data.get("uid") or "").strip()[:64]
+        username = (data.get("username") or "").strip()[:40]
+        if not uid or not username:
+            return jsonify({"ok": False, "error": "Missing uid or username."}), 400
+    else:
+        uid = (request.args.get("uid") or "").strip()[:64]
+        username = (request.args.get("username") or "").strip()[:40]
+        if not uid:
+            return jsonify({"ok": False, "error": "Missing uid."}), 400
+    entry = flp_store.get_points(uid)
+    if request.method == 'POST' and entry.get("points", 0) == 0:
+        # First time we see this uid: register the username they chose.
+        flp_store.award_points(uid, username, 0)
+        entry = flp_store.get_points(uid)
+    return jsonify({"ok": True, "username": entry.get("username", ""), "points": entry.get("points", 0)})
+
+
+@app.route('/api/flps/leaderboard')
+def flp_leaderboard_route():
+    return jsonify({"ok": True, "leaderboard": flp_store.get_leaderboard()})
+
+
+FLP_ADMIN_KEY = os.environ.get("FLP_ADMIN_KEY", "")
+
+
+@app.route('/flps/admin')
+def flp_admin_page():
+    if not FLP_ADMIN_KEY:
+        return jsonify({"error": "FLP admin is not configured."}), 404
+    provided = request.args.get("key", "")
+    if provided != FLP_ADMIN_KEY:
+        return render_template('flp_admin.html', authorized=False)
+    overrides = flp_store.get_overrides()
+    flps = process_flp_data(flps_data, overrides)
+    pending = flp_store.list_requests(status="pending")
+    approved = flp_store.list_requests(status="approved")
+    html_content = render_template(
+        'flp_admin.html',
+        authorized=True,
+        flps=flps,
+        pending=pending,
+        approved=approved,
+        request_kinds=FLP_REQUEST_KINDS,
+    )
+    return inject_meta_tags(html_content, FLP_ADMIN_META_TAGS)
+
+
+@app.route('/api/flps/admin/decide', methods=['POST'])
+def flp_admin_decide():
+    if not FLP_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "FLP admin is not configured."}), 404
+    data = request.get_json(silent=True) or {}
+    if (data.get("key") or "") != FLP_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "Invalid admin key."}), 403
+
+    rid = data.get("request_id")
+    decision = data.get("decision")
+    if decision not in ("approve", "reject"):
+        return jsonify({"ok": False, "error": "Invalid decision."}), 400
+
+    pending = flp_store.list_requests(status="pending")
+    req = next((r for r in pending if r.get("id") == rid), None)
+    if not req:
+        return jsonify({"ok": False, "error": "Request not found or already handled."}), 404
+
+    flp_store.set_request_status(rid, "approved" if decision == "approve" else "rejected")
+
+    if decision == "approve":
+        # Apply the change as an override.
+        flp_id = req["flp_id"]
+        override = {}
+        if req["kind"] == "name":
+            override["name"] = req["value"]
+        elif req["kind"] == "cover":
+            override["cover"] = req["value"]
+        elif req["kind"] == "soundcloud":
+            override["soundcloud"] = req["value"]
+            # Pull the SoundCloud artwork and use it as the cover too.
+            try:
+                art = _soundcloud_artwork(req["value"])
+                if art:
+                    override["cover"] = art
+            except Exception as e:
+                logger.warning(f"SoundCloud artwork fetch failed: {e}")
+        flp_store.save_override(flp_id, override)
+        # Approval bonus for the requester.
+        bonus = 10
+        if req.get("requester_uid"):
+            flp_store.award_points(req["requester_uid"], req.get("requester") or "contributor", bonus)
+        return jsonify({"ok": True, "applied": override, "bonus": bonus})
+
+    return jsonify({"ok": True})
+
+
+@app.route('/api/flps/admin/override', methods=['POST'])
+def flp_admin_override():
+    if not FLP_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "FLP admin is not configured."}), 404
+    data = request.get_json(silent=True) or {}
+    if (data.get("key") or "") != FLP_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "Invalid admin key."}), 403
+
+    flp_id = (data.get("flp_id") or "").strip()
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides())
+    if not flp:
+        return jsonify({"ok": False, "error": "FLP not found."}), 404
+
+    override = {}
+    if "name" in data:
+        override["name"] = (data.get("name") or "").strip() or None
+    if "cover" in data:
+        override["cover"] = (data.get("cover") or "").strip() or None
+    if "soundcloud" in data:
+        override["soundcloud"] = (data.get("soundcloud") or "").strip() or None
+    if "has_instrumental" in data:
+        override["has_instrumental"] = bool(data.get("has_instrumental"))
+    if not override:
+        return jsonify({"ok": False, "error": "Nothing to change."}), 400
+
+    flp_store.save_override(flp_id, override)
+    return jsonify({"ok": True, "override": override})
+
+
+@app.route('/api/flps/admin/override/delete', methods=['POST'])
+def flp_admin_override_delete():
+    if not FLP_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "FLP admin is not configured."}), 404
+    data = request.get_json(silent=True) or {}
+    if (data.get("key") or "") != FLP_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "Invalid admin key."}), 403
+    flp_id = (data.get("flp_id") or "").strip()
+    flp_store.delete_override(flp_id)
+    return jsonify({"ok": True})
+
+
+def _soundcloud_artwork(url):
+    """Fetch artwork for a SoundCloud track via the public oEmbed endpoint."""
+    if not url or "soundcloud.com" not in url:
+        return None
+    try:
+        r = requests.get(
+            "https://soundcloud.com/oembed",
+            params={"url": url, "format": "json"},
+            timeout=8,
+        )
+        if r.status_code == 200:
+            return r.json().get("thumbnail_url")
+    except Exception:
+        pass
+    return None
+
 
 if __name__ == '__main__':
     port = int(os.environ.get("PORT", 5000))
