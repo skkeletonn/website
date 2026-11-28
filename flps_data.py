@@ -1650,9 +1650,10 @@ def _slugify(fn):
     return s
 
 
-def process_flp_data(flps, overrides=None):
-    """Normalize catalog entries and merge approved overrides on top."""
+def process_flp_data(flps, overrides=None, drive_ids=None):
+    """Normalize catalog entries and merge approved overrides + Drive file IDs."""
     overrides = overrides or {}
+    drive_ids = drive_ids or {}
     processed = []
     for flp in flps:
         ov = overrides.get(flp.get("id")) or {}
@@ -1660,6 +1661,8 @@ def process_flp_data(flps, overrides=None):
         has_inst = ov.get("has_instrumental", flp.get("has_instrumental", False))
         cover = ov.get("cover") or flp.get("cover")
         sc = ov.get("soundcloud") or flp.get("soundcloud")
+        # Per-project Drive file ID if set; otherwise fall back to the whole zip.
+        fid = drive_ids.get(flp.get("id")) or ov.get("drive_id") or flp.get("drive_id") or FLP_DRIVE_FILE_ID
         processed.append({
             "id": flp.get("id") or _slugify(flp.get("filename", "")),
             "filename": flp.get("filename", ""),
@@ -1670,14 +1673,14 @@ def process_flp_data(flps, overrides=None):
             "category": "instrumental" if has_inst else "song",
             "cover": cover,
             "soundcloud": sc,
-            "drive_id": ov.get("drive_id") or flp.get("drive_id") or FLP_DRIVE_FILE_ID,
+            "drive_id": fid,
         })
     processed.sort(key=lambda f: (f["needs_name"], f["display_name"].lower()))
     return processed
 
 
-def get_flp_by_id(flps, flp_id, overrides=None):
-    for flp in process_flp_data(flps, overrides):
+def get_flp_by_id(flps, flp_id, overrides=None, drive_ids=None):
+    for flp in process_flp_data(flps, overrides, drive_ids):
         if flp["id"] == flp_id:
             return flp
     return None
