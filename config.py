@@ -120,6 +120,27 @@ MIRROR_META_TAGS = make_meta(
     keywords="mirror image, flip image, flip horizontal, flip vertical, image mirror, reverse image"
 )
 
+FLP_META_TAGS = make_meta(
+    "Skeleton FLP Archive — FL Studio Projects | Vadrifts",
+    "Browse the full archive of Skeleton FLPs - FL Studio projects with instrumentals, cover art, and SoundCloud links. Request name changes, covers, and tracks to earn points.",
+    "/flps",
+    override_title=True,
+    keywords="flp archive, fl studio projects, skeleton flps, instrumentals, flp downloads, music projects"
+)
+FLP_DETAIL_META_TAGS = make_meta(
+    "Skeleton FLP — FL Studio Project | Vadrifts",
+    "Open an individual Skeleton FLP: download the FL Studio project, instrumentals, cover art and SoundCloud links, or submit a request to improve it.",
+    "/flps",
+    override_title=True,
+    keywords="flp, fl studio project, skeleton flp, instrumental, flp download"
+)
+FLP_ADMIN_META_TAGS = make_meta(
+    "FLP Admin — Requests | Vadrifts",
+    "Review and approve FLP archive requests.",
+    "/flps/admin",
+    override_title=True,
+)
+
 CONVERTER_TOOL_META = {
     "/converter": CONVERTER_META_TAGS,
     "/convert": CONVERT_META_TAGS,
