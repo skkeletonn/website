@@ -8,7 +8,7 @@ import requests
 import threading
 from utils import inject_meta_tags, server_pinger
 from functools import wraps
-from flask import Flask, request, jsonify, send_file, redirect, send_from_directory, make_response, render_template, session
+from flask import Flask, request, jsonify, send_file, redirect, send_from_directory, make_response, render_template, session, Response
 from datetime import datetime, timedelta
 from collections import defaultdict
 from urllib.parse import urlparse
@@ -1747,18 +1747,24 @@ def drive_detail_page(flp_id):
 
 @app.route('/drive/download/<flp_id>')
 def drive_download(flp_id):
-    """Stream the FLP straight through the site so the download always works.
+    """Download an FLP. Try to proxy it through the site; if that fails,
+    redirect to Google Drive so the browser completes the download itself.
 
     Google Drive shows a "virus scan warning" confirm page for large files.
-    We follow that two-step flow: fetch the page, extract the confirm token,
-    then resubmit the POST that actually returns the file bytes.
+    We attempt the two-step flow (fetch page, extract token, resubmit). But if
+    the proxy can't get the real file bytes (HTML confirm/quota/error page,
+    network failure, etc.), we NEVER serve that HTML as a .zip - we redirect
+    the browser to Drive's own download URL instead. That way the user always
+    gets a valid file, never a corrupt zip. The proxyed file is streamed in
+    chunks (never loaded fully into memory) for Render's limited RAM.
     """
     flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides())
     if not flp:
         return jsonify({"error": "FLP not found."}), 404
     file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
     filename = (flp.get("filename") or "flp") + ".zip"
-    base_url = f"https://drive.usercontent.google.com/download?id={file_id}&export=download"
+    # The URL the browser is sent to if the proxy can't fetch the file.
+    drive_url = f"https://drive.usercontent.google.com/download?id={file_id}&export=download"
 
     sess = requests.Session()
     sess.headers.update({
@@ -1766,61 +1772,98 @@ def drive_download(flp_id):
                       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
     })
 
+    resp = None
     try:
         # Step 1: initial GET. Small files come back as the file; large files
         # come back as an HTML confirm page containing a form + token.
-        resp = sess.get(base_url, timeout=60, allow_redirects=True)
+        resp = sess.get(drive_url, stream=True, timeout=60, allow_redirects=True)
         resp.raise_for_status()
 
         ct = resp.headers.get("Content-Type", "")
         if "text/html" in ct and "<form" in resp.text:
-            # Step 2: parse the confirm form and POST it to get the real file.
+            # Step 2: parse the confirm form and GET it again to get the file.
             confirm = _parse_drive_confirm(resp.text)
+            resp.close()
+            resp = None
             if confirm is None:
-                logger.error(f"Drive confirm page unreadable for {flp_id}")
-                return jsonify({"error": "Google Drive didn't return a download. Try the Drive link."}), 502
-            action = confirm.get("action") or base_url
-            # Google's confirm form is a GET: the token goes in the query string.
-            params = {"id": file_id}
-            if confirm.get("confirm"):
-                params["confirm"] = confirm["confirm"]
-            resp = sess.get(action, params=params, timeout=120, allow_redirects=True)
+                logger.warning(f"Drive confirm page unreadable for {flp_id}, redirecting to Drive")
+                return redirect(drive_url, code=302)
+            action = confirm.get("action") or drive_url
+            # Google's confirm form is a GET: all hidden fields (id, export,
+            # confirm, uuid) go in the query string. uuid is required.
+            params = dict(confirm.get("params") or {})
+            if "id" not in params:
+                params["id"] = file_id
+            resp = sess.get(action, params=params, stream=True, timeout=120, allow_redirects=True)
             resp.raise_for_status()
     except requests.RequestException as exc:
-        logger.error(f"Drive download fetch failed for {flp_id}: {exc}")
-        return jsonify({"error": "Could not reach Google Drive. Try the Drive link instead."}), 502
+        logger.warning(f"Drive download fetch failed for {flp_id}: {exc}, redirecting to Drive")
+        if resp is not None:
+            try:
+                resp.close()
+            except Exception:
+                pass
+        return redirect(drive_url, code=302)
 
-    total = resp.headers.get("Content-Length")
+    # Validate: if the response is still HTML (confirm/quota/error page), the
+    # proxy didn't get the real file. Redirect to Drive so the browser gets it.
+    final_ct = resp.headers.get("Content-Type", "")
+    if "text/html" in final_ct:
+        logger.warning(f"Drive download returned HTML for {flp_id} (ct={final_ct}), redirecting to Drive")
+        try:
+            resp.close()
+        except Exception:
+            pass
+        return redirect(drive_url, code=302)
+
     resp_headers = {
         "Content-Disposition": f'attachment; filename="{filename}"',
         "Content-Type": resp.headers.get("Content-Type", "application/octet-stream"),
         "Cache-Control": "no-store",
     }
+    total = resp.headers.get("Content-Length")
     if total:
         resp_headers["Content-Length"] = total
-    try:
-        return make_response(resp.content, 200, resp_headers)
-    except Exception as e:
-        logger.error(f"Drive download stream failed for {flp_id}: {e}")
-        return jsonify({"error": "Download failed."}), 502
+
+    def generate():
+        try:
+            for chunk in resp.iter_content(chunk_size=65536):
+                if chunk:
+                    yield chunk
+        finally:
+            resp.close()
+
+    return Response(generate(), status=200, headers=resp_headers)
 
 
 def _parse_drive_confirm(html):
-    """Extract the action URL + confirm token from Google Drive's confirm page."""
+    """Extract the action URL + all hidden form fields from Drive's confirm page.
+
+    Google's confirm form includes id, export, confirm, and a uuid field - the
+    uuid is required for the second request to actually return the file.
+    """
     import re
+    from urllib.parse import urlencode
+
     action = None
     m = re.search(r'<form[^>]*action="([^"]+)"', html, re.IGNORECASE)
     if m:
         action = m.group(1).replace("&amp;", "&")
-    confirm = None
-    m = re.search(r'name="confirm"[^>]*value="([^"]+)"', html, re.IGNORECASE)
-    if not m:
-        m = re.search(r'value="([^"]+)"[^>]*name="confirm"', html, re.IGNORECASE)
-    if m:
-        confirm = m.group(1)
-    if not action and not confirm:
+
+    # Collect every hidden input's name=value pair from the confirm form.
+    fields = {}
+    for tag in re.finditer(r'<input[^>]*>', html, re.IGNORECASE):
+        tag_html = tag.group(0)
+        name = re.search(r'name="([^"]+)"', tag_html, re.IGNORECASE)
+        value = re.search(r'value="([^"]*)"', tag_html, re.IGNORECASE)
+        if name and value:
+            fields[name.group(1)] = value.group(1)
+
+    # Only keep the fields the confirm endpoint actually needs.
+    keep = {k: fields[k] for k in ("id", "export", "confirm", "uuid") if k in fields}
+    if not action and not keep:
         return None
-    return {"action": action, "confirm": confirm}
+    return {"action": action, "params": keep}
 
 @app.route('/api/drive/request', methods=['POST'])
 def submit_drive_request():
