@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ flp.display_name }} — Skeleton FLP | Vadrifts</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
+  <link rel="shortcut icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #f4f5f7;
+      --card: #ffffff;
+      --border: #e4e7eb;
+      --text: #1c2024;
+      --muted: #6b7280;
+      --accent: #10b981;
+      --accent-dark: #059669;
+      --accent-soft: #ecfdf5;
+      --purple: #7c3aed;
+      --purple-soft: #f3eeff;
+      --amber: #b45309;
+      --amber-soft: #fef3c7;
+      --radius: 14px;
+    }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    .flp-detail-wrap { max-width: 860px; margin: 0 auto; padding: 28px 20px 60px; }
+
+    .flp-back {
+      display: inline-flex; align-items: center; gap: 6px;
+      color: var(--muted); font-size: 14px; font-weight: 600;
+      text-decoration: none; margin-bottom: 18px;
+      transition: color .15s;
+    }
+    .flp-back:hover { color: var(--text); }
+    .flp-back svg { width: 16px; height: 16px; }
+
+    /* post card */
+    .flp-post {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .flp-post-head {
+      padding: 20px 22px 14px;
+    }
+    .flp-post-title {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+      word-break: break-word;
+    }
+    .flp-post-meta {
+      display: flex; align-items: center; gap: 8px;
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .flp-post-meta .dot { width: 4px; height: 4px; border-radius: 50%; background: #c3c8d1; }
+    .flp-badge {
+      font-size: 10px; font-weight: 700; letter-spacing: .04em;
+      padding: 4px 8px; border-radius: 6px; white-space: nowrap;
+    }
+    .badge-inst { background: var(--purple-soft); color: var(--purple); }
+    .badge-name { background: var(--amber-soft); color: var(--amber); }
+    .badge-sc { background: #e0f2fe; color: #0369a1; }
+
+    .flp-preview-big {
+      margin: 0 22px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: linear-gradient(135deg, #1e1b4b, #312e81);
+      aspect-ratio: 16 / 9;
+      display: grid;
+      place-items: center;
+    }
+    .flp-preview-big img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .flp-preview-ph { color: #6d6fa8; text-align: center; padding: 16px; }
+    .flp-preview-ph .fn {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 14px; color: #a5a8d8; word-break: break-all;
+    }
+    .flp-preview-ph .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 8px; }
+
+    .flp-post-foot {
+      padding: 16px 22px;
+      border-top: 1px solid #f0f1f4;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .flp-dl-btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: var(--accent); color: #fff;
+      font-size: 14px; font-weight: 700;
+      padding: 11px 22px; border-radius: 9px;
+      text-decoration: none;
+      transition: background .15s;
+    }
+    .flp-dl-btn:hover { background: var(--accent-dark); }
+    .flp-dl-btn svg { width: 16px; height: 16px; }
+    .flp-drive-link {
+      font-size: 13px; color: var(--muted); font-weight: 600;
+      text-decoration: none;
+    }
+    .flp-drive-link:hover { color: var(--text); text-decoration: underline; }
+    .flp-sc-embed { margin: 0 22px; }
+    .flp-sc-embed iframe { width: 100%; height: 120px; border: 0; border-radius: 12px; }
+
+    /* sections */
+    .flp-section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      margin-top: 20px;
+    }
+    .flp-section h2 {
+      font-size: 15px; font-weight: 800; letter-spacing: -0.01em;
+      margin-bottom: 4px;
+    }
+    .flp-section .sub { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+
+    .flp-req-list { display: flex; flex-direction: column; gap: 10px; }
+    .flp-req-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 13px;
+    }
+    .flp-req-item .req-top {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      margin-bottom: 4px;
+    }
+    .flp-req-kind {
+      font-size: 10px; font-weight: 700; letter-spacing: .04em;
+      padding: 3px 7px; border-radius: 5px;
+      background: #eef2ff; color: #4338ca;
+    }
+    .flp-req-kind.k-cover { background: #e0f2fe; color: #0369a1; }
+    .flp-req-kind.k-soundcloud { background: #fef3c7; color: #b45309; }
+    .flp-req-status {
+      font-size: 11px; font-weight: 700;
+      padding: 3px 7px; border-radius: 5px;
+      background: #f0f1f4; color: var(--muted);
+    }
+    .flp-req-status.pending { background: var(--amber-soft); color: var(--amber); }
+    .flp-req-status.approved { background: var(--accent-soft); color: var(--accent-dark); }
+    .flp-req-status.rejected { background: #fee2e2; color: #b91c1c; }
+    .flp-req-value { word-break: break-word; font-weight: 600; }
+    .flp-req-meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .flp-req-empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
+
+    /* request forms */
+    .flp-forms { display: flex; flex-direction: column; gap: 14px; }
+    .flp-form {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .flp-form-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .flp-form-head h3 { font-size: 14px; font-weight: 700; }
+    .flp-form-pts {
+      font-size: 11px; font-weight: 700;
+      color: var(--accent-dark);
+      background: var(--accent-soft);
+      padding: 3px 8px; border-radius: 6px;
+      white-space: nowrap;
+    }
+    .flp-form input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+      font-family: inherit;
+      color: var(--text);
+      outline: none;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .flp-form input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .flp-form .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .flp-form button {
+      margin-top: 10px;
+      width: 100%;
+      padding: 10px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background .15s;
+    }
+    .flp-form button:hover { background: var(--accent-dark); }
+    .flp-form button:disabled { opacity: .6; cursor: default; }
+
+    .flp-toast {
+      position: fixed;
+      bottom: 26px; left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: #1c2024; color: #fff;
+      padding: 12px 22px; border-radius: 10px;
+      font-size: 14px; font-weight: 600;
+      box-shadow: 0 10px 30px rgba(0,0,0,.3);
+      opacity: 0; transition: transform .25s, opacity .25s;
+      z-index: 300; max-width: 90vw;
+    }
+    .flp-toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    .flp-toast.err { background: #b91c1c; }
+
+    @media (max-width: 640px) {
+      .flp-post-title { font-size: 18px; }
+      .flp-detail-wrap { padding: 20px 14px 40px; }
+    }
+  </style>
+</head>
+<body>
+  {% include '_navbar.html' %}
+
+  <div class="flp-detail-wrap">
+    <a class="flp-back" href="/flps">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+      Back to FLP archive
+    </a>
+
+    <article class="flp-post">
+      <div class="flp-post-head">
+        <h1 class="flp-post-title">{{ flp.display_name }}</h1>
+        <div class="flp-post-meta">
+          <span>{{ flp.filename }}</span>
+          <span class="dot"></span>
+          <span>by skeleton</span>
+          <span class="dot"></span>
+          <span>FL Studio project</span>
+          {% if flp.needs_name %}<span class="flp-badge badge-name">needs name</span>
+          {% elif flp.has_instrumental %}<span class="flp-badge badge-inst">instrumental</span>{% endif %}
+          {% if flp.soundcloud %}<span class="flp-badge badge-sc">soundcloud</span>{% endif %}
+        </div>
+      </div>
+
+      <div class="flp-preview-big">
+        {% if flp.cover %}
+        <img src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">
+        {% else %}
+        <div class="flp-preview-ph">
+          <div class="lbl">FLP preview</div>
+          <div class="fn">{{ flp.filename }}</div>
+        </div>
+        {% endif %}
+      </div>
+
+      {% if flp.soundcloud %}
+      <div class="flp-sc-embed">
+        <iframe src="https://w.soundcloud.com/player/?url={{ flp.soundcloud|urlencode }}&color=%237c3aed&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true" allow="autoplay" title="SoundCloud player"></iframe>
+      </div>
+      {% endif %}
+
+      <div class="flp-post-foot">
+        <a class="flp-dl-btn" href="https://drive.usercontent.google.com/download?id={{ drive_file_id }}&export=download" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Download FLP
+        </a>
+        <a class="flp-drive-link" href="https://drive.google.com/file/d/{{ drive_file_id }}/view" target="_blank" rel="noopener">View in Drive</a>
+      </div>
+    </article>
+
+    {% if flp.has_instrumental %}
+    <div class="flp-section">
+      <h2>🎼 Instrumental included</h2>
+      <div class="sub">This FLP contains an instrumental version of the track.</div>
+    </div>
+    {% endif %}
+
+    <div class="flp-section">
+      <h2>💬 Requests ({{ requests|length }})</h2>
+      <div class="sub">Name changes, covers, and SoundCloud links are verified before they go live.</div>
+      {% if requests %}
+      <div class="flp-req-list">
+        {% for req in requests %}
+        <div class="flp-req-item">
+          <div class="req-top">
+            <span class="flp-req-kind {% if req.kind == 'cover' %}k-cover{% elif req.kind == 'soundcloud' %}k-soundcloud{% endif %}">{{ request_kinds[req.kind].label if req.kind in request_kinds else req.kind }}</span>
+            <span class="flp-req-status {{ req.status }}">{{ req.status }}</span>
+          </div>
+          <div class="flp-req-value">{{ req.value }}</div>
+          {% if req.notes %}<div class="flp-req-meta">Notes: {{ req.notes }}</div>{% endif %}
+          <div class="flp-req-meta">by {{ req.requester or 'anonymous' }} · +{{ req.points }} pts</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="flp-req-empty">No requests yet — be the first to suggest a change.</div>
+      {% endif %}
+    </div>
+
+    <div class="flp-section">
+      <h2>✏️ Request a change</h2>
+      <div class="sub">Submit a request and earn points when it gets verified.</div>
+      <div class="flp-forms">
+        <form class="flp-form" id="reqFormName">
+          <div class="flp-form-head">
+            <h3>Name change</h3>
+            <span class="flp-form-pts">+{{ request_kinds['name'].points }} pts</span>
+          </div>
+          <input type="text" name="value" placeholder="The real song name, e.g. happy new years eves people" maxlength="500">
+          <div class="note">Propose the proper name for this FLP. It goes live once verified.</div>
+          <button type="submit">Request name change</button>
+        </form>
+
+        <form class="flp-form" id="reqFormCover">
+          <div class="flp-form-head">
+            <h3>🖼️ Cover image</h3>
+            <span class="flp-form-pts">+{{ request_kinds['cover'].points }} pts</span>
+          </div>
+          <input type="text" name="value" placeholder="Direct image URL, e.g. https://i.imgur.com/...png" maxlength="500">
+          <div class="note">Link a direct image URL for the cover art.</div>
+          <button type="submit">Request cover image</button>
+        </form>
+
+        <form class="flp-form" id="reqFormSc">
+          <div class="flp-form-head">
+            <h3>🎵 SoundCloud URL</h3>
+            <span class="flp-form-pts">+{{ request_kinds['soundcloud'].points }} pts</span>
+          </div>
+          <input type="text" name="value" placeholder="https://soundcloud.com/user/track" maxlength="500">
+          <div class="note">SoundCloud artwork is pulled automatically and used as the cover.</div>
+          <button type="submit">Request SoundCloud link</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="flp-toast" id="flpToast"></div>
+
+  <script>
+    (function () {
+      var FLP_ID = {{ flp.id|tojson }};
+      var UID_KEY = 'flp_uid';
+      var NAME_KEY = 'flp_username';
+      function getUid() {
+        var uid = localStorage.getItem(UID_KEY);
+        if (!uid) {
+          uid = 'u-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+          localStorage.setItem(UID_KEY, uid);
+        }
+        return uid;
+      }
+      function getUsername() { return localStorage.getItem(NAME_KEY) || ''; }
+
+      var toastTimer = null;
+      function toast(msg, isErr) {
+        var t = document.getElementById('flpToast');
+        t.textContent = msg;
+        t.classList.toggle('err', !!isErr);
+        t.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { t.classList.remove('show'); }, 3200);
+      }
+
+      function bindForm(formId, kind, pts) {
+        var form = document.getElementById(formId);
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var username = getUsername();
+          if (!username) {
+            toast('Set your username first so you get credit.', true);
+            return;
+          }
+          var value = form.querySelector('input[name="value"]').value.trim();
+          if (!value) { toast('Add something to the request.', true); return; }
+          var btn = form.querySelector('button');
+          btn.disabled = true;
+          fetch('/api/flps/request', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              flp_id: FLP_ID,
+              kind: kind,
+              value: value,
+              notes: '',
+              uid: getUid(),
+              username: username
+            })
+          })
+          .then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); })
+          .then(function (res) {
+            if (res.j.ok) {
+              toast('Request sent — +' + res.j.points + ' pts pending verification.');
+              form.reset();
+              setTimeout(function () { location.reload(); }, 1400);
+            } else {
+              toast(res.j.error || 'Something went wrong.', true);
+              btn.disabled = false;
+            }
+          })
+          .catch(function () { toast('Network error, try again.', true); btn.disabled = false; });
+        });
+      }
+
+      bindForm('reqFormName', 'name', 10);
+      bindForm('reqFormCover', 'cover', 15);
+      bindForm('reqFormSc', 'soundcloud', 15);
+
+      // username prompt on first interaction
+      document.querySelectorAll('.flp-form').forEach(function (form) {
+        form.addEventListener('submit', function () {
+          if (!localStorage.getItem(NAME_KEY)) {
+            var name = prompt('What username should your points go to?');
+            if (name && name.trim()) {
+              localStorage.setItem(NAME_KEY, name.trim().slice(0, 40));
+            }
+          }
+        }, true);
+      });
+    })();
+  </script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a61c0c7b49981bee',t:'MTc5NTg5Njk2OQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a61c0c7b49981bee',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
