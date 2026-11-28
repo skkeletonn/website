@@ -181,6 +181,22 @@
 
     <div class="section">
       <h2>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Import Drive file IDs
+      </h2>
+      <div class="sub">Map projects to their own Drive file so downloads grab the individual file, not the whole zip. Paste one per line: <code>filename, drive_id</code> — or a Drive URL like <code>https://drive.google.com/file/d/.../view</code>.</div>
+      <textarea id="importText" placeholder="21QF23GF, 1LmcVLoOQ_b-VuhPcU7vt_avWbi5-h_P7&#10;24ehg34htebnhr, 1AbCdEfGhIjKlMnOpQrSt&#10;https://drive.google.com/file/d/1XyZ.../view" style="width:100%;min-height:140px;padding:12px;background:var(--bg-soft);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:13px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;outline:none;resize:vertical;"></textarea>
+      <div class="req-actions" style="margin-top:12px;">
+        <button class="btn btn-approve" id="importBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Import
+        </button>
+      </div>
+      <div class="ov-meta" id="importResult" style="margin-top:10px;display:none;"></div>
+    </div>
+
+    <div class="section">
+      <h2>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-7l-2-2H5a2 2 0 0 0-2 2z"/></svg>
         Overrides
       </h2>
@@ -281,7 +297,36 @@
           });
         });
       });
+
+      var importBtn = document.getElementById('importBtn');
+      var importResult = document.getElementById('importResult');
+      if (importBtn) {
+        importBtn.addEventListener('click', function () {
+          var text = document.getElementById('importText').value.trim();
+          if (!text) { toast('Paste a list first.', true); return; }
+          importBtn.disabled = true;
+          post('/api/drive/admin/import-ids', { text: text })
+            .then(function (res) {
+              if (res.j.ok) {
+                var msg = 'Mapped ' + res.j.matched + ' project(s) to their own Drive file.';
+                if (res.j.skipped && res.j.skipped.length) {
+                  msg += ' Skipped ' + res.j.skipped.length + ' unmatched line(s).';
+                }
+                importResult.textContent = msg;
+                importResult.style.display = 'block';
+                toast('Imported ' + res.j.matched + ' file ID(s).');
+                setTimeout(function () { location.reload(); }, 900);
+              } else {
+                importResult.textContent = res.j.error + (res.j.skipped ? ' (unmatched: ' + res.j.skipped.length + ')' : '');
+                importResult.style.display = 'block';
+                toast(res.j.error || 'Import failed.', true);
+              }
+            })
+            .catch(function () { toast('Network error.', true); })
+            .finally(function () { importBtn.disabled = false; });
+        });
+      }
     })();
   </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a61c66b7ce7bf15e',t:'MTc5NTkwMDY2NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a61c66b7ce7bf15e',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a61cdc471a662a09',t:'MTc5NTkwNTQ4MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a61cdc471a662a09',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
