@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FLP Admin — Requests | Vadrifts</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
+  <link rel="shortcut icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #f4f5f7;
+      color: #1c2024;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+
+    .gate {
+      max-width: 420px;
+      margin: 80px auto;
+      background: #fff;
+      border: 1px solid #e4e7eb;
+      border-radius: 14px;
+      padding: 30px;
+      text-align: center;
+    }
+    .gate h1 { font-size: 20px; font-weight: 800; margin-bottom: 8px; }
+    .gate p { font-size: 14px; color: #6b7280; margin-bottom: 18px; }
+    .gate input {
+      width: 100%; padding: 11px 13px;
+      border: 1px solid #e4e7eb; border-radius: 9px;
+      font-size: 14px; outline: none;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .gate input:focus { border-color: #10b981; box-shadow: 0 0 0 3px #ecfdf5; }
+    .gate button {
+      width: 100%; margin-top: 12px;
+      padding: 11px; border: none; border-radius: 9px;
+      background: #10b981; color: #fff;
+      font-size: 14px; font-weight: 700; cursor: pointer;
+    }
+    .gate button:hover { background: #059669; }
+
+    .admin-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 22px; flex-wrap: wrap; gap: 10px;
+    }
+    .admin-head h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+    .admin-head .sub { font-size: 13px; color: #6b7280; margin-top: 4px; }
+    .admin-stats { display: flex; gap: 10px; }
+    .admin-stat {
+      background: #fff; border: 1px solid #e4e7eb; border-radius: 10px;
+      padding: 8px 14px; text-align: center;
+    }
+    .admin-stat b { display: block; font-size: 18px; font-weight: 800; }
+    .admin-stat span { font-size: 11px; color: #6b7280; text-transform: uppercase; letter-spacing: .05em; }
+
+    .admin-section {
+      background: #fff; border: 1px solid #e4e7eb;
+      border-radius: 14px; padding: 20px 22px; margin-bottom: 20px;
+    }
+    .admin-section h2 { font-size: 15px; font-weight: 800; margin-bottom: 4px; }
+    .admin-section .sub { font-size: 13px; color: #6b7280; margin-bottom: 14px; }
+
+    .req-item {
+      border: 1px solid #e4e7eb; border-radius: 10px;
+      padding: 14px 16px; margin-bottom: 12px;
+    }
+    .req-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+    .req-kind {
+      font-size: 10px; font-weight: 700; letter-spacing: .04em;
+      padding: 3px 8px; border-radius: 5px; background: #eef2ff; color: #4338ca;
+    }
+    .req-kind.k-cover { background: #e0f2fe; color: #0369a1; }
+    .req-kind.k-soundcloud { background: #fef3c7; color: #b45309; }
+    .req-flp { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: #6b7280; }
+    .req-value { font-size: 14px; font-weight: 600; word-break: break-word; }
+    .req-meta { font-size: 12px; color: #6b7280; margin: 6px 0 10px; }
+    .req-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      padding: 7px 16px; border: none; border-radius: 8px;
+      font-size: 13px; font-weight: 700; cursor: pointer;
+      font-family: inherit; transition: background .15s;
+    }
+    .btn-approve { background: #10b981; color: #fff; }
+    .btn-approve:hover { background: #059669; }
+    .btn-reject { background: #f0f1f4; color: #1c2024; }
+    .btn-reject:hover { background: #e5e7eb; }
+    .btn-sm { padding: 5px 12px; font-size: 12px; }
+    .btn-danger { background: #fee2e2; color: #b91c1c; }
+    .btn-danger:hover { background: #fecaca; }
+
+    .ov-row {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      border: 1px solid #e4e7eb; border-radius: 10px;
+      padding: 12px 14px; margin-bottom: 10px;
+    }
+    .ov-name { flex: 1; min-width: 200px; font-weight: 600; font-size: 14px; }
+    .ov-meta { font-size: 12px; color: #6b7280; width: 100%; }
+    .ov-form { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; margin-top: 10px; }
+    .ov-form input {
+      flex: 1; min-width: 180px;
+      padding: 8px 11px; border: 1px solid #e4e7eb; border-radius: 8px;
+      font-size: 13px; outline: none;
+    }
+    .ov-form input:focus { border-color: #10b981; box-shadow: 0 0 0 3px #ecfdf5; }
+
+    .empty { color: #6b7280; font-size: 13px; padding: 8px 0; }
+    .toast {
+      position: fixed; bottom: 26px; left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: #1c2024; color: #fff;
+      padding: 12px 22px; border-radius: 10px;
+      font-size: 14px; font-weight: 600;
+      box-shadow: 0 10px 30px rgba(0,0,0,.3);
+      opacity: 0; transition: transform .25s, opacity .25s;
+      z-index: 300;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    .toast.err { background: #b91c1c; }
+  </style>
+</head>
+<body>
+  {% include '_navbar.html' %}
+
+  {% if not authorized %}
+  <div class="gate">
+    <h1>🔒 FLP Admin</h1>
+    <p>Enter the admin key to manage FLP archive requests.</p>
+    <form method="get" action="/flps/admin">
+      <input type="password" name="key" placeholder="Admin key" autofocus>
+      <button type="submit">Unlock</button>
+    </form>
+  </div>
+  {% else %}
+  <div class="wrap">
+    <div class="admin-head">
+      <div>
+        <h1>FLP Admin</h1>
+        <div class="sub">Approve requests and manage overrides for the FLP archive.</div>
+      </div>
+      <div class="admin-stats">
+        <div class="admin-stat"><b>{{ pending|length }}</b><span>Pending</span></div>
+        <div class="admin-stat"><b>{{ approved|length }}</b><span>Approved</span></div>
+        <div class="admin-stat"><b>{{ flps|length }}</b><span>FLPs</span></div>
+      </div>
+    </div>
+
+    <div class="admin-section">
+      <h2>⏳ Pending requests</h2>
+      <div class="sub">Approving applies the change to the archive and awards the requester a bonus.</div>
+      {% if pending %}
+        {% for req in pending %}
+        <div class="req-item">
+          <div class="req-top">
+            <span class="req-kind {% if req.kind == 'cover' %}k-cover{% elif req.kind == 'soundcloud' %}k-soundcloud{% endif %}">{{ request_kinds[req.kind].label if req.kind in request_kinds else req.kind }}</span>
+            <span class="req-flp">{{ req.flp_id }} · {{ req.filename if req.filename is defined else '' }}</span>
+          </div>
+          <div class="req-value">{{ req.value }}</div>
+          <div class="req-meta">
+            by {{ req.requester or 'anonymous' }} · +{{ req.points }} pts submitted
+            {% if req.notes %} · notes: {{ req.notes }}{% endif %}
+          </div>
+          <div class="req-actions">
+            <button class="btn btn-approve" data-act="approve" data-id="{{ req.id }}">Approve</button>
+            <button class="btn btn-reject" data-act="reject" data-id="{{ req.id }}">Reject</button>
+          </div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="empty">No pending requests. 🎉</div>
+      {% endif %}
+    </div>
+
+    <div class="admin-section">
+      <h2>✅ Approved requests</h2>
+      <div class="sub">Recently approved changes (last 50).</div>
+      {% if approved %}
+        {% for req in approved[:50] %}
+        <div class="req-item" style="opacity:.75;">
+          <div class="req-top">
+            <span class="req-kind {% if req.kind == 'cover' %}k-cover{% elif req.kind == 'soundcloud' %}k-soundcloud{% endif %}">{{ request_kinds[req.kind].label if req.kind in request_kinds else req.kind }}</span>
+            <span class="req-flp">{{ req.flp_id }}</span>
+          </div>
+          <div class="req-value">{{ req.value }}</div>
+          <div class="req-meta">by {{ req.requester or 'anonymous' }} · approved</div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="empty">Nothing approved yet.</div>
+      {% endif %}
+    </div>
+
+    <div class="admin-section">
+      <h2>🗂️ Overrides</h2>
+      <div class="sub">Directly edit or reset an FLP's verified name, cover, or SoundCloud link.</div>
+      <div id="ovList">
+        {% for flp in flps %}
+        {% if flp.cover or flp.soundcloud or not flp.needs_name %}
+        <div class="ov-row" data-id="{{ flp.id }}">
+          <div class="ov-name">{{ flp.display_name }}</div>
+          <div class="ov-meta">
+            filename: <code>{{ flp.filename }}</code>
+            {% if flp.cover %} · 🖼️ has cover{% endif %}
+            {% if flp.soundcloud %} · 🎵 {{ flp.soundcloud }}{% endif %}
+            {% if flp.has_instrumental %} · 🎼 instrumental{% endif %}
+          </div>
+          <div class="ov-form">
+            <input type="text" placeholder="Name" value="{{ flp.name or '' }}" data-field="name">
+            <input type="text" placeholder="Cover URL" value="{{ flp.cover or '' }}" data-field="cover">
+            <input type="text" placeholder="SoundCloud URL" value="{{ flp.soundcloud or '' }}" data-field="soundcloud">
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#6b7280;">
+              <input type="checkbox" {% if flp.has_instrumental %}checked{% endif %} data-field="has_instrumental" style="width:auto;">
+              instrumental
+            </label>
+            <button class="btn btn-approve btn-sm" data-act="save">Save</button>
+            <button class="btn btn-danger btn-sm" data-act="reset">Reset</button>
+          </div>
+        </div>
+        {% endif %}
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (function () {
+      var key = new URLSearchParams(location.search).get('key') || '';
+      var toastTimer = null;
+      function toast(msg, isErr) {
+        var t = document.getElementById('toast');
+        t.textContent = msg;
+        t.classList.toggle('err', !!isErr);
+        t.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
+      }
+
+      function post(url, body) {
+        return fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.assign({ key: key }, body))
+        }).then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); });
+      }
+
+      document.querySelectorAll('[data-act]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var act = btn.dataset.act;
+          var id = btn.dataset.id;
+          if (act === 'approve' || act === 'reject') {
+            post('/api/flps/admin/decide', { request_id: parseInt(id, 10), decision: act })
+              .then(function (res) {
+                if (res.j.ok) {
+                  toast(act === 'approve' ? 'Approved — change applied.' : 'Request rejected.');
+                  setTimeout(function () { location.reload(); }, 900);
+                } else {
+                  toast(res.j.error || 'Failed.', true);
+                }
+              })
+              .catch(function () { toast('Network error.', true); });
+          }
+        });
+      });
+
+      // override save/reset
+      document.querySelectorAll('.ov-row').forEach(function (row) {
+        var flpId = row.dataset.id;
+        row.querySelectorAll('[data-act]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var act = btn.dataset.act;
+            if (act === 'save') {
+              var data = {};
+              row.querySelectorAll('[data-field]').forEach(function (el) {
+                var f = el.dataset.field;
+                if (f === 'has_instrumental') data[f] = el.checked;
+                else if (el.value.trim()) data[f] = el.value.trim();
+              });
+              post('/api/flps/admin/override', Object.assign({ flp_id: flpId }, data))
+                .then(function (res) {
+                  if (res.j.ok) { toast('Saved.'); setTimeout(function () { location.reload(); }, 800); }
+                  else toast(res.j.error || 'Failed.', true);
+                })
+                .catch(function () { toast('Network error.', true); });
+            } else if (act === 'reset') {
+              post('/api/flps/admin/override/delete', { flp_id: flpId })
+                .then(function (res) {
+                  if (res.j.ok) { toast('Override reset.'); setTimeout(function () { location.reload(); }, 800); }
+                  else toast(res.j.error || 'Failed.', true);
+                })
+                .catch(function () { toast('Network error.', true); });
+            }
+          });
+        });
+      });
+    })();
+  </script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a61c0d1969941bee',t:'MTc5NTg5Njk5NA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a61c0d1969941bee',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
