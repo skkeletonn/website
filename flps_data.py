@@ -1,4 +1,4 @@
-"""FLP archive catalog.
+"""Wifiskeleton Drive catalog.
 
 Seeded from the Skeleton FLPs notepad (270 entries, "filename - name" format).
 Entries without a " - " separator have no known real name yet (needs_name=True)
