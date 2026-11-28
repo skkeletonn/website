@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Skeleton FLP Archive — FL Studio Projects | Vadrifts</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
+  <link rel="shortcut icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #f4f5f7;
+      --card: #ffffff;
+      --border: #e4e7eb;
+      --text: #1c2024;
+      --muted: #6b7280;
+      --accent: #10b981;
+      --accent-dark: #059669;
+      --accent-soft: #ecfdf5;
+      --purple: #7c3aed;
+      --purple-soft: #f3eeff;
+      --amber: #b45309;
+      --amber-soft: #fef3c7;
+      --radius: 14px;
+    }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    /* ---------- page header ---------- */
+    .flp-hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 55%, #312e81 100%);
+      color: #fff;
+      padding: 44px 24px 40px;
+    }
+    .flp-hero-inner { max-width: 1180px; margin: 0 auto; }
+    .flp-hero h1 { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; }
+    .flp-hero p { margin-top: 8px; color: #c7c9f0; max-width: 640px; font-size: 15px; }
+    .flp-stats { display: flex; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
+    .flp-stat {
+      background: rgba(255,255,255,.08);
+      border: 1px solid rgba(255,255,255,.14);
+      border-radius: 10px;
+      padding: 10px 16px;
+      min-width: 120px;
+    }
+    .flp-stat b { display: block; font-size: 22px; font-weight: 800; color: #fff; }
+    .flp-stat span { font-size: 12px; color: #a5a8d8; text-transform: uppercase; letter-spacing: .05em; }
+
+    /* ---------- controls ---------- */
+    .flp-controls {
+      max-width: 1180px;
+      margin: 26px auto 0;
+      padding: 0 24px;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .flp-search {
+      flex: 1;
+      min-width: 240px;
+      position: relative;
+    }
+    .flp-search svg {
+      position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+      width: 18px; height: 18px; color: var(--muted); pointer-events: none;
+    }
+    .flp-search input {
+      width: 100%;
+      padding: 12px 14px 12px 42px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--card);
+      font-size: 14px;
+      color: var(--text);
+      outline: none;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .flp-search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .flp-select {
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--card);
+      font-size: 14px;
+      color: var(--text);
+      cursor: pointer;
+      outline: none;
+    }
+    .flp-points-chip {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: var(--accent-soft);
+      color: var(--accent-dark);
+      border: 1px solid #bbf7d8;
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .flp-points-chip button {
+      border: none; background: transparent; color: var(--accent-dark);
+      font-weight: 700; font-size: 13px; cursor: pointer; text-decoration: underline;
+      padding: 0;
+    }
+
+    /* ---------- category tabs ---------- */
+    .flp-tabs {
+      max-width: 1180px;
+      margin: 16px auto 0;
+      padding: 0 24px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .flp-tab {
+      padding: 8px 18px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .15s;
+    }
+    .flp-tab:hover { color: var(--text); border-color: #c9ced6; }
+    .flp-tab.active { background: #1c2024; color: #fff; border-color: #1c2024; }
+    .flp-tab .cnt { opacity: .6; font-weight: 500; margin-left: 4px; }
+
+    /* ---------- leaderboard ---------- */
+    .flp-leaderboard {
+      max-width: 1180px;
+      margin: 26px auto 0;
+      padding: 0 24px;
+    }
+    .flp-lb-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+    }
+    .flp-lb-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .flp-lb-head h2 { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+    .flp-lb-head span { font-size: 12px; color: var(--muted); }
+    .flp-lb-row {
+      display: flex; align-items: center; gap: 12px;
+      padding: 8px 4px;
+      border-top: 1px solid #f0f1f4;
+      font-size: 14px;
+    }
+    .flp-lb-rank {
+      width: 26px; height: 26px; flex-shrink: 0;
+      display: grid; place-items: center;
+      border-radius: 8px;
+      background: #f0f1f4;
+      color: var(--muted);
+      font-size: 12px; font-weight: 700;
+    }
+    .flp-lb-rank.top1 { background: #fef3c7; color: #b45309; }
+    .flp-lb-rank.top2 { background: #e5e7eb; color: #4b5563; }
+    .flp-lb-rank.top3 { background: #fde4d3; color: #c2410c; }
+    .flp-lb-name { font-weight: 600; flex: 1; }
+    .flp-lb-pts { color: var(--accent-dark); font-weight: 700; font-size: 13px; }
+    .flp-lb-empty { color: var(--muted); font-size: 13px; padding: 10px 4px; }
+
+    /* ---------- cards grid ---------- */
+    .flp-grid {
+      max-width: 1180px;
+      margin: 24px auto 0;
+      padding: 0 24px 40px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+      gap: 18px;
+    }
+    .flp-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform .15s, box-shadow .15s, border-color .15s;
+      cursor: pointer;
+    }
+    .flp-card:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 10px 30px rgba(15, 23, 42, .10);
+      border-color: #d3d8e0;
+    }
+    .flp-card-top {
+      padding: 14px 16px 10px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .flp-card-title {
+      flex: 1;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.35;
+      word-break: break-word;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+    .flp-badge {
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .04em;
+      padding: 4px 8px;
+      border-radius: 6px;
+      white-space: nowrap;
+      margin-top: 2px;
+    }
+    .badge-inst { background: var(--purple-soft); color: var(--purple); }
+    .badge-name { background: var(--amber-soft); color: var(--amber); }
+    .badge-sc { background: #e0f2fe; color: #0369a1; }
+    .flp-author {
+      padding: 0 16px 12px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .flp-author .dot { width: 4px; height: 4px; border-radius: 50%; background: #c3c8d1; }
+    .flp-preview {
+      margin: 0 16px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: linear-gradient(135deg, #1e1b4b, #312e81);
+      aspect-ratio: 16 / 9;
+      display: grid;
+      place-items: center;
+      position: relative;
+    }
+    .flp-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .flp-preview-ph {
+      color: #6d6fa8;
+      text-align: center;
+      padding: 12px;
+    }
+    .flp-preview-ph .fn {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      color: #a5a8d8;
+      word-break: break-all;
+    }
+    .flp-preview-ph .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 6px; }
+    .flp-card-foot {
+      margin-top: auto;
+      padding: 12px 16px;
+      border-top: 1px solid #f0f1f4;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .flp-comments {
+      display: inline-flex; align-items: center; gap: 6px;
+      color: var(--muted); font-size: 13px; font-weight: 600;
+      flex: 1;
+    }
+    .flp-comments svg { width: 15px; height: 15px; }
+    .flp-dl {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 7px 14px;
+      border-radius: 8px;
+      text-decoration: none;
+      transition: background .15s;
+    }
+    .flp-dl:hover { background: var(--accent-dark); }
+    .flp-dl svg { width: 14px; height: 14px; }
+
+    .flp-empty {
+      grid-column: 1 / -1;
+      text-align: center;
+      color: var(--muted);
+      padding: 60px 20px;
+      font-size: 14px;
+    }
+    .flp-loadmore {
+      display: block;
+      margin: 26px auto 50px;
+      padding: 12px 34px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--card);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .flp-loadmore:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-dark); }
+    .flp-loadmore:disabled { opacity: .5; cursor: default; }
+
+    /* ---------- modal ---------- */
+    .flp-modal-back {
+      position: fixed; inset: 0;
+      background: rgba(15, 23, 42, .55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      padding: 20px;
+    }
+    .flp-modal-back.open { display: flex; }
+    .flp-modal {
+      background: var(--card);
+      border-radius: 16px;
+      width: 100%;
+      max-width: 480px;
+      padding: 26px;
+      box-shadow: 0 24px 60px rgba(0,0,0,.3);
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    .flp-modal h3 { font-size: 18px; font-weight: 800; margin-bottom: 4px; }
+    .flp-modal .sub { font-size: 13px; color: var(--muted); margin-bottom: 18px; }
+    .flp-modal label { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
+    .flp-modal input, .flp-modal textarea, .flp-modal select {
+      width: 100%;
+      padding: 11px 13px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-size: 14px;
+      font-family: inherit;
+      color: var(--text);
+      outline: none;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .flp-modal input:focus, .flp-modal textarea:focus, .flp-modal select:focus {
+      border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .flp-modal textarea { resize: vertical; min-height: 70px; }
+    .flp-modal .pts-hint {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--accent-dark);
+      font-weight: 600;
+    }
+    .flp-modal-actions { display: flex; gap: 10px; margin-top: 22px; }
+    .flp-btn {
+      flex: 1;
+      padding: 12px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      border: none;
+      font-family: inherit;
+      transition: background .15s;
+    }
+    .flp-btn-primary { background: var(--accent); color: #fff; }
+    .flp-btn-primary:hover { background: var(--accent-dark); }
+    .flp-btn-ghost { background: #f0f1f4; color: var(--text); }
+    .flp-btn-ghost:hover { background: #e5e7eb; }
+
+    .flp-toast {
+      position: fixed;
+      bottom: 26px; left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: #1c2024;
+      color: #fff;
+      padding: 12px 22px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      box-shadow: 0 10px 30px rgba(0,0,0,.3);
+      opacity: 0;
+      transition: transform .25s, opacity .25s;
+      z-index: 300;
+      max-width: 90vw;
+    }
+    .flp-toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    .flp-toast.err { background: #b91c1c; }
+
+    .flp-foot-note {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 24px 50px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    @media (max-width: 640px) {
+      .flp-hero { padding: 32px 18px 28px; }
+      .flp-hero h1 { font-size: 26px; }
+      .flp-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  {% include '_navbar.html' %}
+
+  <header class="flp-hero">
+    <div class="flp-hero-inner">
+      <h1>Skeleton FLP Archive</h1>
+      <p>Every FL Studio project in the Drive folder, in one place. Grab the instrumentals, request proper names, covers, and SoundCloud links — and earn points for every contribution that gets verified.</p>
+      <div class="flp-stats">
+        <div class="flp-stat"><b>{{ flps|length }}</b><span>FLPs archived</span></div>
+        <div class="flp-stat"><b>{{ flps|selectattr('has_instrumental')|list|length }}</b><span>Instrumentals</span></div>
+        <div class="flp-stat"><b>{{ flps|selectattr('needs_name')|list|length }}</b><span>Need a name</span></div>
+        <div class="flp-stat"><b>{{ request_counts|sum(attribute=1) if request_counts else 0 }}</b><span>Requests made</span></div>
+      </div>
+    </div>
+  </header>
+
+  <div class="flp-controls">
+    <div class="flp-search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" id="flpSearch" placeholder="Search by filename or song name..." autocomplete="off">
+    </div>
+    <select class="flp-select" id="flpSort">
+      <option value="name">Sort: Name A–Z</option>
+      <option value="name-desc">Sort: Name Z–A</option>
+      <option value="requests">Sort: Most requested</option>
+      <option value="requests-desc">Sort: Least requested</option>
+    </select>
+    <div class="flp-points-chip" id="flpPointsChip">
+      <span id="flpPointsText">⭐ 0 pts</span>
+      <button type="button" id="flpSetName">set name</button>
+    </div>
+  </div>
+
+  <div class="flp-tabs" id="flpTabs">
+    {% for cat in categories %}
+    <button type="button" class="flp-tab{% if loop.first %} active{% endif %}" data-cat="{{ cat.id }}">
+      {{ cat.label }}<span class="cnt" data-cnt="{{ cat.id }}"></span>
+    </button>
+    {% endfor %}
+  </div>
+
+  <section class="flp-leaderboard">
+    <div class="flp-lb-card">
+      <div class="flp-lb-head">
+        <h2>🏆 Top contributors</h2>
+        <span>Genius-style points for verified requests</span>
+      </div>
+      <div id="flpLeaderboard">
+        {% if leaderboard %}
+          {% for row in leaderboard %}
+          <div class="flp-lb-row">
+            <div class="flp-lb-rank {% if loop.first %}top1{% elif loop.second %}top2{% elif loop.third %}top3{% endif %}">{{ loop.index }}</div>
+            <div class="flp-lb-name">{{ row.username }}</div>
+            <div class="flp-lb-pts">⭐ {{ row.points }}</div>
+          </div>
+          {% endfor %}
+        {% else %}
+          <div class="flp-lb-empty">No contributions yet — submit the first request and take the #1 spot.</div>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+
+  <div class="flp-grid" id="flpGrid">
+    {% for flp in flps %}
+    <article class="flp-card" data-name="{{ (flp.display_name ~ ' ' ~ flp.filename)|lower }}" data-cat="{{ 'instrumental' if flp.has_instrumental else ('unnamed' if flp.needs_name else 'song') }}" data-requests="{{ request_counts.get(flp.id, 0) }}" data-id="{{ flp.id }}">
+      <div class="flp-card-top">
+        <div class="flp-card-title">{{ flp.display_name }}</div>
+        {% if flp.needs_name %}<span class="flp-badge badge-name">needs name</span>
+        {% elif flp.has_instrumental %}<span class="flp-badge badge-inst">instrumental</span>{% endif %}
+        {% if flp.soundcloud %}<span class="flp-badge badge-sc">soundcloud</span>{% endif %}
+      </div>
+      <div class="flp-author">
+        <span>{{ flp.filename }}</span>
+        <span class="dot"></span>
+        <span>by skeleton</span>
+      </div>
+      <div class="flp-preview">
+        {% if flp.cover %}
+        <img src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}" loading="lazy">
+        {% else %}
+        <div class="flp-preview-ph">
+          <div class="lbl">FLP preview</div>
+          <div class="fn">{{ flp.filename }}</div>
+        </div>
+        {% endif %}
+      </div>
+      <div class="flp-card-foot">
+        <span class="flp-comments">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+          {{ request_counts.get(flp.id, 0) }} request{{ '' if request_counts.get(flp.id, 0) == 1 else 's' }}
+        </span>
+        <a class="flp-dl" href="https://drive.usercontent.google.com/download?id={{ drive_file_id }}&export=download" target="_blank" rel="noopener" onclick="event.stopPropagation();">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          FLP
+        </a>
+      </div>
+    </article>
+    {% endfor %}
+    <div class="flp-empty" id="flpEmpty" style="display:none;">No FLPs match your search.</div>
+  </div>
+
+  <button type="button" class="flp-loadmore" id="flpLoadMore">Load more FLPs</button>
+
+  <p class="flp-foot-note">Names, covers, and SoundCloud links are verified before they go live — submit a request and earn points once it's approved. Some entries are still unnamed; they're flagged so anyone can help.</p>
+
+  <!-- request modal -->
+  <div class="flp-modal-back" id="flpModalBack">
+    <div class="flp-modal" role="dialog" aria-label="Request changes">
+      <h3 id="flpModalTitle">Request a change</h3>
+      <div class="sub" id="flpModalSub"></div>
+      <label for="flpReqKind">Request type</label>
+      <select id="flpReqKind">
+        <option value="name">✏️ Name change — propose the real song name</option>
+        <option value="cover">🖼️ Cover image — direct image URL</option>
+        <option value="soundcloud">🎵 SoundCloud URL — artwork becomes the cover</option>
+      </select>
+      <div class="pts-hint" id="flpReqPts">+10 pts when submitted</div>
+      <label for="flpReqValue">Your submission</label>
+      <input type="text" id="flpReqValue" placeholder="">
+      <label for="flpReqNotes">Notes (optional)</label>
+      <textarea id="flpReqNotes" placeholder="Anything the verifier should know..."></textarea>
+      <div class="flp-modal-actions">
+        <button type="button" class="flp-btn flp-btn-ghost" id="flpModalCancel">Cancel</button>
+        <button type="button" class="flp-btn flp-btn-primary" id="flpModalSubmit">Submit request</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="flp-toast" id="flpToast"></div>
+
+  <script>
+    (function () {
+      var grid = document.getElementById('flpGrid');
+      var cards = Array.prototype.slice.call(grid.querySelectorAll('.flp-card'));
+      var empty = document.getElementById('flpEmpty');
+      var loadMore = document.getElementById('flpLoadMore');
+      var searchInput = document.getElementById('flpSearch');
+      var sortSelect = document.getElementById('flpSort');
+      var tabs = Array.prototype.slice.call(document.querySelectorAll('.flp-tab'));
+      var visibleCount = 18;
+      var PER_PAGE = 18;
+      var currentCat = 'all';
+      var currentQuery = '';
+      var currentSort = 'name';
+      var activeCardId = null;
+
+      var POINTS_MAP = { name: 10, cover: 15, soundcloud: 15 };
+      var POINTS_HINT = { name: '+10 pts when submitted', cover: '+15 pts when submitted', soundcloud: '+15 pts when submitted' };
+
+      var UID_KEY = 'flp_uid';
+      var NAME_KEY = 'flp_username';
+      function getUid() {
+        var uid = localStorage.getItem(UID_KEY);
+        if (!uid) {
+          uid = 'u-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+          localStorage.setItem(UID_KEY, uid);
+        }
+        return uid;
+      }
+      function getUsername() { return localStorage.getItem(NAME_KEY) || ''; }
+      function setUsername(name) {
+        localStorage.setItem(NAME_KEY, name);
+        refreshPoints();
+      }
+
+      function filteredCards() {
+        var q = currentQuery.trim().toLowerCase();
+        return cards.filter(function (c) {
+          if (currentCat !== 'all' && c.dataset.cat !== currentCat) return false;
+          if (q && c.dataset.name.indexOf(q) === -1) return false;
+          return true;
+        });
+      }
+
+      function sortedCards(list) {
+        var arr = list.slice();
+        if (currentSort === 'name') arr.sort(function (a, b) { return a.dataset.name < b.dataset.name ? -1 : 1; });
+        else if (currentSort === 'name-desc') arr.sort(function (a, b) { return a.dataset.name > b.dataset.name ? -1 : 1; });
+        else if (currentSort === 'requests') arr.sort(function (a, b) { return parseInt(a.dataset.requests, 10) - parseInt(b.dataset.requests, 10); });
+        else if (currentSort === 'requests-desc') arr.sort(function (a, b) { return parseInt(b.dataset.requests, 10) - parseInt(a.dataset.requests, 10); });
+        return arr;
+      }
+
+      function render() {
+        var list = sortedCards(filteredCards());
+        cards.forEach(function (c) { c.style.display = 'none'; });
+        var shown = list.slice(0, visibleCount);
+        shown.forEach(function (c) { c.style.display = ''; });
+        empty.style.display = list.length ? 'none' : '';
+        loadMore.style.display = list.length > visibleCount ? '' : 'none';
+      }
+
+      loadMore.addEventListener('click', function () {
+        visibleCount += PER_PAGE;
+        render();
+      });
+
+      searchInput.addEventListener('input', function () {
+        currentQuery = this.value;
+        visibleCount = PER_PAGE;
+        render();
+      });
+      sortSelect.addEventListener('change', function () {
+        currentSort = this.value;
+        visibleCount = PER_PAGE;
+        render();
+      });
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          tabs.forEach(function (t) { t.classList.remove('active'); });
+          tab.classList.add('active');
+          currentCat = tab.dataset.cat;
+          visibleCount = PER_PAGE;
+          render();
+        });
+      });
+
+      // category counts
+      var counts = { all: cards.length, instrumental: 0, unnamed: 0, song: 0 };
+      cards.forEach(function (c) { counts[c.dataset.cat] = (counts[c.dataset.cat] || 0) + 1; });
+      document.querySelectorAll('[data-cnt]').forEach(function (el) {
+        var cat = el.dataset.cnt;
+        el.textContent = ' (' + (cat === 'all' ? counts.all : counts[cat] || 0) + ')';
+      });
+
+      // ---- request modal ----
+      var modalBack = document.getElementById('flpModalBack');
+      var modalTitle = document.getElementById('flpModalTitle');
+      var modalSub = document.getElementById('flpModalSub');
+      var kindSelect = document.getElementById('flpReqKind');
+      var valueInput = document.getElementById('flpReqValue');
+      var ptsHint = document.getElementById('flpReqPts');
+
+      function openModal(flpId) {
+        var card = grid.querySelector('.flp-card[data-id="' + flpId + '"]');
+        var title = card ? card.querySelector('.flp-card-title').textContent : flpId;
+        var filename = card ? card.querySelector('.flp-author span').textContent : flpId;
+        activeCardId = flpId;
+        modalTitle.textContent = 'Request a change';
+        modalSub.textContent = filename + ' — ' + title;
+        kindSelect.value = 'name';
+        valueInput.value = '';
+        document.getElementById('flpReqNotes').value = '';
+        ptsHint.textContent = POINTS_HINT.name;
+        modalBack.classList.add('open');
+        valueInput.focus();
+      }
+      function closeModal() { modalBack.classList.remove('open'); activeCardId = null; }
+
+      grid.addEventListener('click', function (e) {
+        var card = e.target.closest('.flp-card');
+        if (!card) return;
+        if (e.target.closest('.flp-dl')) return;
+        openModal(card.dataset.id);
+      });
+      document.getElementById('flpModalCancel').addEventListener('click', closeModal);
+      modalBack.addEventListener('click', function (e) { if (e.target === modalBack) closeModal(); });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+
+      kindSelect.addEventListener('change', function () {
+        ptsHint.textContent = POINTS_HINT[this.value];
+        var placeholders = {
+          name: 'The real song name, e.g. happy new years eves people',
+          cover: 'https://i.imgur.com/...png',
+          soundcloud: 'https://soundcloud.com/user/track-name'
+        };
+        valueInput.placeholder = placeholders[this.value];
+      });
+
+      // ---- toast ----
+      var toastTimer = null;
+      function toast(msg, isErr) {
+        var t = document.getElementById('flpToast');
+        t.textContent = msg;
+        t.classList.toggle('err', !!isErr);
+        t.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { t.classList.remove('show'); }, 3200);
+      }
+
+      // ---- submit request ----
+      document.getElementById('flpModalSubmit').addEventListener('click', function () {
+        var username = getUsername();
+        if (!username) {
+          toast('Set your username first so you get credit.', true);
+          return;
+        }
+        var value = valueInput.value.trim();
+        if (!value) { toast('Add something to the request.', true); return; }
+        var btn = this;
+        btn.disabled = true;
+        fetch('/api/flps/request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            flp_id: activeCardId,
+            kind: kindSelect.value,
+            value: value,
+            notes: document.getElementById('flpReqNotes').value.trim(),
+            uid: getUid(),
+            username: username
+          })
+        })
+        .then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); })
+        .then(function (res) {
+          if (res.j.ok) {
+            toast('Request sent — +' + res.j.points + ' pts pending verification.');
+            closeModal();
+            refreshPoints();
+          } else {
+            toast(res.j.error || 'Something went wrong.', true);
+          }
+        })
+        .catch(function () { toast('Network error, try again.', true); })
+        .finally(function () { btn.disabled = false; });
+      });
+
+      // ---- points ----
+      function refreshPoints() {
+        var uid = getUid();
+        fetch('/api/flps/points?uid=' + encodeURIComponent(uid))
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            document.getElementById('flpPointsText').textContent = '⭐ ' + (j.points || 0) + ' pts';
+          })
+          .catch(function () {});
+      }
+      document.getElementById('flpSetName').addEventListener('click', function () {
+        var name = prompt('What username should your points go to?', getUsername());
+        if (name && name.trim()) {
+          setUsername(name.trim().slice(0, 40));
+          toast('Username set — ' + name.trim() + ' will get credit.');
+        }
+      });
+      refreshPoints();
+
+      render();
+    })();
+  </script>
+</body>
+</html>
