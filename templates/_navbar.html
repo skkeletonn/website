@@ -284,6 +284,7 @@
     </a>
     <div class="nav-links">
       <a href="/projects" class="nav-link{% if _p == '/projects' %} active{% endif %}">Projects</a>
+      <a href="/flps" class="nav-link{% if _p.startswith('/flps') %} active{% endif %}">FLPs</a>
       <a href="https://discord.com/invite/WDbJ5wE2cR" target="_blank" rel="noopener" class="nav-link">Discord</a>
       <div class="nav-search" id="navSearch">
         <button type="button" class="nav-search-toggle" id="navSearchToggle" aria-label="Search Vadrifts" aria-expanded="false">
@@ -326,6 +327,7 @@
     const INDEX = [
       { group: 'Pages', title: 'Home', desc: '/', href: '/', keys: 'home landing main start' },
       { group: 'Pages', title: 'Projects', desc: '/projects', href: '/projects', keys: 'projects portfolio work showcase' },
+      { group: 'Pages', title: 'FLP Archive', desc: '/flps', href: '/flps', keys: 'flps fl studio projects archive instrumentals skeleton flp music' },
       { group: 'Pages', title: 'Scripts', desc: '/scripts', href: '/scripts', keys: 'scripts roblox lua executor games' },
       { group: 'Pages', title: 'Image converter', desc: '/converter', href: '/converter', keys: 'converter image tool resize crop pixelate convert format png jpg webp gif bmp json' },
       { group: 'Pages', title: 'TeenyTuning (audio editor)', desc: '/teenytuning', href: '/teenytuning', keys: 'teenytuning mintwave audio editor trim fade speed curve pitch cover art mp3 wav waveform' },
