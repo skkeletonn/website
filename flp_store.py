@@ -87,6 +87,12 @@ if psycopg2 and DATABASE_URL:
                 updated_at       TIMESTAMP NOT NULL
             )
         """)
+        _cur.execute("""
+            CREATE TABLE IF NOT EXISTS drive_file_ids (
+                flp_id   TEXT PRIMARY KEY,
+                drive_id TEXT NOT NULL
+            )
+        """)
         _conn.commit()
         _cur.close()
         _conn.close()
@@ -294,6 +300,97 @@ def delete_override(flp_id):
         if flp_id in overrides:
             del overrides[flp_id]
             _json_save("drive_overrides.json", overrides)
+        return True
+
+
+# --------------------------------------------------------------------------
+# Per-FLP Drive file IDs (maps a project to its own file, not the whole zip)
+# --------------------------------------------------------------------------
+
+def get_drive_file_ids():
+    """Return {flp_id: drive_file_id} for projects with their own Drive file."""
+    if _pg_available:
+        try:
+            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            cur = conn.cursor()
+            cur.execute("SELECT flp_id, drive_id FROM drive_file_ids")
+            rows = cur.fetchall()
+            cur.close()
+            conn.close()
+            return {r[0]: r[1] for r in rows}
+        except Exception as e:
+            logger.error(f"Drive store: get_drive_file_ids failed: {e}")
+            return {}
+    return _json_load("drive_file_ids.json", {})
+
+
+def set_drive_file_ids(mapping):
+    """Replace the entire drive_file_ids map. mapping = {flp_id: drive_id}."""
+    with _lock:
+        if _pg_available:
+            try:
+                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                cur = conn.cursor()
+                cur.execute("DELETE FROM drive_file_ids")
+                for flp_id, drive_id in mapping.items():
+                    cur.execute(
+                        "INSERT INTO drive_file_ids (flp_id, drive_id) VALUES (%s, %s)",
+                        (flp_id, drive_id),
+                    )
+                conn.commit()
+                cur.close()
+                conn.close()
+                return True
+            except Exception as e:
+                logger.error(f"Drive store: set_drive_file_ids failed: {e}")
+                return False
+        _json_save("drive_file_ids.json", mapping)
+        return True
+
+
+def set_drive_file_id(flp_id, drive_id):
+    """Set a single project's Drive file ID (used by the per-row admin editor)."""
+    with _lock:
+        if _pg_available:
+            try:
+                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                cur = conn.cursor()
+                cur.execute(
+                    "INSERT INTO drive_file_ids (flp_id, drive_id) VALUES (%s, %s) "
+                    "ON CONFLICT (flp_id) DO UPDATE SET drive_id = EXCLUDED.drive_id",
+                    (flp_id, drive_id),
+                )
+                conn.commit()
+                cur.close()
+                conn.close()
+                return True
+            except Exception as e:
+                logger.error(f"Drive store: set_drive_file_id failed: {e}")
+                return False
+        ids = _json_load("drive_file_ids.json", {})
+        ids[flp_id] = drive_id
+        _json_save("drive_file_ids.json", ids)
+        return True
+
+
+def delete_drive_file_id(flp_id):
+    with _lock:
+        if _pg_available:
+            try:
+                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                cur = conn.cursor()
+                cur.execute("DELETE FROM drive_file_ids WHERE flp_id = %s", (flp_id,))
+                conn.commit()
+                cur.close()
+                conn.close()
+                return True
+            except Exception as e:
+                logger.error(f"Drive store: delete_drive_file_id failed: {e}")
+                return False
+        ids = _json_load("drive_file_ids.json", {})
+        if flp_id in ids:
+            del ids[flp_id]
+            _json_save("drive_file_ids.json", ids)
         return True
 
 
