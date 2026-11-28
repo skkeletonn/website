@@ -120,24 +120,24 @@ MIRROR_META_TAGS = make_meta(
     keywords="mirror image, flip image, flip horizontal, flip vertical, image mirror, reverse image"
 )
 
-FLP_META_TAGS = make_meta(
-    "Skeleton FLP Archive — FL Studio Projects | Vadrifts",
-    "Browse the full archive of Skeleton FLPs - FL Studio projects with instrumentals, cover art, and SoundCloud links. Request name changes, covers, and tracks to earn points.",
-    "/flps",
+DRIVE_META_TAGS = make_meta(
+    "Wifiskeleton Drive — FL Studio Projects | Vadrifts",
+    "Wifiskeleton Drive: browse every FL Studio project, download FLPs, request name changes, covers, and SoundCloud links, and earn points for verified contributions.",
+    "/drive",
     override_title=True,
-    keywords="flp archive, fl studio projects, skeleton flps, instrumentals, flp downloads, music projects"
+    keywords="wifiskeleton drive, flp archive, fl studio projects, instrumentals, flp downloads, music projects"
 )
-FLP_DETAIL_META_TAGS = make_meta(
-    "Skeleton FLP — FL Studio Project | Vadrifts",
-    "Open an individual Skeleton FLP: download the FL Studio project, instrumentals, cover art and SoundCloud links, or submit a request to improve it.",
-    "/flps",
+DRIVE_DETAIL_META_TAGS = make_meta(
+    "Wifiskeleton Drive — FL Studio Project | Vadrifts",
+    "Open a Wifiskeleton Drive FLP: download the FL Studio project straight from the site, instrumentals, cover art and SoundCloud links, or submit a request to improve it.",
+    "/drive",
     override_title=True,
-    keywords="flp, fl studio project, skeleton flp, instrumental, flp download"
+    keywords="wifiskeleton drive, flp, fl studio project, instrumental, flp download"
 )
-FLP_ADMIN_META_TAGS = make_meta(
-    "FLP Admin — Requests | Vadrifts",
-    "Review and approve FLP archive requests.",
-    "/flps/admin",
+DRIVE_ADMIN_META_TAGS = make_meta(
+    "Wifiskeleton Drive Admin — Requests | Vadrifts",
+    "Review and approve Wifiskeleton Drive archive requests.",
+    "/drive/admin",
     override_title=True,
 )
 
