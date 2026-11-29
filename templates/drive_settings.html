@@ -1,0 +1,153 @@
+{% extends 'drive_base.html' %}
+{% from '_drive_macros.html' import avatar, badge %}
+{% block title %}Account settings — Wifiskeleton Drive | Vadrifts{% endblock %}
+
+{% block css %}
+    .st{padding-top:92px;padding-bottom:80px;max-width:720px}
+    .st h1{font-size:clamp(30px,5vw,44px);letter-spacing:-.04em}
+    .st-top{display:flex;align-items:center;gap:16px;margin:18px 0 6px}
+    .st-top .av{--s:56px}
+    .st-top b{display:flex;align-items:center;gap:6px;font-size:17px}
+    .blk{padding:30px 0;border-bottom:1px solid var(--line)}
+    .blk:last-of-type{border-bottom:0}
+    .blk h2{font-size:20px;margin-bottom:4px}
+    .blk>p.mute{font-size:14px;margin-bottom:6px}
+    .row2{display:flex;gap:10px;align-items:flex-end}
+    .row2>div{flex:1}
+    .row2 .btn{flex-shrink:0}
+    .method{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--line);font-size:14px}
+    .method:first-of-type{margin-top:12px}
+    .method small{display:block;color:var(--mute);font-size:13px}
+    .msg{margin-top:10px;font-size:13px;min-height:18px}
+    .msg.ok{color:var(--good)}.msg.no{color:var(--bad)}
+    .danger-zone{border:1px solid #f0c4c4;border-radius:14px;padding:20px;margin-top:30px;background:#fff9f9}
+    .danger-zone h2{color:var(--bad)}
+    .hrows{list-style:none;margin-top:12px}
+    .hrows li{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+    .hrows a{flex:1;min-width:140px;font-weight:500}.hrows a:hover{text-decoration:underline}
+    .hrows .why{flex-basis:100%;font-size:13px;color:var(--mute)}
+    @media(max-width:560px){.row2{flex-direction:column;align-items:stretch}}
+{% endblock %}
+
+{% block content %}
+{% set kinds = {'name': 'Name', 'cover': 'Cover', 'soundcloud': 'SoundCloud', 'about': 'About', 'credit': 'Credit', 'instrumental': 'Instrumental'} %}
+<div class="st wrap">
+  <h1>Account settings</h1>
+  <div class="st-top">
+    {{ avatar(user.username, user.avatar, 56) }}
+    <div><b>{{ user.username }} {{ badge(user.role, user.rank) }}</b><span class="mute">{{ user.rank }} · {{ '{:,}'.format(user.points) }} points · <a class="tlink" href="/drive/u/{{ user.username|urlencode }}">View public profile</a></span></div>
+  </div>
+
+  <section class="blk">
+    <h2>Profile</h2>
+    <p class="mute">Shown on your public profile and next to your suggestions.</p>
+    <label class="field-l" for="stAvatar">Avatar image link</label>
+    <input class="in" id="stAvatar" value="{{ user.avatar }}" placeholder="https://…  (leave empty for a generated one)" maxlength="400">
+    <label class="field-l" for="stBio">Bio</label>
+    <textarea class="ta" id="stBio" maxlength="280" placeholder="Producer, collector, here to name the unnamed.">{{ user.bio }}</textarea>
+    <p class="help"><span id="bioN">{{ user.bio|length }}</span>/280</p>
+    <div style="margin-top:14px"><button class="btn" id="saveProfile">Save profile</button></div>
+    <div class="msg" id="profMsg"></div>
+  </section>
+
+  <section class="blk">
+    <h2>Username</h2>
+    <p class="mute">You can change it once every {{ name_cooldown_days }} days. Your past suggestions update with it.</p>
+    <div class="row2">
+      <div><label class="field-l" for="stName" style="margin-top:6px">New username</label><input class="in" id="stName" value="{{ user.username }}" maxlength="24" autocapitalize="none" spellcheck="false"></div>
+      <button class="btn alt" id="saveName">Change username</button>
+    </div>
+    <div class="msg" id="nameMsg"></div>
+  </section>
+
+  <section class="blk">
+    <h2>Sign-in</h2>
+    <div class="method">
+      <div><b>Password</b><small>{{ 'Set' if user.has_password else 'Not set. You sign in with Google only.' }}</small></div>
+      <button class="btn alt sm" id="togglePw">{{ 'Change' if user.has_password else 'Set a password' }}</button>
+    </div>
+    <div id="pwForm" hidden>
+      {% if user.has_password %}<label class="field-l" for="pwCur">Current password</label><input class="in" id="pwCur" type="password" autocomplete="current-password" maxlength="200">{% endif %}
+      <label class="field-l" for="pwNew">New password</label><input class="in" id="pwNew" type="password" autocomplete="new-password" maxlength="200">
+      <p class="help">At least 8 characters.</p>
+      <div style="margin-top:12px"><button class="btn" id="savePw">Save password</button></div>
+      <div class="msg" id="pwMsg"></div>
+    </div>
+    {% if google_enabled %}
+    <div class="method">
+      <div><b>Google</b><small>{{ 'Connected. You can sign in with it.' if user.has_google else 'Connect to sign in with one click.' }}</small></div>
+      {% if user.has_google %}<button class="btn alt sm" id="gUnlink">Disconnect</button>{% else %}<a class="btn alt sm" href="/api/drive/account/google/start?link=1">Connect Google</a>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="blk">
+    <h2>Your suggestions</h2>
+    <p class="mute">{{ stats.approved }} accepted · {{ stats.pending }} pending · {{ stats.rejected }} rejected</p>
+    {% if rows %}
+    <ul class="hrows">
+      {% for r in rows %}
+      <li>
+        <span class="pill {{ 'good' if r.status == 'approved' else ('bad' if r.status == 'rejected' else ('accent' if r.status == 'pending' else '')) }}">{{ {'approved': 'Accepted', 'rejected': 'Rejected', 'pending': 'Pending', 'withdrawn': 'Withdrawn'}.get(r.status, r.status) }}</span>
+        <a href="/drive/{{ r.flp_id }}">{{ kinds.get(r.kind, r.kind) }} · {{ r.flp_name }}</a>
+        <span class="mute" style="font-size:12px">{{ (r.reviewed_at or r.created_at)|ago }}</span>
+        {% if r.status == 'rejected' and r.reason %}<span class="why">Reviewer's note: {{ r.reason }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <div class="danger-zone">
+    <h2>Delete account</h2>
+    <p class="mute" style="font-size:14px">Removes your profile, points and votes. Accepted edits stay on the projects, credited to "deleted user". This can't be undone.</p>
+    <label class="field-l" for="delConfirm">Type <b>{{ user.username }}</b> to confirm</label>
+    <input class="in" id="delConfirm" autocomplete="off" autocapitalize="none">
+    <div style="margin-top:14px"><button class="btn danger" id="delBtn">Delete my account</button></div>
+    <div class="msg" id="delMsg"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  function msg(id, text, ok) { var m = $(id); m.textContent = text; m.className = 'msg ' + (ok ? 'ok' : 'no'); }
+  var flash = {{ flash|tojson }};
+  if (flash === 'linked') Drive.toast('Google connected.');
+  if (flash === 'taken') Drive.toast('That Google account is already linked to another profile.', true);
+
+  $('#stBio').addEventListener('input', function () { $('#bioN').textContent = this.value.length; });
+  $('#saveProfile').addEventListener('click', function () {
+    Drive.api('/api/drive/account/profile', { avatar: $('#stAvatar').value.trim(), bio: $('#stBio').value.trim() }).then(function (j) {
+      msg('#profMsg', j.ok ? 'Saved.' : j.error, j.ok);
+      if (j.ok) Drive.reload(700);
+    });
+  });
+  $('#saveName').addEventListener('click', function () {
+    Drive.api('/api/drive/account/username', { username: $('#stName').value.trim() }).then(function (j) {
+      msg('#nameMsg', j.ok ? 'Username changed.' : j.error, j.ok);
+      if (j.ok) Drive.reload(700);
+    });
+  });
+  $('#togglePw').addEventListener('click', function () { var f = $('#pwForm'); f.hidden = !f.hidden; });
+  $('#savePw').addEventListener('click', function () {
+    var cur = $('#pwCur');
+    Drive.api('/api/drive/account/password', { current: cur ? cur.value : '', new: $('#pwNew').value }).then(function (j) {
+      msg('#pwMsg', j.ok ? 'Password saved.' : j.error, j.ok);
+      if (j.ok) Drive.reload(900);
+    });
+  });
+  var gu = $('#gUnlink');
+  if (gu) gu.addEventListener('click', function () {
+    Drive.api('/api/drive/account/google/unlink', {}).then(function (j) { if (j.ok) { Drive.toast('Google disconnected.'); Drive.reload(700); } else Drive.toast(j.error, true); });
+  });
+  $('#delBtn').addEventListener('click', function () {
+    Drive.api('/api/drive/account/delete', { confirm: $('#delConfirm').value }).then(function (j) {
+      if (j.ok) { Drive.toast('Account deleted.'); setTimeout(function () { location.href = '/drive'; }, 800); } else msg('#delMsg', j.error, false);
+    });
+  });
+})();
+</script>
+{% endblock %}

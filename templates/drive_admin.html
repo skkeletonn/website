@@ -127,20 +127,23 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
         Pending requests
       </h2>
-      <div class="sub">Approving applies the change to the archive and awards the requester a bonus.</div>
+      <div class="sub">Approving applies the change to the archive and awards the requester the points shown. Rejecting awards nothing; the reason is shown to them.</div>
       {% if pending %}
         {% for req in pending %}
         <div class="req-item">
           <div class="req-top">
             <span class="req-kind {% if req.kind == 'cover' %}k-cover{% elif req.kind == 'soundcloud' %}k-soundcloud{% endif %}">{{ request_kinds[req.kind].label if req.kind in request_kinds else req.kind }}</span>
-            <span class="req-flp">{{ req.flp_id }}</span>
+            <span class="req-flp">{{ req.flp_name }} · {{ req.flp_filename }}</span>
+            <span class="req-flp">votes: {{ req.score }}</span>
           </div>
           <div class="req-value">{{ req.value }}</div>
+          {% if req.old_value %}<div class="req-meta">currently: {{ req.old_value[:200] }}</div>{% endif %}
           <div class="req-meta">
-            by {{ req.username or 'anonymous' }} · +{{ req.points }} pts submitted
+            by {{ req.username or 'anonymous' }} · worth +{{ req.points }} pts
             {% if req.notes %} · notes: {{ req.notes }}{% endif %}
           </div>
           <div class="req-actions">
+            <input type="text" class="reason" placeholder="Reject reason (optional)" maxlength="300" style="flex:1;min-width:160px;padding:6px 10px;background:var(--bg-soft);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px">
             <button class="btn btn-approve" data-act="approve" data-id="{{ req.id }}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
               Approve
@@ -177,6 +180,17 @@
       {% else %}
         <div class="empty">Nothing approved yet.</div>
       {% endif %}
+    </div>
+
+    <div class="section">
+      <h2>Editors</h2>
+      <div class="sub">Editors can accept or reject suggestions straight from a project page (never their own). Enter a username to promote or remove.</div>
+      {% for u in staff %}<div class="ov-meta" style="margin-bottom:6px;">{{ u.username }} · {{ u.points }} pts</div>{% else %}<div class="empty">No editors yet.</div>{% endfor %}
+      <div class="ov-form">
+        <input type="text" id="roleUser" placeholder="Username">
+        <button class="btn btn-approve btn-sm" id="roleAdd">Make editor</button>
+        <button class="btn btn-danger btn-sm" id="roleDel">Remove editor</button>
+      </div>
     </div>
 
     <div class="section">
@@ -257,7 +271,7 @@
           var act = btn.dataset.act;
           var id = btn.dataset.id;
           if (act === 'approve' || act === 'reject') {
-            post('/api/drive/admin/decide', { request_id: parseInt(id, 10), decision: act })
+            post('/api/drive/admin/decide', { request_id: parseInt(id, 10), decision: act, reason: (btn.closest('.req-actions').querySelector('.reason') || {}).value || '' })
               .then(function (res) {
                 if (res.j.ok) {
                   toast(act === 'approve' ? 'Approved — change applied.' : 'Request rejected.');
@@ -298,6 +312,17 @@
         });
       });
 
+      function setRole(role) {
+        var u = document.getElementById('roleUser').value.trim();
+        if (!u) { toast('Enter a username.', true); return; }
+        post('/api/drive/admin/role', { username: u, role: role }).then(function (res) {
+          if (res.j.ok) { toast('Updated.'); setTimeout(function () { location.reload(); }, 700); } else toast(res.j.error || 'Failed.', true);
+        });
+      }
+      var ra = document.getElementById('roleAdd'), rd = document.getElementById('roleDel');
+      if (ra) ra.addEventListener('click', function () { setRole('editor'); });
+      if (rd) rd.addEventListener('click', function () { setRole('member'); });
+
       var importBtn = document.getElementById('importBtn');
       var importResult = document.getElementById('importResult');
       if (importBtn) {
@@ -328,5 +353,5 @@
       }
     })();
   </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a61cdc471a662a09',t:'MTc5NTkwNTQ4MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a61cdc471a662a09',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</body>
 </html>
