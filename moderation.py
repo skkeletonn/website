@@ -433,7 +433,11 @@ def check_links_dict(links, is_owner=False):
 # stricter once you add keys.
 
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
+# Sightengine accepts a single API key OR the classic user/secret pair -
+# whichever is set wins, so either env layout works.
 SIGHTENGINE_API_KEY = os.environ.get("SIGHTENGINE_API_KEY", "").strip()
+SIGHTENGINE_API_USER = os.environ.get("SIGHTENGINE_API_USER", "").strip()
+SIGHTENGINE_API_SECRET = os.environ.get("SIGHTENGINE_API_SECRET", "").strip()
 NSFWJS_API_KEY = os.environ.get("NSFWJS_API_KEY", "").strip()
 # Self-hosted NSFWJS (e.g. docker run -p 3333:3333 andresribeiroo/nsfwjs) needs
 # no API key - point this at http://127.0.0.1:3333 (or the container host).
@@ -475,15 +479,23 @@ def check_openai_moderation(text):
 
 
 def _sightengine(endpoint, raw):
-    """POST an image to Sightengine. Returns (flagged, reason) or (None, None)
-    if the API isn't configured / failed."""
-    if not SIGHTENGINE_API_KEY or requests is None:
+    """POST an image to Sightengine. Returns (verdicts, None) or (None, None)
+    if the API isn't configured / failed. Accepts either SIGHTENGINE_API_KEY
+    or the SIGHTENGINE_API_USER/SIGHTENGINE_API_SECRET pair."""
+    if requests is None:
+        return None, None
+    if SIGHTENGINE_API_KEY:
+        data = {"api_key": SIGHTENGINE_API_KEY, "return_verdict": "true"}
+    elif SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET:
+        data = {"api_user": SIGHTENGINE_API_USER, "api_secret": SIGHTENGINE_API_SECRET,
+                "return_verdict": "true"}
+    else:
         return None, None
     try:
         r = requests.post(
             f"https://api.sightengine.com/2.0/{endpoint}/checkimage",
             files={"image": ("img.jpg", raw, "image/jpeg")},
-            data={"api_key": SIGHTENGINE_API_KEY, "return_verdict": "true"},
+            data=data,
             timeout=15,
         )
         if r.status_code != 200:
