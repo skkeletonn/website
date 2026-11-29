@@ -289,6 +289,12 @@
             {{ 'Show picture' if u.flagged else 'Hide picture' }}
           </button>
           {% endif %}
+          {% if u.role != 'owner' %}
+          <button class="mod-flag {% if u.verified %}good{% else %}bad{% endif %}" data-verify="{{ u.username }}" data-val="{{ 1 if u.verified else 0 }}">
+            <svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+            {{ 'Verified' if u.verified else 'Verify' }}
+          </button>
+          {% endif %}
         </div>
         {% endfor %}
       </div>
@@ -423,6 +429,21 @@
             .catch(function () { toast('Network error.', true); btn.disabled = false; });
         });
       });
+
+      // account verification: grant/revoke the official verified badge
+      document.querySelectorAll('[data-verify]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var username = btn.dataset.verify;
+          var verified = btn.dataset.val === '1';
+          btn.disabled = true;
+          post('/api/drive/user/verify', { username: username, verified: !verified })
+            .then(function (res) {
+              if (res.j.ok) { toast(!verified ? 'Account verified.' : 'Verification removed.'); setTimeout(function () { location.reload(); }, 800); }
+              else { toast(res.j.error || 'Failed.', true); btn.disabled = false; }
+            })
+            .catch(function () { toast('Network error.', true); btn.disabled = false; });
+        });
+      });
     })();
   </script>
 <script>
@@ -499,5 +520,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623323dfe5bec20',t:'MTc5NTk3MTkxNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623323dfe5bec20',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623ecfcbb8b9a4d',t:'MTc5NTk3OTU2NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623ecfcbb8b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
