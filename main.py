@@ -2612,6 +2612,8 @@ def drive_google_auth_callback():
     existing = flp_store.get_user_by_google_id(google_id)
     if existing:
         session["drive_uid"] = existing["uid"]
+        if email:
+            flp_store.update_profile(existing["uid"], {"email": email, "email_verified": True})
         return redirect("/drive", 302)
 
     # Otherwise, link to an existing account by email, or auto-create one.
@@ -2621,6 +2623,9 @@ def drive_google_auth_callback():
     if linked:
         if not flp_store.link_google_id(linked["uid"], google_id):
             return redirect("/drive?auth_error=" + urlencode({"error": "That Google account is already linked to another user."}), 302)
+        # Google proved the email - mark it verified.
+        if email:
+            flp_store.update_profile(linked["uid"], {"email": email, "email_verified": True})
         session["drive_uid"] = linked["uid"]
         return redirect("/drive", 302)
 
@@ -2654,6 +2659,7 @@ def drive_google_auth_callback():
         prof_fields["display_name"] = g_name
     if email:
         prof_fields["email"] = email
+        prof_fields["email_verified"] = True   # Google already verified it
     if prof_fields:
         flp_store.update_profile(user["uid"], prof_fields)
     session["drive_uid"] = user["uid"]
@@ -3060,9 +3066,14 @@ def drive_email_send():
         f"<p style='color:#666'>It expires in 15 minutes.</p></div>")
     if sent:
         return jsonify({"ok": True, "sent": True})
-    # No Resend configured: return the code so the UI can show it (dev/test mode).
-    return jsonify({"ok": True, "sent": False, "code": code,
-                    "note": "Email sending isn't configured - here's your code."})
+    if err == "no_resend":
+        # Key not set: return the code so the UI can show it (dev/test mode).
+        return jsonify({"ok": True, "sent": False, "code": code,
+                        "note": "Email sending isn't configured - here's your code."})
+    # Key is set but Resend rejected/failed the send - surface the real reason.
+    logger.warning(f"drive_email_send: resend failed for {user['username']}: {err}")
+    return jsonify({"ok": False, "sent": False,
+                    "error": "Email send failed - check your RESEND_API_KEY is valid."}), 502
 
 
 @app.route('/api/drive/email/confirm', methods=['POST'])
