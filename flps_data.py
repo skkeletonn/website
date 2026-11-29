@@ -1651,16 +1651,25 @@ def _slugify(fn):
 
 
 def process_flp_data(flps, overrides=None, drive_ids=None):
-    """Normalize catalog entries and merge approved overrides + Drive file IDs."""
+    """Normalize catalog entries and merge accepted overrides + Drive file IDs.
+
+    Fields an override can change: name, cover, soundcloud, about, credits,
+    has_instrumental. Anything missing from an override falls back to the
+    entry in this file.
+    """
     overrides = overrides or {}
     drive_ids = drive_ids or {}
     processed = []
     for flp in flps:
         ov = overrides.get(flp.get("id")) or {}
         name = ov.get("name") or flp.get("name")
-        has_inst = ov.get("has_instrumental", flp.get("has_instrumental", False))
+        has_inst = ov.get("has_instrumental")
+        if has_inst is None:
+            has_inst = flp.get("has_instrumental", False)
         cover = ov.get("cover") or flp.get("cover")
         sc = ov.get("soundcloud") or flp.get("soundcloud")
+        about = ov.get("about") or flp.get("about") or ""
+        credits = ov.get("credits") or flp.get("credits") or []
         # Per-project Drive file ID if set; otherwise fall back to the whole zip.
         fid = drive_ids.get(flp.get("id")) or ov.get("drive_id") or flp.get("drive_id") or FLP_DRIVE_FILE_ID
         processed.append({
@@ -1673,6 +1682,8 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
             "category": "instrumental" if has_inst else "song",
             "cover": cover,
             "soundcloud": sc,
+            "about": about,
+            "credits": credits,
             "drive_id": fid,
         })
     processed.sort(key=lambda f: (f["needs_name"], f["display_name"].lower()))
