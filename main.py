@@ -200,6 +200,9 @@ def verify_turnstile(token, ip):
             'remoteip': ip
         })
         result = response.json()
+        if not result.get('success', False):
+            # Log the full response (error-codes pinpoint domain/key mismatches)
+            logger.warning(f"Turnstile verification failed: {result}")
         return result.get('success', False)
     except Exception as e:
         logger.error(f"Turnstile verification error: {str(e)}")
@@ -2572,6 +2575,12 @@ def drive_google_auth():
     """Redirect to Google's OAuth consent screen."""
     if not GOOGLE_AUTH_ENABLED:
         return jsonify({"ok": False, "error": "Google sign-in is not configured on the server."}), 503
+    # Bots must clear the same challenge as register/login - the token is
+    # appended to the link by the auth modal (window.__renderTurnstile).
+    if turnstile_enforced():
+        token = (request.args.get("turnstile") or "").strip()
+        if not token or not verify_turnstile(token, _suggestion_client_ip()):
+            return redirect("/drive", 302)
     state = secrets.token_urlsafe(24)
     session["google_oauth_state"] = state
     params = {
