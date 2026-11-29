@@ -6,88 +6,98 @@
   <title>Wifiskeleton Drive Admin — Requests | Vadrifts</title>
   <link rel="icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
   <link rel="shortcut icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      background: #0b0c10; color: #eef0f4;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      min-height: 100vh; line-height: 1.5; -webkit-font-smoothing: antialiased;
+    *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+    :root{
+      --bg:#fff;--gray:#f5f5f7;--text:#1d1d1f;--sec:#6e6e73;--line:#d2d2d7;
+      --btn:#0071e3;--btnh:#0077ed;--link:#0066cc;--eyebrow:#bf4800;--red:#e30000;--green:#1d8a3a;
+      --font:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Inter","Helvetica Neue",Arial,sans-serif;
+      --ease:cubic-bezier(.28,.11,.32,1);
     }
-    .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
-    :root {
-      --card: #15171d; --bg-soft: #111319; --border: #262a33; --border-soft: #1e2129;
-      --text: #eef0f4; --muted: #8b90a0; --muted-2: #646a7a;
-      --accent: #8b5cf6; --accent-soft: rgba(139,92,246,.14);
-      --green: #34d399; --green-soft: rgba(52,211,153,.12);
-      --amber: #fbbf24; --amber-soft: rgba(251,191,36,.12);
-      --blue: #60a5fa; --blue-soft: rgba(96,165,250,.12);
-      --red: #f87171;
+    body{background:var(--bg);color:var(--text);font:400 17px/1.47 var(--font);letter-spacing:-.022em;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+    a{color:inherit;text-decoration:none}
+    button,input,select,textarea{font:inherit;letter-spacing:inherit;color:inherit}
+    button{cursor:pointer;background:none;border:0}
+    svg.i{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+    :focus-visible{outline:2px solid var(--btn);outline-offset:3px}
+
+    .wrap{max-width:920px;margin:0 auto;padding:84px 22px 90px}
+
+    .gate{max-width:420px;margin:100px auto;background:var(--gray);border-radius:24px;padding:38px 32px;text-align:center}
+    .gate h1{font:700 28px/1.1 var(--font);letter-spacing:-.03em;display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px}
+    .gate h1 svg{width:24px;height:24px;color:var(--btn)}
+    .gate p{font-size:15px;color:var(--sec);margin-bottom:20px}
+    .gate p a{color:var(--link)}
+    .gate input{display:block;width:100%;padding:13px 15px;background:#fff;border:1px solid var(--line);border-radius:12px;font-size:16px;outline:0;transition:border-color .2s,box-shadow .2s}
+    .gate input:focus{border-color:var(--btn);box-shadow:0 0 0 4px rgba(0,113,227,.18)}
+    .gate button{display:block;width:100%;margin-top:14px;padding:13px;border-radius:99px;background:var(--btn);color:#fff;font-size:16px;font-weight:600;transition:background .2s}
+    .gate button:hover{background:var(--btnh)}
+
+    .head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;margin-bottom:28px}
+    .head h1{font:700 32px/1.1 var(--font);letter-spacing:-.035em;display:flex;align-items:center;gap:10px}
+    .head h1 svg{width:28px;height:28px;color:var(--btn)}
+    .head .sub{font-size:14px;color:var(--sec);margin-top:5px}
+    .stats{display:flex;gap:10px}
+    .stat{background:var(--gray);border-radius:16px;padding:12px 22px;text-align:center;min-width:80px}
+    .stat b{display:block;font:700 24px var(--font);letter-spacing:-.03em}
+    .stat span{font-size:12px;color:var(--sec);text-transform:uppercase;letter-spacing:.06em}
+
+    .section{background:var(--gray);border-radius:24px;padding:26px 28px;margin-bottom:22px}
+    .section h2{font:700 21px/1.1 var(--font);letter-spacing:-.025em;display:flex;align-items:center;gap:8px;margin-bottom:4px}
+    .section h2 svg{width:20px;height:20px;color:var(--btn)}
+    .section .sub{font-size:14px;color:var(--sec);margin-bottom:18px}
+
+    .req-item{background:#fff;border-radius:16px;padding:16px 18px;margin-bottom:12px;border:1px solid var(--line)}
+    .req-item:last-child{margin-bottom:0}
+    .req-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+    .req-kind{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:99px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;background:#e8e8ed;color:var(--sec)}
+    .req-kind.k-cover{background:rgba(0,113,227,.12);color:var(--btn)}
+    .req-kind.k-soundcloud{background:rgba(191,72,0,.12);color:var(--eyebrow)}
+    .req-flp{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;color:#86868b}
+    .req-value{font-size:15px;font-weight:600;word-break:break-word}
+    .req-meta{font-size:13px;color:var(--sec);margin:7px 0 12px}
+    .req-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:42px;padding:0 20px;border-radius:99px;font-size:14px;font-weight:600;transition:background .2s,transform .15s;white-space:nowrap}
+    .btn svg{width:15px;height:15px}
+    .btn.approve{background:rgba(29,138,58,.12);color:var(--green)}
+    .btn.approve:hover{background:rgba(29,138,58,.2)}
+    .btn.reject{background:#fff;border:1px solid var(--line);color:var(--text)}
+    .btn.reject:hover{background:var(--gray)}
+    .btn.sm{height:36px;padding:0 16px;font-size:13px}
+    .btn.good{background:rgba(29,138,58,.12);color:var(--green)}
+    .btn.bad{background:rgba(227,0,0,.1);color:var(--red)}
+    .reason-in{flex:1;min-width:160px;padding:9px 13px;background:#fff;border:1px solid var(--line);border-radius:10px;font-size:13px;outline:0}
+    .reason-in:focus{border-color:var(--btn);box-shadow:0 0 0 3px rgba(0,113,227,.15)}
+
+    .ov-row{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-bottom:10px}
+    .ov-name{font-weight:600;font-size:16px;letter-spacing:-.01em}
+    .ov-meta{font-size:13px;color:var(--sec);margin-top:4px;word-break:break-word}
+    .ov-meta b{color:var(--green);font-weight:700}
+    .ov-form{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px}
+    .ov-form input[type=text]{flex:1;min-width:160px;padding:9px 12px;background:var(--gray);border:1px solid var(--line);border-radius:10px;font-size:14px;outline:0}
+    .ov-form input[type=text]:focus{border-color:var(--btn);box-shadow:0 0 0 3px rgba(0,113,227,.15)}
+    .ov-check{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--sec);white-space:nowrap}
+    .ov-check input{width:16px;height:16px;accent-color:var(--btn)}
+
+    .import-area textarea{width:100%;min-height:130px;padding:14px 16px;background:#fff;border:1px solid var(--line);border-radius:12px;font-size:14px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;outline:0;resize:vertical;letter-spacing:-.01em}
+    .import-area textarea:focus{border-color:var(--btn);box-shadow:0 0 0 4px rgba(0,113,227,.15)}
+
+    .empty{font-size:14px;color:var(--sec);padding:8px 0}
+
+    .toast{position:fixed;left:50%;bottom:30px;z-index:300;max-width:92vw;padding:14px 22px;border-radius:99px;background:rgba(29,29,31,.92);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);color:#fff;font-size:15px;box-shadow:0 14px 40px rgba(0,0,0,.25);transform:translate(-50%,120px);transition:transform .5s var(--ease);display:flex;align-items:center;gap:10px}
+    .toast.show{transform:translate(-50%,0)}
+    .toast.err{background:rgba(180,30,30,.95)}
+
+    @media(max-width:640px){
+      .wrap{padding:70px 16px 70px}
+      .section{padding:22px 20px}
+      .stats{width:100%}
+      .stat{flex:1;min-width:0}
     }
-    .gate { max-width: 420px; margin: 80px auto; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 30px; text-align: center; }
-    .gate h1 { font-size: 20px; font-weight: 800; margin-bottom: 8px; display: flex; align-items: center; justify-content: center; gap: 8px; }
-    .gate h1 svg { width: 22px; height: 22px; color: var(--accent); }
-    .gate p { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
-    .gate input {
-      width: 100%; padding: 11px 13px; background: var(--bg-soft);
-      border: 1px solid var(--border); border-radius: 9px; color: var(--text);
-      font-size: 14px; outline: none; transition: border-color .15s, box-shadow .15s;
-    }
-    .gate input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-    .gate button { width: 100%; margin-top: 12px; padding: 11px; border: none; border-radius: 9px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
-    .gate button:hover { background: #7c3aed; }
-
-    .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px; flex-wrap: wrap; gap: 10px; }
-    .head h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
-    .head h1 svg { width: 26px; height: 26px; color: var(--accent); }
-    .head .sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
-    .stats { display: flex; gap: 10px; }
-    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; text-align: center; }
-    .stat b { display: block; font-size: 18px; font-weight: 800; }
-    .stat span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-
-    .section { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px; margin-bottom: 20px; }
-    .section h2 { font-size: 15px; font-weight: 800; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
-    .section h2 svg { width: 17px; height: 17px; }
-    .section .sub { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
-
-    .req-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
-    .req-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-    .req-kind { font-size: 10px; font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); }
-    .req-kind.k-cover { background: var(--blue-soft); color: var(--blue); }
-    .req-kind.k-soundcloud { background: var(--amber-soft); color: var(--amber); }
-    .req-flp { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--muted); }
-    .req-value { font-size: 14px; font-weight: 600; word-break: break-word; }
-    .req-meta { font-size: 12px; color: var(--muted); margin: 6px 0 10px; }
-    .req-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    .btn { padding: 7px 16px; border: none; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; transition: background .15s; display: inline-flex; align-items: center; gap: 6px; }
-    .btn svg { width: 14px; height: 14px; }
-    .btn-approve { background: var(--green-soft); color: var(--green); }
-    .btn-approve:hover { background: rgba(52,211,153,.2); }
-    .btn-reject { background: var(--bg-soft); color: var(--text); border: 1px solid var(--border); }
-    .btn-reject:hover { background: var(--card); }
-    .btn-sm { padding: 5px 12px; font-size: 12px; }
-    .btn-danger { background: rgba(248,113,113,.12); color: var(--red); }
-    .btn-danger:hover { background: rgba(248,113,113,.2); }
-
-    .ov-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
-    .ov-name { flex: 1; min-width: 200px; font-weight: 600; font-size: 14px; }
-    .ov-meta { font-size: 12px; color: var(--muted); width: 100%; }
-    .ov-form { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; margin-top: 10px; align-items: center; }
-    .ov-form input { flex: 1; min-width: 180px; padding: 8px 11px; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 13px; outline: none; }
-    .ov-form input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-    .ov-check { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
-    .ov-check input { width: auto; }
-
-    .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
-    .toast {
-      position: fixed; bottom: 26px; left: 50%;
-      transform: translateX(-50%) translateY(80px);
-      background: #1c2024; color: #fff; padding: 12px 22px; border-radius: 10px;
-      font-size: 14px; font-weight: 600; box-shadow: 0 12px 40px rgba(0,0,0,.45);
-      opacity: 0; transition: transform .25s, opacity .25s; z-index: 300;
-    }
-    .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
-    .toast.err { background: #b91c1c; }
   </style>
 </head>
 <body>
@@ -95,11 +105,8 @@
 
   {% if not authorized %}
   <div class="gate">
-    <h1>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-      Drive Admin
-    </h1>
-    <p>Log in as the owner on the <a href="/drive" style="color:var(--accent)">Drive page</a> and reload, or enter the admin key.</p>
+    <h1><svg class="i" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Drive Admin</h1>
+    <p>Log in as the owner on the <a href="/drive">Drive page</a> and reload, or enter the admin key.</p>
     <form method="get" action="/drive/admin">
       <input type="password" name="key" placeholder="Admin key" autofocus>
       <button type="submit">Unlock</button>
@@ -109,10 +116,7 @@
   <div class="wrap">
     <div class="head">
       <div>
-        <h1>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-7l-2-2H5a2 2 0 0 0-2 2z"/></svg>
-          Drive Admin
-        </h1>
+        <h1><svg class="i" viewBox="0 0 24 24"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-7l-2-2H5a2 2 0 0 0-2 2z"/></svg>Drive Admin</h1>
         <div class="sub">Approve requests and manage overrides for the Wifiskeleton Drive archive.</div>
       </div>
       <div class="stats">
@@ -123,10 +127,7 @@
     </div>
 
     <div class="section">
-      <h2>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-        Pending requests
-      </h2>
+      <h2><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>Pending requests</h2>
       <div class="sub">Approving applies the change to the archive and awards the requester a bonus.</div>
       {% if pending %}
         {% for req in pending %}
@@ -141,13 +142,13 @@
             {% if req.notes %} · notes: {{ req.notes }}{% endif %}
           </div>
           <div class="req-actions">
-            <input type="text" class="reason" placeholder="Reject reason (optional, they see it)" maxlength="300" style="flex:1;min-width:160px;padding:6px 10px;background:var(--bg-soft);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px">
-            <button class="btn btn-approve" data-act="approve" data-id="{{ req.id }}">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            <input type="text" class="reason reason-in" placeholder="Reject reason (optional, they see it)" maxlength="300">
+            <button class="btn approve" data-act="approve" data-id="{{ req.id }}">
+              <svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
               Approve
             </button>
-            <button class="btn btn-reject" data-act="reject" data-id="{{ req.id }}">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <button class="btn reject" data-act="reject" data-id="{{ req.id }}">
+              <svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
               Reject
             </button>
           </div>
@@ -159,14 +160,11 @@
     </div>
 
     <div class="section">
-      <h2>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-        Approved requests
-      </h2>
+      <h2><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>Approved requests</h2>
       <div class="sub">Recently approved changes (last 50).</div>
       {% if approved %}
         {% for req in approved[:50] %}
-        <div class="req-item" style="opacity:.75;">
+        <div class="req-item" style="opacity:.7">
           <div class="req-top">
             <span class="req-kind {% if req.kind == 'cover' %}k-cover{% elif req.kind == 'soundcloud' %}k-soundcloud{% endif %}">{{ request_kinds[req.kind].label if req.kind in request_kinds else req.kind }}</span>
             <span class="req-flp">{{ req.flp_name or req.flp_id }}{% if req.flp_filename %} · {{ req.flp_filename }}{% endif %}</span>
@@ -180,27 +178,21 @@
       {% endif %}
     </div>
 
-    <div class="section">
-      <h2>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        Import Drive file IDs
-      </h2>
+    <div class="section import-area">
+      <h2><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Import Drive file IDs</h2>
       <div class="sub">Map projects to their own Drive file so downloads grab the individual file, not the whole zip. Paste one per line: <code>filename, drive_id</code> — or a Drive URL like <code>https://drive.google.com/file/d/.../view</code>.</div>
-      <textarea id="importText" placeholder="21QF23GF, 1LmcVLoOQ_b-VuhPcU7vt_avWbi5-h_P7&#10;24ehg34htebnhr, 1AbCdEfGhIjKlMnOpQrSt&#10;https://drive.google.com/file/d/1XyZ.../view" style="width:100%;min-height:140px;padding:12px;background:var(--bg-soft);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:13px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;outline:none;resize:vertical;"></textarea>
-      <div class="req-actions" style="margin-top:12px;">
-        <button class="btn btn-approve" id="importBtn">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <textarea id="importText" placeholder="21QF23GF, 1LmcVLoOQ_b-VuhPcU7vt_avWbi5-h_P7&#10;24ehg34htebnhr, 1AbCdEfGhIjKlMnOpQrSt&#10;https://drive.google.com/file/d/1XyZ.../view"></textarea>
+      <div class="req-actions" style="margin-top:14px">
+        <button class="btn approve" id="importBtn">
+          <svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
           Import
         </button>
       </div>
-      <div class="ov-meta" id="importResult" style="margin-top:10px;display:none;"></div>
+      <div class="ov-meta" id="importResult" style="margin-top:12px;display:none;font-size:14px"></div>
     </div>
 
     <div class="section">
-      <h2>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-7l-2-2H5a2 2 0 0 0-2 2z"/></svg>
-        Overrides
-      </h2>
+      <h2><svg class="i" viewBox="0 0 24 24"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-7l-2-2H5a2 2 0 0 0-2 2z"/></svg>Overrides</h2>
       <div class="sub">Directly edit or reset a project's verified name, cover, or SoundCloud link.</div>
       <div id="ovList">
         {% for flp in flps %}
@@ -212,7 +204,7 @@
             {% if flp.cover %} · has cover{% endif %}
             {% if flp.soundcloud %} · {{ flp.soundcloud }}{% endif %}
             {% if flp.has_instrumental %} · instrumental{% endif %}
-            {% if flp.verified %} · <b style="color:var(--green)">verified</b>{% endif %}
+            {% if flp.verified %} · <b>verified</b>{% endif %}
           </div>
           <div class="ov-form">
             <input type="text" placeholder="Name" value="{{ flp.name or '' }}" data-field="name">
@@ -226,8 +218,8 @@
               <input type="checkbox" {% if flp.has_instrumental %}checked{% endif %} data-field="has_instrumental">
               instrumental
             </label>
-            <button class="btn btn-approve btn-sm" data-act="save">Save</button>
-            <button class="btn btn-danger btn-sm" data-act="reset">Reset</button>
+            <button class="btn approve sm" data-act="save">Save</button>
+            <button class="btn bad sm" data-act="reset">Reset</button>
           </div>
         </div>
         {% endif %}
@@ -263,7 +255,8 @@
           var act = btn.dataset.act;
           var id = btn.dataset.id;
           if (act === 'approve' || act === 'reject') {
-            post('/api/drive/admin/decide', { request_id: parseInt(id, 10), decision: act, reason: (btn.closest('.req-actions').querySelector('.reason') || {}).value || '' })
+            var reasonEl = btn.closest('.req-actions').querySelector('.reason');
+            post('/api/drive/admin/decide', { request_id: parseInt(id, 10), decision: act, reason: reasonEl ? reasonEl.value : '' })
               .then(function (res) {
                 if (res.j.ok) {
                   toast(act === 'approve' ? 'Approved — change applied.' : 'Request rejected.');
@@ -334,5 +327,5 @@
       }
     })();
   </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a61cdc471a662a09',t:'MTc5NTkwNTQ4MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a61cdc471a662a09',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62268722c704eb0',t:'MTc5NTk2MzY1MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62268722c704eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
