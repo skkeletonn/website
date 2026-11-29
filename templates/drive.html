@@ -40,6 +40,18 @@
     .gb:hover{background:rgba(0,0,0,.06)}
     .gb.me{background:var(--btn);color:#fff;font-size:16px;font-weight:600}
     .gb.me:hover{background:var(--btnh)}
+    .gb{position:relative}
+    .bdg{position:absolute;top:1px;right:1px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#e30000;color:#fff;font:600 11px/18px var(--font);letter-spacing:0;text-align:center;box-shadow:0 0 0 2px #fff}
+    .bdg[hidden]{display:none}
+    .nlist{display:flex;flex-direction:column;margin:18px -8px 0;max-height:min(55vh,420px);overflow-y:auto}
+    .nrow{display:block;position:relative;padding:12px 12px 12px 26px;border-radius:12px;color:inherit}
+    .nrow:hover{background:#f5f5f7}
+    .nrow+.nrow{margin-top:2px}
+    .nrow.un::before{content:"";position:absolute;left:10px;top:20px;width:8px;height:8px;border-radius:50%;background:var(--btn)}
+    .nrow b{display:block;font-size:15px;font-weight:600;line-height:1.3}
+    .nrow span{display:block;margin-top:2px;font-size:14px;color:var(--sec);word-break:break-word}
+    .nrow em{display:block;margin-top:3px;font-size:12px;font-style:normal;color:#86868b}
+    .nlist .nnone{padding:36px 10px;text-align:center;color:var(--sec)}
 
     /* nav search (genius-style: textbox + suggestions dropdown) */
     .nsearch{position:relative;display:flex;align-items:center}
@@ -90,6 +102,10 @@
     .hboard .lr{padding:12px 0;font-size:17px;gap:12px}
     .hboard .rk{width:24px;font-size:18px}
     .hboard .none{padding:18px 0}
+    /* fixed-height scroll area: fades out at the bottom while there is more to see */
+    .hboard .lbs{max-height:272px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+    .hboard .lbs::-webkit-scrollbar{display:none}
+    .hboard .lbs.fade{-webkit-mask-image:linear-gradient(#000 calc(100% - 72px),transparent);mask-image:linear-gradient(#000 calc(100% - 72px),transparent)}
 
     /* the three cards, neatly on the right */
     .float{grid-column:2;grid-row:1;display:flex;flex-direction:column;gap:clamp(14px,2vw,22px);padding:10px 0;animation:up 1.2s .36s var(--ease) both}
@@ -275,6 +291,7 @@
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></symbol>
     <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
@@ -297,7 +314,8 @@
           <kbd>/</kbd>
           <div class="sgbox" id="nsug" role="listbox" hidden></div>
         </div>
-        {% if user %}<button class="gb me ring" style="--c:{{ user.rank.color }}" id="meBtn" aria-label="Account">{{ user.username[:1]|upper }}</button>
+        {% if user %}<button class="gb" id="bellBtn" aria-label="Notifications"><svg class="i"><use href="#i-bell"/></svg><span class="bdg" id="bellN"{% if not user.unread %} hidden{% endif %}>{{ '99+' if user.unread > 99 else user.unread }}</span></button>
+        <button class="gb me ring" style="--c:{{ user.rank.color }}" id="meBtn" aria-label="Account">{{ user.username[:1]|upper }}</button>
         {% else %}<button class="gb" id="loginBtn" aria-label="Log in"><svg class="i"><use href="#i-user"/></svg></button>{% endif %}
       </div>
     </div>
@@ -327,9 +345,11 @@
           <p class="cnt">{{ reqtotal }} suggestion{{ '' if reqtotal == 1 else 's' }} sent so far.</p>
           <div class="card">
             {% if leaderboard %}
+              <div class="lbs" id="lbs">
               {% for r in leaderboard %}
               <a class="lr" href="/drive/u/{{ r.username|urlencode }}"><span class="rk">{{ loop.index }}</span><span class="nm">{{ r.username }}</span><span class="rkp" style="--c:{{ r.rank.color }}">{{ r.rank.name }}</span><span class="pt">{{ r.points }} IQ</span></a>
               {% endfor %}
+              </div>
             {% else %}
               <div class="none">Nobody yet. Send the first suggestion.</div>
             {% endif %}
@@ -365,7 +385,7 @@
         {% set rc = request_counts.get(flp.id, 0) %}
         <article class="tile" data-id="{{ flp.id }}" data-name="{{ (flp.display_name ~ ' ' ~ flp.filename)|lower }}" data-cat="{{ 'instrumental' if flp.has_instrumental else ('unnamed' if flp.needs_name else 'song') }}" data-requests="{{ rc }}">
           <div class="tx">
-            <span class="eb{% if flp.needs_name %} n{% elif flp.has_instrumental %} i{% endif %}">{% if flp.needs_name %}Needs a name{% elif flp.has_instrumental %}Instrumental included{% else %}FL Studio project{% endif %}</span>
+            <span class="eb{% if flp.needs_name %} n{% elif flp.has_instrumental %} i{% endif %}">{% if flp.needs_name %}Needs a name{% elif flp.has_instrumental %}Instrumental included{% else %}FL Studio project{% endif %}{% if flp.verified %} · ✓ Verified{% endif %}</span>
             <h3 class="tn"><a href="/drive/{{ flp.id }}">{{ flp.display_name }}</a></h3>
             <p class="fn">{{ flp.filename }}{% if rc %} &nbsp;•&nbsp; {{ rc }} suggestion{{ '' if rc == 1 else 's' }}{% endif %}</p>
             <div class="acts">
@@ -475,8 +495,19 @@
         {% for a in user.activity %}<div class="ar"><span><b>{{ a.kind_label }}</b> · {{ a.flp_name }}</span><em class="st {{ a.status }}">{{ a.status|capitalize }}</em></div>{% endfor %}
       </div>
       {% endif %}
+      {% if user.is_owner %}<a class="full" href="/drive/admin">Open admin (owner)</a>{% endif %}
       <a class="full" href="/drive/u/{{ user.username|urlencode }}">View profile</a>
       <button class="full out" id="logoutBtn">Sign out</button>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if user %}
+  <div class="back" id="noteBack">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Notifications">
+      <button class="cl" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+      <h3>Notifications.</h3>
+      <div class="nlist" id="nlist"><div class="nnone">Loading…</div></div>
     </div>
   </div>
   {% endif %}
@@ -661,15 +692,24 @@
     window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(markCuts, 120); });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(markCuts);
 
+    /* ---------- leaderboard: scrollable, bottom fade clears at the end ---------- */
+    var lbs = $('#lbs');
+    if (lbs) {
+      var lbFade = function () { lbs.classList.toggle('fade', lbs.scrollHeight - lbs.clientHeight > 2 && lbs.scrollTop + lbs.clientHeight < lbs.scrollHeight - 4); };
+      lbs.addEventListener('scroll', lbFade, { passive: true });
+      window.addEventListener('resize', lbFade);
+      lbFade();
+    }
+
     /* ---------- modals ---------- */
-    var reqBack = $('#reqBack'), authBack = $('#authBack'), meBack = $('#meBack');
+    var reqBack = $('#reqBack'), authBack = $('#authBack'), meBack = $('#meBack'), noteBack = $('#noteBack');
     function open(el) { el.classList.add('open'); $$('.pbar i', el).forEach(function (i) { i.style.width = '0'; setTimeout(function () { i.style.width = i.dataset.pct + '%'; }, 150); }); }
     function close(el) { if (el) el.classList.remove('open'); }
     $$('.back').forEach(function (b) {
       b.addEventListener('click', function (e) { if (e.target === b || e.target.closest('[data-close]')) close(b); });
     });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { close(reqBack); close(authBack); close(meBack); }
+      if (e.key === 'Escape') { close(reqBack); close(authBack); close(meBack); close(noteBack); }
       if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#nq').focus(); }
     });
     function pick(box, k) { $$('.chip', box).forEach(function (c) { c.classList.toggle('on', c.dataset.k === k); }); }
@@ -699,11 +739,33 @@
         .catch(function () { bad('Network error. Try again.'); });
     });
 
+    /* notifications: bell badge refreshes every minute, opening the inbox marks everything read */
+    var IS_OWNER = {{ 'true' if user and user.is_owner else 'false' }};
+    var bell = $('#bellBtn'), bellN = $('#bellN'), nlist = $('#nlist');
+    function setBadge(n) { if (!bellN) return; bellN.hidden = !n; bellN.textContent = n > 99 ? '99+' : n; }
+    function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : t; return d.innerHTML; }
+    function loadNotes(show) {
+      fetch('/api/drive/notifications').then(function (r) { return r.json(); }).then(function (j) {
+        setBadge(j.unread || 0);
+        if (!show) return;
+        if (!j.items || !j.items.length) { nlist.innerHTML = '<div class="nnone">Nothing yet. Updates on your suggestions show up here.</div>'; return; }
+        nlist.innerHTML = j.items.map(function (n) {
+          var href = n.link && n.link.charAt(0) === '/' ? n.link : '#';
+          return '<a class="nrow' + (n.read ? '' : ' un') + '" href="' + esc(href) + '"><b>' + esc(n.title) + '</b>' + (n.body ? '<span>' + esc(n.body) + '</span>' : '') + '<em>' + esc(n.when) + '</em></a>';
+        }).join('');
+        if (j.unread) fetch('/api/drive/notifications/read', { method: 'POST' }).then(function () { setBadge(0); });
+      }).catch(function () { if (show) nlist.innerHTML = '<div class="nnone">Could not load notifications.</div>'; });
+    }
+    if (bell) {
+      bell.addEventListener('click', function () { open(noteBack); loadNotes(true); });
+      setInterval(function () { if (!document.hidden) loadNotes(false); }, 60000);
+    }
+
     /* suggestion */
     var PTS = { name: 20, cover: 25, soundcloud: 25 };
     var PH = { name: 'Real song name', cover: 'Direct image URL (imgur, etc.)', soundcloud: 'https://soundcloud.com/user/track' };
     var val = $('#reqValue'), activeId = null;
-    function syncKind() { var k = picked($('#kinds')); val.placeholder = PH[k]; $('#reqHint').textContent = '+' + PTS[k] + ' IQ once it is approved' + (k === 'soundcloud' ? '. The track artwork becomes the cover.' : '.'); }
+    function syncKind() { var k = picked($('#kinds')); val.placeholder = PH[k]; $('#reqHint').textContent = IS_OWNER ? 'You are the owner: this goes live right away.' : '+' + PTS[k] + ' IQ once it is approved' + (k === 'soundcloud' ? '. The track artwork becomes the cover.' : '.'); }
     $$('#kinds .chip').forEach(function (c) { c.addEventListener('click', function () { pick($('#kinds'), c.dataset.k); syncKind(); }); });
     grid.addEventListener('click', function (e) {
       var b = e.target.closest('[data-edit]'); if (!b) return;
@@ -721,7 +783,7 @@
         return fetch('/api/drive/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flp_id: activeId, kind: picked($('#kinds')), value: value, notes: $('#reqNotes').value.trim() }) })
           .then(function (r) { return r.json(); })
           .then(function (res) {
-            if (res.ok) { toast('Sent for review. +' + (res.points + 10) + ' IQ once approved'); close(reqBack); setTimeout(function () { location.reload(); }, 1300); }
+            if (res.ok) { toast(res.applied ? 'Applied. It is live now.' : 'Sent for review. +' + (res.points + 10) + ' IQ once approved'); close(reqBack); setTimeout(function () { location.reload(); }, 1300); }
             else toast(res.error || 'Something went wrong', true);
           });
       }).catch(function () { toast('Network error. Try again.', true); }).then(function () { btn.disabled = false; });
