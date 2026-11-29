@@ -139,6 +139,42 @@
     .hist summary::before{content:"▸ ";color:var(--sec)}
     .hist[open] summary::before{content:"▾ "}
 
+    /* follow button */
+    .follow-btn{display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 20px;border-radius:99px;font-size:14px;font-weight:600;transition:background .2s,transform .15s;border:1px solid var(--line);background:#fff;color:var(--text)}
+    .follow-btn:hover{background:var(--gray)}
+    .follow-btn.on{background:rgba(29,138,58,.12);color:var(--green);border-color:transparent}
+    .follow-btn svg{width:16px;height:16px}
+    .follow-count{font-size:13px;color:var(--sec);font-weight:500}
+
+    /* comments */
+    .comments{background:var(--gray);border-radius:20px;padding:24px 26px}
+    .comment{display:flex;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+    .comment:last-child{border-bottom:0}
+    .c-av{width:36px;height:36px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;background:linear-gradient(145deg,var(--btn),#1d1d1f 135%);color:#fff;font-size:14px;font-weight:700;overflow:hidden}
+    .c-av img{width:100%;height:100%;object-fit:cover;display:block}
+    .c-body{flex:1;min-width:0}
+    .c-top{display:flex;align-items:center;gap:8px;margin-bottom:3px;flex-wrap:wrap}
+    .c-name{font-size:14px;font-weight:600}
+    .c-name a{color:var(--link)}.c-name a:hover{text-decoration:underline}
+    .c-when{font-size:12px;color:var(--sec)}
+    .c-text{font-size:15px;line-height:1.4;word-break:break-word;white-space:pre-line}
+    .c-del{margin-left:auto;font-size:12px;color:var(--sec);background:none;border:0;cursor:pointer;padding:2px 6px;border-radius:6px}
+    .c-del:hover{color:var(--red);background:rgba(227,0,0,.08)}
+    .c-form{display:flex;gap:10px;margin-top:16px}
+    .c-form textarea{flex:1;padding:12px 14px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:15px;outline:0;resize:vertical;min-height:48px;transition:border-color .2s,box-shadow .2s}
+    .c-form textarea:focus{border-color:var(--btn);box-shadow:0 0 0 4px rgba(0,113,227,.18)}
+    .c-form button{height:48px;padding:0 18px;border-radius:12px;background:var(--btn);color:#fff;font-size:15px;font-weight:600;transition:background .2s}
+    .c-form button:hover{background:var(--btnh)}.c-form button:disabled{opacity:.5}
+
+    /* changelog */
+    .cl-item{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+    .cl-item:last-child{border-bottom:0}
+    .cl-dot{width:8px;height:8px;border-radius:50%;background:var(--btn);margin-top:7px;flex-shrink:0}
+    .cl-txt{font-size:14px;line-height:1.4}
+    .cl-txt b{font-weight:600}
+    .cl-txt a{color:var(--link)}.cl-txt a:hover{text-decoration:underline}
+    .cl-when{font-size:12px;color:var(--sec);white-space:nowrap}
+
     .toast{position:fixed;left:50%;bottom:30px;z-index:300;max-width:92vw;padding:14px 22px;border-radius:99px;background:rgba(29,29,31,.92);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);color:#fff;font-size:15px;box-shadow:0 14px 40px rgba(0,0,0,.25);transform:translate(-50%,120px);transition:transform .5s var(--ease);display:flex;align-items:center;gap:10px}
     .toast.show{transform:translate(-50%,0)}
     .toast .i{font-size:18px;color:#30d158}
@@ -210,6 +246,13 @@
           Download FLP
         </a>
         <a class="drive-link" href="https://drive.google.com/file/d/{{ flp.drive_id }}/view" target="_blank" rel="noopener noreferrer">View in Drive</a>
+        {% if user %}
+        <button type="button" class="follow-btn {% if is_following %}on{% endif %}" id="followBtn" data-on="{{ 1 if is_following else 0 }}">
+          <svg class="i" viewBox="0 0 24 24"><path d="M19 14c1.5-1.5 3-3.3 3-5.5A4.5 4.5 0 0 0 12 6 4.5 4.5 0 0 0 2 8.5C2 10.7 3.5 12.5 5 14l7 7z"/></svg>
+          <span id="followLabel">{% if is_following %}Following{% else %}Follow{% endif %}</span>
+        </button>
+        <span class="follow-count" id="followCount">{{ follow_count }} following</span>
+        {% endif %}
       </div>
     </article>
 
@@ -284,7 +327,7 @@
         </div>
         <div class="sug-val">{{ r.value }}</div>
         {% if r.notes %}<div class="sug-meta">“{{ r.notes }}”</div>{% endif %}
-        <div class="sug-meta">by {% if r.username %}<a href="/drive/u/{{ r.username }}" title="{{ r.username }}">{{ r.username }}</a>{% else %}anonymous{% endif %} · {{ r.when }}{% if r.status == 'approved' and r.points %} · +{{ r.points }} IQ{% endif %}</div>
+        <div class="sug-meta">by {% if r.username %}<a href="/drive/u/{{ r.username }}" data-user="{{ r.username }}" title="{{ r.username }}">{{ r.username }}</a>{% else %}anonymous{% endif %} · {{ r.when }}{% if r.status == 'approved' and r.points %} · +{{ r.points }} IQ{% endif %}</div>
         {% if is_owner and r.status == 'pending' %}
         <div class="sug-actions">
           <button type="button" class="btn good" data-decide="approve" data-id="{{ r.id }}">Accept</button>
@@ -310,11 +353,67 @@
           </div>
           <div class="sug-val">{{ r.value }}</div>
           {% if r.notes %}<div class="sug-meta">“{{ r.notes }}”</div>{% endif %}
-          <div class="sug-meta">by {% if r.username %}<a href="/drive/u/{{ r.username }}" title="{{ r.username }}">{{ r.username }}</a>{% else %}anonymous{% endif %} · {{ r.when }}{% if r.status == 'approved' and r.points %} · +{{ r.points }} IQ{% endif %}</div>
+          <div class="sug-meta">by {% if r.username %}<a href="/drive/u/{{ r.username }}" data-user="{{ r.username }}" title="{{ r.username }}">{{ r.username }}</a>{% else %}anonymous{% endif %} · {{ r.when }}{% if r.status == 'approved' and r.points %} · +{{ r.points }} IQ{% endif %}</div>
         </div>
         {% endfor %}
         </div>
       </details>
+    </div>
+    {% endif %}
+
+    <!-- Comments -->
+    <div class="section">
+      <div class="section-head">
+        <h2><svg class="i" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/></svg> Comments <span class="count" style="font-size:15px;color:var(--sec)">{{ comments|length }}</span></h2>
+      </div>
+      <div class="comments">
+        {% if user %}
+        <form class="c-form" id="commentForm">
+          <textarea id="commentBody" maxlength="1000" placeholder="Leave a comment…"></textarea>
+          <button type="submit" id="commentSend">Post</button>
+        </form>
+        {% else %}
+        <p class="empty-note" style="padding:8px 0">Log in to leave a comment.</p>
+        {% endif %}
+        <div id="commentList">
+          {% for c in comments %}
+          <div class="comment" data-cid="{{ c.id }}">
+            <div class="c-av">{% if c.username %}{{ c.username[:1]|upper }}{% else %}?{% endif %}</div>
+            <div class="c-body">
+              <div class="c-top">
+                <span class="c-name">{% if c.username %}<a href="/drive/u/{{ c.username }}" data-user="{{ c.username }}">{{ c.username }}</a>{% else %}anonymous{% endif %}</span>
+                <span class="c-when">{{ c.when }}</span>
+                {% if c.mine %}<button type="button" class="c-del" data-cdel="{{ c.id }}">Delete</button>{% endif %}
+              </div>
+              <div class="c-text">{{ c.body }}</div>
+            </div>
+          </div>
+          {% else %}
+          <p class="empty-note" style="padding:8px 0">No comments yet. Be the first.</p>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Changelog (Genius-style changes) -->
+    {% if changelog %}
+    <div class="section">
+      <div class="section-head">
+        <h2><svg class="i" viewBox="0 0 24 24"><path d="M3 3v5h5M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l3 2"/></svg> Changes</h2>
+        <span class="sub">Who edited this track, and when.</span>
+      </div>
+      <div class="comments" style="padding:20px 24px">
+        {% for c in changelog %}
+        <div class="cl-item">
+          <span class="cl-dot"></span>
+          <div class="cl-txt" style="flex:1">
+            <b>{% if c.username %}<a href="/drive/u/{{ c.username }}" data-user="{{ c.username }}">{{ c.username }}</a>{% else %}anonymous{% endif %}</b>
+            · {{ c.detail }}
+          </div>
+          <span class="cl-when">{{ c.when }}</span>
+        </div>
+        {% endfor %}
+      </div>
     </div>
     {% endif %}
   </div>
@@ -399,8 +498,72 @@
             else { toast(j.error || 'Something went wrong.', true); vb.disabled = false; }
           });
       });
+
+      // follow toggle
+      var fb = $('#followBtn');
+      if (fb) fb.addEventListener('click', function () {
+        fb.disabled = true;
+        post('/api/drive/follow', { target_type: 'flp', target_id: FLP_ID })
+          .then(function (j) {
+            if (j.ok) {
+              var on = j.following;
+              fb.classList.toggle('on', on);
+              fb.setAttribute('data-on', on ? '1' : '0');
+              $('#followLabel').textContent = on ? 'Following' : 'Follow';
+              $('#followCount').textContent = j.count + ' following';
+              toast(on ? 'Following this track.' : 'Unfollowed.');
+            } else { toast(j.error || 'Something went wrong.', true); }
+            fb.disabled = false;
+          })
+          .catch(function () { toast('Network error.', true); fb.disabled = false; });
+      });
+
+      // comment: post
+      var cf = $('#commentForm');
+      if (cf) cf.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var ta = $('#commentBody');
+        var body = ta.value.trim();
+        if (!body) return;
+        var btn = $('#commentSend'); btn.disabled = true;
+        post('/api/drive/comments', { flp_id: FLP_ID, body: body })
+          .then(function (j) {
+            if (j.ok) {
+              var list = $('#commentList');
+              var empty = list.querySelector('.empty-note');
+              if (empty) empty.remove();
+              var el = document.createElement('div');
+              el.className = 'comment'; el.setAttribute('data-cid', j.id);
+              el.innerHTML = '<div class="c-av">' + (window.__ME_NAME ? window.__ME_NAME.charAt(0).toUpperCase() : '?') + '</div>' +
+                '<div class="c-body"><div class="c-top"><span class="c-name">' + (window.__ME_NAME || 'you') +
+                '</span><span class="c-when">' + j.when + '</span><button type="button" class="c-del" data-cdel="' + j.id + '">Delete</button></div>' +
+                '<div class="c-text"></div></div>';
+              el.querySelector('.c-text').textContent = body;
+              list.insertBefore(el, list.firstChild);
+              ta.value = '';
+              toast('Comment posted.');
+            } else { toast(j.error || 'Could not post.', true); }
+            btn.disabled = false;
+          })
+          .catch(function () { toast('Network error.', true); btn.disabled = false; });
+      });
+
+      // comment: delete (delegated)
+      document.addEventListener('click', function (e) {
+        var del = e.target.closest('[data-cdel]');
+        if (!del) return;
+        var cid = del.getAttribute('data-cdel');
+        post('/api/drive/comments/' + cid + '/delete', {})
+          .then(function (j) {
+            if (j.ok) { var c = del.closest('.comment'); if (c) c.remove(); toast('Deleted.'); }
+            else toast(j.error || 'Could not delete.', true);
+          });
+      });
     })();
+    // expose current user's name for new comments
+    {% if user %}window.__ME_NAME = {{ user.username|tojson }};{% endif %}
   </script>
 {% if user %}{% include '_profile_edit.html' %}{% endif %}
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a622694f6e184eb0',t:'MTc5NTk2MzY4Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a622694f6e184eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+{% include '_tooltip.html' %}
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6229dbbf8e7a398',t:'MTc5NTk2NTgzMw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6229dbbf8e7a398',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
