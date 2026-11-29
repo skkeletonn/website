@@ -22,6 +22,9 @@ from image_tools import (
     rotate_endpoint, format_endpoint, remove_bg_endpoint,
 )
 from scripts_data import scripts_data, process_script_data
+from flps_data import flps_data, FLP_CATEGORIES, process_flp_data, get_flp_by_id, FLP_DRIVE_FILE_ID
+from drive_ranks import DRIVE_RANKS, rank_info
+import flp_store
 import sys as _sys, os as _os
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'templates'))
 from projects_data import projects, project_categories, process_projects_data, get_spotlight_projects
@@ -64,13 +67,6 @@ app = Flask(__name__)
 app.secret_key = os.environ.get(
     "SECRET_KEY",
     os.environ.get("FLP_ADMIN_KEY", "wifiskeleton-drive-dev-secret") + "-drive",
-)
-
-app.config.update(
-    SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SAMESITE="Lax",
-    SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER")),  # https only when deployed on Render
-    PERMANENT_SESSION_LIFETIME=timedelta(days=90),
 )
 
 GUILD_ID = os.environ.get("DISCORD_GUILD_ID", "1241797935100989594")
@@ -1668,9 +1664,618 @@ def submit_suggestion_route():
     return jsonify({"ok": True})
 
 
-# Wifiskeleton Drive (pages, accounts, suggestions, admin) lives in drive_routes.py
-from drive_routes import bp as drive_bp
-app.register_blueprint(drive_bp)
+# ==========================================================================
+# WIFISKELETON DRIVE
+# ==========================================================================
+
+DRIVE_REQUEST_KINDS = {
+    "name":       {"label": "NAME CHANGE",  "points": 10, "color": 0xC77DFF, "placeholder": "Proposed real name for this FLP"},
+    "cover":      {"label": "COVER IMAGE",  "points": 15, "color": 0x4CC9F0, "placeholder": "Direct image URL (imgur, etc.)"},
+    "soundcloud": {"label": "SOUNDCLOUD",   "points": 15, "color": 0xFFD166, "placeholder": "https://soundcloud.com/..."},
+}
+DRIVE_IP_COOLDOWN_SECONDS = 20
+DRIVE_IP_HOURLY_CAP = 10
+DRIVE_USER_DAILY_CAP = 12
+
+_drive_request_history = defaultdict(list)
+
+
+def _drive_client_ip():
+    fwd = request.headers.get("X-Forwarded-For", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.remote_addr or "unknown"
+
+
+def _current_user():
+    uid = session.get("drive_uid")
+    if not uid:
+        return None
+    return flp_store.get_user(uid)
+
+
+def _login_required_api():
+    user = _current_user()
+    if not user:
+        return None, jsonify({"ok": False, "error": "Log in to do that."}), 401
+    return user, None, None
+
+
+_KIND_LABEL = {"name": "Name", "cover": "Cover", "soundcloud": "SoundCloud"}
+
+
+def _fmt_date(v, fmt="%b %d, %Y"):
+    try:
+        if isinstance(v, str):
+            v = datetime.fromisoformat(v[:19])
+        return v.strftime(fmt)
+    except Exception:
+        return ""
+
+
+def _decorate_requests(reqs, names):
+    """Add readable names/labels so templates can render contribution lists."""
+    return [{
+        "id": r.get("id"), "flp_id": r.get("flp_id"),
+        "flp_name": names.get(r.get("flp_id"), r.get("flp_id")),
+        "kind": r.get("kind"), "kind_label": _KIND_LABEL.get(r.get("kind"), r.get("kind")),
+        "value": r.get("value"), "status": r.get("status") or "pending",
+        "points": int(r.get("points") or 0), "username": r.get("username"),
+        "when": _fmt_date(r.get("created_at")),
+    } for r in reqs]
+
+
+def _contrib_summary(reqs):
+    s = {"approved": 0, "pending": 0, "rejected": 0, "total": len(reqs), "pending_pts": 0}
+    for r in reqs:
+        st = r.get("status") or "pending"
+        if st in s:
+            s[st] += 1
+        if st == "pending":
+            s["pending_pts"] += int(r.get("points") or 0)
+    decided = s["approved"] + s["rejected"]
+    s["rate"] = round(s["approved"] / decided * 100) if decided else None
+    return s
+
+
+def _user_ctx(names):
+    """Logged-in user plus rank, contribution stats and recent activity (for page renders)."""
+    u = _current_user()
+    if not u:
+        return None
+    reqs = flp_store.list_requests(user_uid=u["uid"])
+    u["rank"] = rank_info(u["points"])
+    u["summary"] = _contrib_summary(reqs)
+    u["activity"] = _decorate_requests(reqs[:5], names)
+    return u
+
+
+@app.route('/drive')
+def drive_page():
+    try:
+        overrides = flp_store.get_overrides()
+        drive_ids = flp_store.get_drive_file_ids()
+        flps = process_flp_data(flps_data, overrides, drive_ids)
+        all_reqs = flp_store.list_requests()
+        counts = defaultdict(int)
+        for req in all_reqs:
+            counts[req.get("flp_id")] += 1
+        names = {f["id"]: f["display_name"] for f in flps}
+        recent = _decorate_requests([r for r in all_reqs if r.get("status") == "approved"][:6], names)
+        leaderboard = [dict(r, rank=rank_info(r["points"])) for r in flp_store.get_leaderboard(limit=10)]
+        html_content = render_template(
+            'drive.html',
+            flps=flps,
+            categories=FLP_CATEGORIES,
+            drive_file_id=FLP_DRIVE_FILE_ID,
+            request_counts=dict(counts),
+            leaderboard=leaderboard,
+            recent=recent,
+            ranks=DRIVE_RANKS,
+            user=_user_ctx(names),
+        )
+        return inject_meta_tags(html_content, DRIVE_META_TAGS)
+    except Exception as e:
+        logger.error(f"drive.html render failed: {e}")
+        return jsonify({"error": "Drive not found"}), 404
+
+
+@app.route('/drive/u/<username>')
+def drive_profile_page(username):
+    target = flp_store.get_user_by_username(username)
+    if not target:
+        return jsonify({"error": "User not found"}), 404
+    flps = process_flp_data(flps_data, flp_store.get_overrides(), flp_store.get_drive_file_ids())
+    names = {f["id"]: f["display_name"] for f in flps}
+    reqs = flp_store.list_requests(user_uid=target["uid"])
+    board = flp_store.get_leaderboard(limit=1000)
+    place = next((i + 1 for i, r in enumerate(board) if r["username"].lower() == target["username"].lower()), None)
+    viewer = _current_user()
+    profile = {
+        "username": target["username"],
+        "points": target["points"],
+        "rank": rank_info(target["points"]),
+        "joined": _fmt_date(target.get("created_at"), "%b %Y"),
+        "place": place,
+        "summary": _contrib_summary(reqs),
+        "contribs": _decorate_requests(reqs[:50], names),
+        "is_me": bool(viewer and viewer["uid"] == target["uid"]),
+    }
+    try:
+        return render_template('drive_profile.html', p=profile, ranks=DRIVE_RANKS)
+    except Exception as e:
+        logger.error(f"drive_profile.html render failed: {e}")
+        return jsonify({"error": "Profile not found"}), 404
+
+
+@app.route('/drive/<flp_id>')
+def drive_detail_page(flp_id):
+    overrides = flp_store.get_overrides()
+    drive_ids = flp_store.get_drive_file_ids()
+    flp = get_flp_by_id(flps_data, flp_id, overrides, drive_ids)
+    if not flp:
+        return jsonify({"error": "FLP not found"}), 404
+    try:
+        requests_for_flp = flp_store.list_requests(flp_id=flp_id)
+        html_content = render_template(
+            'drive_detail.html',
+            flp=flp,
+            requests=requests_for_flp,
+            drive_file_id=FLP_DRIVE_FILE_ID,
+            request_kinds=DRIVE_REQUEST_KINDS,
+            user=_current_user(),
+        )
+        return inject_meta_tags(html_content, DRIVE_DETAIL_META_TAGS)
+    except Exception as e:
+        logger.error(f"drive_detail.html render failed: {e}")
+        return jsonify({"error": "FLP not found"}), 404
+
+
+@app.route('/drive/download/<flp_id>')
+def drive_download(flp_id):
+    """Download an FLP. Try to proxy it through the site; if that fails,
+    redirect to Google Drive so the browser completes the download itself.
+
+    Google Drive shows a "virus scan warning" confirm page for large files.
+    We attempt the two-step flow (fetch page, extract token, resubmit). But if
+    the proxy can't get the real file bytes (HTML confirm/quota/error page,
+    network failure, etc.), we NEVER serve that HTML as a .zip - we redirect
+    the browser to Drive's own download URL instead. That way the user always
+    gets a valid file, never a corrupt zip. The proxyed file is streamed in
+    chunks (never loaded fully into memory) for Render's limited RAM.
+    """
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
+    if not flp:
+        return jsonify({"error": "FLP not found."}), 404
+    file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
+    filename = (flp.get("filename") or "flp") + ".zip"
+    # The URL the browser is sent to if the proxy can't fetch the file.
+    drive_url = f"https://drive.usercontent.google.com/download?id={file_id}&export=download"
+
+    sess = requests.Session()
+    sess.headers.update({
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                      "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    })
+
+    resp = None
+    try:
+        # Step 1: initial GET. Small files come back as the file; large files
+        # come back as an HTML confirm page containing a form + token.
+        resp = sess.get(drive_url, stream=True, timeout=60, allow_redirects=True)
+        resp.raise_for_status()
+
+        ct = resp.headers.get("Content-Type", "")
+        if "text/html" in ct and "<form" in resp.text:
+            # Step 2: parse the confirm form and GET it again to get the file.
+            confirm = _parse_drive_confirm(resp.text)
+            resp.close()
+            resp = None
+            if confirm is None:
+                logger.warning(f"Drive confirm page unreadable for {flp_id}, redirecting to Drive")
+                return redirect(drive_url, code=302)
+            action = confirm.get("action") or drive_url
+            # Google's confirm form is a GET: all hidden fields (id, export,
+            # confirm, uuid) go in the query string. uuid is required.
+            params = dict(confirm.get("params") or {})
+            if "id" not in params:
+                params["id"] = file_id
+            resp = sess.get(action, params=params, stream=True, timeout=120, allow_redirects=True)
+            resp.raise_for_status()
+    except requests.RequestException as exc:
+        logger.warning(f"Drive download fetch failed for {flp_id}: {exc}, redirecting to Drive")
+        if resp is not None:
+            try:
+                resp.close()
+            except Exception:
+                pass
+        return redirect(drive_url, code=302)
+
+    # Validate: if the response is still HTML (confirm/quota/error page), the
+    # proxy didn't get the real file. Redirect to Drive so the browser gets it.
+    final_ct = resp.headers.get("Content-Type", "")
+    if "text/html" in final_ct:
+        logger.warning(f"Drive download returned HTML for {flp_id} (ct={final_ct}), redirecting to Drive")
+        try:
+            resp.close()
+        except Exception:
+            pass
+        return redirect(drive_url, code=302)
+
+    resp_headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Content-Type": resp.headers.get("Content-Type", "application/octet-stream"),
+        "Cache-Control": "no-store",
+    }
+    total = resp.headers.get("Content-Length")
+    if total:
+        resp_headers["Content-Length"] = total
+
+    def generate():
+        try:
+            for chunk in resp.iter_content(chunk_size=65536):
+                if chunk:
+                    yield chunk
+        finally:
+            resp.close()
+
+    return Response(generate(), status=200, headers=resp_headers)
+
+
+def _parse_drive_confirm(html):
+    """Extract the action URL + all hidden form fields from Drive's confirm page.
+
+    Google's confirm form includes id, export, confirm, and a uuid field - the
+    uuid is required for the second request to actually return the file.
+    """
+    import re
+    from urllib.parse import urlencode
+
+    action = None
+    m = re.search(r'<form[^>]*action="([^"]+)"', html, re.IGNORECASE)
+    if m:
+        action = m.group(1).replace("&amp;", "&")
+
+    # Collect every hidden input's name=value pair from the confirm form.
+    fields = {}
+    for tag in re.finditer(r'<input[^>]*>', html, re.IGNORECASE):
+        tag_html = tag.group(0)
+        name = re.search(r'name="([^"]+)"', tag_html, re.IGNORECASE)
+        value = re.search(r'value="([^"]*)"', tag_html, re.IGNORECASE)
+        if name and value:
+            fields[name.group(1)] = value.group(1)
+
+    # Only keep the fields the confirm endpoint actually needs.
+    keep = {k: fields[k] for k in ("id", "export", "confirm", "uuid") if k in fields}
+    if not action and not keep:
+        return None
+    return {"action": action, "params": keep}
+
+@app.route('/api/drive/request', methods=['POST'])
+def submit_drive_request():
+    if not SUGGESTION_WEBHOOK_URL:
+        return jsonify({"ok": False, "error": "Requests are not configured on the server."}), 503
+
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+
+    data = request.get_json(silent=True) or {}
+    flp_id = (data.get("flp_id") or "").strip()
+    kind = (data.get("kind") or "").strip()
+    value = (data.get("value") or "").strip()
+    notes = (data.get("notes") or "").strip()
+
+    if not flp_id:
+        return jsonify({"ok": False, "error": "Missing FLP."}), 400
+    if kind not in DRIVE_REQUEST_KINDS:
+        return jsonify({"ok": False, "error": "Unknown request type."}), 400
+    if not value:
+        return jsonify({"ok": False, "error": "Add something to the request."}), 400
+    if len(value) > 500:
+        return jsonify({"ok": False, "error": "That value is too long (500 chars max)."}), 400
+
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides())
+    if not flp:
+        return jsonify({"ok": False, "error": "FLP not found."}), 404
+
+    ip = _drive_client_ip()
+    now = time.time()
+    history = [t for t in _drive_request_history[ip] if now - t < 3600]
+    _drive_request_history[ip] = history
+    if history and now - history[-1] < DRIVE_IP_COOLDOWN_SECONDS:
+        wait = int(DRIVE_IP_COOLDOWN_SECONDS - (now - history[-1]))
+        return jsonify({"ok": False, "error": f"Slow down — try again in {wait}s."}), 429
+    if len(history) >= DRIVE_IP_HOURLY_CAP:
+        return jsonify({"ok": False, "error": "Hourly limit hit. Try again later."}), 429
+
+    if flp_store.request_count_today(user["uid"]) >= DRIVE_USER_DAILY_CAP:
+        return jsonify({"ok": False, "error": "Daily request limit hit. Try again tomorrow."}), 429
+
+    meta = DRIVE_REQUEST_KINDS[kind]
+    embed = {
+        "title": f"Drive Request — {meta['label']}",
+        "description": f"**FLP:** `{flp['filename']}` — {flp['display_name']}\n"
+                       f"**{meta['label']}:** {value}\n"
+                       f"**By:** {user['username']}\n"
+                       f"**Notes:** {notes or '—'}",
+        "color": meta["color"],
+        "timestamp": datetime.utcnow().isoformat(),
+    }
+
+    try:
+        r = requests.post(
+            SUGGESTION_WEBHOOK_URL,
+            json={"username": "vadrifts", "embeds": [embed]},
+            timeout=8,
+        )
+        if r.status_code >= 300:
+            logger.warning(f"Drive request webhook returned {r.status_code}: {r.text[:200]}")
+            return jsonify({"ok": False, "error": "Discord didn't accept that. Try again."}), 502
+    except requests.RequestException as exc:
+        logger.exception(f"Drive request webhook failed: {exc}")
+        return jsonify({"ok": False, "error": "Could not reach Discord. Try again."}), 502
+
+    rid = flp_store.add_request(
+        flp_id, kind, value, notes, user["uid"], user["username"], meta["points"]
+    )
+    if rid is None:
+        return jsonify({"ok": False, "error": "Could not save the request."}), 500
+
+    # IQ is earned when an admin approves the suggestion (see drive_admin_decide),
+    # so a pending suggestion is worth nothing until it is accepted.
+    _drive_request_history[ip].append(now)
+    return jsonify({"ok": True, "points": meta["points"], "request_id": rid})
+
+
+@app.route('/api/drive/points')
+def drive_points_route():
+    user = _current_user()
+    if not user:
+        return jsonify({"ok": True, "username": "", "points": 0, "logged_in": False})
+    return jsonify({
+        "ok": True,
+        "username": user["username"],
+        "points": user["points"],
+        "logged_in": True,
+    })
+
+
+@app.route('/api/drive/leaderboard')
+def drive_leaderboard_route():
+    return jsonify({"ok": True, "leaderboard": flp_store.get_leaderboard()})
+
+
+@app.route('/api/drive/account/register', methods=['POST'])
+def drive_register():
+    data = request.get_json(silent=True) or {}
+    username = (data.get("username") or "").strip()
+    password = (data.get("password") or "")
+    user, err = flp_store.register_user(username, password)
+    if err:
+        return jsonify({"ok": False, "error": err}), 400
+    session["drive_uid"] = user["uid"]
+    return jsonify({"ok": True, "username": user["username"], "points": user["points"]})
+
+
+@app.route('/api/drive/account/login', methods=['POST'])
+def drive_login():
+    data = request.get_json(silent=True) or {}
+    username = (data.get("username") or "").strip()
+    password = (data.get("password") or "")
+    user = flp_store.verify_user(username, password)
+    if not user:
+        return jsonify({"ok": False, "error": "Wrong username or password."}), 401
+    session["drive_uid"] = user["uid"]
+    return jsonify({"ok": True, "username": user["username"], "points": user["points"]})
+
+
+@app.route('/api/drive/account/logout', methods=['POST'])
+def drive_logout():
+    session.pop("drive_uid", None)
+    return jsonify({"ok": True})
+
+
+DRIVE_ADMIN_KEY = os.environ.get("FLP_ADMIN_KEY", "")
+
+
+@app.route('/drive/admin')
+def drive_admin_page():
+    if not DRIVE_ADMIN_KEY:
+        return jsonify({"error": "Drive admin is not configured."}), 404
+    provided = request.args.get("key", "")
+    if provided != DRIVE_ADMIN_KEY:
+        return render_template('drive_admin.html', authorized=False)
+    overrides = flp_store.get_overrides()
+    drive_ids = flp_store.get_drive_file_ids()
+    flps = process_flp_data(flps_data, overrides, drive_ids)
+    pending = flp_store.list_requests(status="pending")
+    approved = flp_store.list_requests(status="approved")
+    html_content = render_template(
+        'drive_admin.html',
+        authorized=True,
+        flps=flps,
+        pending=pending,
+        approved=approved,
+        request_kinds=DRIVE_REQUEST_KINDS,
+    )
+    return inject_meta_tags(html_content, DRIVE_ADMIN_META_TAGS)
+
+
+@app.route('/api/drive/admin/decide', methods=['POST'])
+def drive_admin_decide():
+    if not DRIVE_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "Drive admin is not configured."}), 404
+    data = request.get_json(silent=True) or {}
+    if (data.get("key") or "") != DRIVE_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "Invalid admin key."}), 403
+
+    rid = data.get("request_id")
+    decision = data.get("decision")
+    if decision not in ("approve", "reject"):
+        return jsonify({"ok": False, "error": "Invalid decision."}), 400
+
+    pending = flp_store.list_requests(status="pending")
+    req = next((r for r in pending if r.get("id") == rid), None)
+    if not req:
+        return jsonify({"ok": False, "error": "Request not found or already handled."}), 404
+
+    flp_store.set_request_status(rid, "approved" if decision == "approve" else "rejected")
+
+    if decision == "approve":
+        flp_id = req["flp_id"]
+        override = {}
+        if req["kind"] == "name":
+            override["name"] = req["value"]
+        elif req["kind"] == "cover":
+            override["cover"] = req["value"]
+        elif req["kind"] == "soundcloud":
+            override["soundcloud"] = req["value"]
+            try:
+                art = _soundcloud_artwork(req["value"])
+                if art:
+                    override["cover"] = art
+            except Exception as e:
+                logger.warning(f"SoundCloud artwork fetch failed: {e}")
+        flp_store.save_override(flp_id, override)
+        # Accepted suggestion pays its listed IQ plus a 10 IQ approval bonus.
+        bonus = int(req.get("points") or 0) + 10
+        if req.get("user_uid"):
+            flp_store.award_points(req["user_uid"], bonus)
+        return jsonify({"ok": True, "applied": override, "bonus": bonus})
+
+    return jsonify({"ok": True})
+
+
+@app.route('/api/drive/admin/override', methods=['POST'])
+def drive_admin_override():
+    if not DRIVE_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "Drive admin is not configured."}), 404
+    data = request.get_json(silent=True) or {}
+    if (data.get("key") or "") != DRIVE_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "Invalid admin key."}), 403
+
+    flp_id = (data.get("flp_id") or "").strip()
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides())
+    if not flp:
+        return jsonify({"ok": False, "error": "FLP not found."}), 404
+
+    override = {}
+    if "name" in data:
+        override["name"] = (data.get("name") or "").strip() or None
+    if "cover" in data:
+        override["cover"] = (data.get("cover") or "").strip() or None
+    if "soundcloud" in data:
+        override["soundcloud"] = (data.get("soundcloud") or "").strip() or None
+    if "has_instrumental" in data:
+        override["has_instrumental"] = bool(data.get("has_instrumental"))
+    if not override:
+        return jsonify({"ok": False, "error": "Nothing to change."}), 400
+
+    flp_store.save_override(flp_id, override)
+    return jsonify({"ok": True, "override": override})
+
+
+@app.route('/api/drive/admin/override/delete', methods=['POST'])
+def drive_admin_override_delete():
+    if not DRIVE_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "Drive admin is not configured."}), 404
+    data = request.get_json(silent=True) or {}
+    if (data.get("key") or "") != DRIVE_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "Invalid admin key."}), 403
+    flp_id = (data.get("flp_id") or "").strip()
+    flp_store.delete_override(flp_id)
+    return jsonify({"ok": True})
+
+
+@app.route('/api/drive/admin/import-ids', methods=['POST'])
+def drive_admin_import_ids():
+    """Bulk-import per-FLP Drive file IDs from a pasted list.
+
+    Accepts lines in any of these formats (one per line, blank lines ignored):
+      filename, drive_id
+      filename drive_id
+      filename=drive_id
+      https://drive.google.com/file/d/<drive_id>/view
+      https://drive.google.com/file/d/<drive_id>/preview
+
+    Matches filenames case-insensitively against the catalog. Existing mappings
+    are replaced. Returns how many were matched vs. skipped.
+    """
+    if not DRIVE_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "Drive admin is not configured."}), 404
+    data = request.get_json(silent=True) or {}
+    if (data.get("key") or "") != DRIVE_ADMIN_KEY:
+        return jsonify({"ok": False, "error": "Invalid admin key."}), 403
+
+    raw = (data.get("text") or "").strip()
+    if not raw:
+        return jsonify({"ok": False, "error": "Nothing to import."}), 400
+
+    # Build a case-insensitive filename -> flp_id lookup from the catalog.
+    name_to_id = {}
+    for flp in flps_data:
+        name_to_id[flp.get("filename", "").strip().lower()] = flp.get("id") or flp.get("filename", "")
+
+    mapping = {}
+    skipped = []
+    import re
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        # Pull a Drive file ID out of a URL if present.
+        url_match = re.search(r'/file/d/([A-Za-z0-9_-]+)', line)
+        if url_match:
+            drive_id = url_match.group(1)
+            # filename is whatever precedes the URL, stripped of the URL host.
+            prefix = line[:url_match.start()]
+            # drop a leading "https://drive.google.com" or similar if the URL
+            # was on its own with a filename separated by whitespace
+            prefix = re.split(r'https?://', prefix)[0] if 'http' in prefix else prefix
+            filename = prefix.strip().rstrip(",").strip()
+        else:
+            # split on common separators
+            parts = re.split(r'[,\t=]|\s{2,}', line)
+            if len(parts) >= 2:
+                filename = parts[0].strip()
+                drive_id = parts[1].strip()
+            else:
+                skipped.append(line)
+                continue
+        if not filename or not drive_id:
+            skipped.append(line)
+            continue
+        flp_id = name_to_id.get(filename.lower())
+        if not flp_id:
+            skipped.append(line)
+            continue
+        mapping[flp_id] = drive_id
+
+    if not mapping:
+        return jsonify({"ok": False, "error": "No lines matched a project filename. Check the format.",
+                        "matched": 0, "skipped": skipped}), 400
+
+    flp_store.set_drive_file_ids(mapping)
+    return jsonify({"ok": True, "matched": len(mapping), "skipped": skipped})
+
+
+def _soundcloud_artwork(url):
+    """Fetch artwork for a SoundCloud track via the public oEmbed endpoint."""
+    if not url or "soundcloud.com" not in url:
+        return None
+    try:
+        r = requests.get(
+            "https://soundcloud.com/oembed",
+            params={"url": url, "format": "json"},
+            timeout=8,
+        )
+        if r.status_code == 200:
+            return r.json().get("thumbnail_url")
+    except Exception:
+        pass
+    return None
+
 
 
 if __name__ == '__main__':
