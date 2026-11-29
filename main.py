@@ -4,6 +4,7 @@ import html as html_lib
 import logging
 import json
 import secrets
+import random
 import time
 import requests
 import threading
@@ -1734,6 +1735,7 @@ def _with_profile(u):
     u["avatar_url"] = _avatar_url(u["username"], prof["avatar_v"])
     u["profile_done"] = prof["profile_done"]
     u["email"] = prof.get("email") or ""
+    u["email_verified"] = bool(prof.get("email_verified"))
     u["verified_sc"] = prof.get("verified_sc") or ""
     u["totp_verified"] = bool(prof.get("totp_verified"))
     u["totp_secret"] = prof.get("totp_secret") or ""
@@ -1953,9 +1955,10 @@ def drive_avatar(username):
     target = flp_store.get_user_by_username(username)
     if not target:
         return Response(status=404)
+    prof = flp_store.get_profile(target["uid"])
     flag = flp_store.get_avatar_flag(target["uid"])
-    if flag.get("flagged"):
-        # Flagged avatar: serve a neutral placeholder so it never shows publicly.
+    # Hidden (placeholder) unless the owner has approved it and it isn't flagged.
+    if flag.get("flagged") or not prof.get("avatar_approved"):
         return Response(_avatar_placeholder(), mimetype="image/webp",
                         headers={"Cache-Control": "public, max-age=3600",
                                  "X-Content-Type-Options": "nosniff"})
@@ -2029,6 +2032,42 @@ def _totp_new_secret():
 def _totp_otpauth_uri(secret, username):
     return (f"otpauth://totp/Vadrifts:{username}?secret={secret}"
             f"&issuer=Vadrifts&algorithm=SHA1&digits=6&period=30")
+
+
+# --------------------------------------------------------------------------
+# Email sending via Resend (free tier: 3000/mo). Set RESEND_API_KEY to enable.
+# --------------------------------------------------------------------------
+
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
+RESEND_FROM = os.environ.get("RESEND_FROM", "Vadrifts <onboarding@resend.dev>").strip()
+
+
+def _send_email(to, subject, html_body):
+    """Send an email via Resend. Returns (ok, error_or_None).
+
+    If RESEND_API_KEY isn't set, returns (False, 'no_resend') so the caller can
+    fall back to showing the code in the UI instead of emailing it.
+    """
+    if not RESEND_API_KEY:
+        return False, "no_resend"
+    try:
+        r = requests.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {RESEND_API_KEY}",
+                     "Content-Type": "application/json"},
+            json={"from": RESEND_FROM, "to": to, "subject": subject, "html": html_body},
+            timeout=10,
+        )
+        if r.status_code in (200, 202):
+            return True, None
+        return False, f"resend_{r.status_code}"
+    except requests.RequestException as e:
+        logger.warning(f"Resend email failed: {e}")
+        return False, "resend_error"
+
+
+# in-memory email verification codes: {uid: (code, email, expiry_timestamp)}
+_email_verify_codes = {}
 
 
 @app.route('/drive/<flp_id>')
@@ -2585,9 +2624,15 @@ def drive_google_auth_callback():
         session["drive_uid"] = linked["uid"]
         return redirect("/drive", 302)
 
-    # Auto-create an account: username derived from email or google id.
-    base_name = email.split("@")[0] if email else ("g" + google_id[-8:])
-    base_name = re.sub(r"[^A-Za-z0-9._-]", "", base_name)[:24] or ("user" + google_id[-6:])
+    # Auto-create an account. Username derived from the Google name (falling
+    # back to email/id), and the Google display name + email are stored so the
+    # profile isn't just the raw email local-part.
+    g_name = (profile.get("name") or profile.get("given_name") or "").strip()
+    base_name = re.sub(r"[^A-Za-z0-9._-]", "", g_name)[:24] if g_name else ""
+    if not base_name:
+        base_name = re.sub(r"[^A-Za-z0-9._-]", "", email.split("@")[0])[:24] if email else ("g" + google_id[-8:])
+    if not base_name:
+        base_name = "user" + google_id[-6:]
     username = base_name
     n = 1
     while True:
@@ -2603,6 +2648,14 @@ def drive_google_auth_callback():
     if err or not user:
         return redirect("/drive?auth_error=" + urlencode({"error": err or "Could not create account."}), 302)
     flp_store.link_google_id(user["uid"], google_id)
+    # Store the Google display name + email privately (email is never shown publicly).
+    prof_fields = {}
+    if g_name:
+        prof_fields["display_name"] = g_name
+    if email:
+        prof_fields["email"] = email
+    if prof_fields:
+        flp_store.update_profile(user["uid"], prof_fields)
     session["drive_uid"] = user["uid"]
     return redirect("/drive", 302)
 
@@ -2714,7 +2767,7 @@ def drive_profile_avatar():
     flp_store.flag_avatar(user["uid"], flagged, flag_reason if flagged else "")
     prof = flp_store.get_profile(user["uid"])
     return jsonify({"ok": True, "avatar_url": _avatar_url(user["username"], prof["avatar_v"]),
-                    "auto_flagged": flagged})
+                    "auto_flagged": flagged, "pending_review": True})
 
 
 @app.route('/api/drive/admin/profile/reset', methods=['POST'])
@@ -2984,6 +3037,56 @@ def drive_verify_reset():
 
 
 # --------------------------------------------------------------------------
+# Email verification (2-step) via Resend, with a UI fallback if not configured
+# --------------------------------------------------------------------------
+
+@app.route('/api/drive/email/send', methods=['POST'])
+def drive_email_send():
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+    data = request.get_json(silent=True) or {}
+    email = (data.get("email") or "").strip().lower()[:120]
+    if not email:
+        return jsonify({"ok": False, "error": "Enter an email."}), 400
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        return jsonify({"ok": False, "error": "That email doesn't look right."}), 400
+    code = f"{random.randint(0, 999999):06d}"
+    _email_verify_codes[user["uid"]] = (code, email, time.time() + 15 * 60)
+    sent, err = _send_email(
+        email, "Your Vadrifts verification code",
+        f"<div style='font-family:sans-serif'><p>Your Vadrifts verification code is:</p>"
+        f"<p style='font-size:28px;font-weight:700;letter-spacing:.3em'>{code}</p>"
+        f"<p style='color:#666'>It expires in 15 minutes.</p></div>")
+    if sent:
+        return jsonify({"ok": True, "sent": True})
+    # No Resend configured: return the code so the UI can show it (dev/test mode).
+    return jsonify({"ok": True, "sent": False, "code": code,
+                    "note": "Email sending isn't configured - here's your code."})
+
+
+@app.route('/api/drive/email/confirm', methods=['POST'])
+def drive_email_confirm():
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+    data = request.get_json(silent=True) or {}
+    code = (data.get("code") or "").strip()
+    entry = _email_verify_codes.get(user["uid"])
+    if not entry:
+        return jsonify({"ok": False, "error": "Request a new code first."}), 400
+    stored, email, expiry = entry
+    if time.time() > expiry:
+        _email_verify_codes.pop(user["uid"], None)
+        return jsonify({"ok": False, "error": "That code expired. Request a new one."}), 400
+    if code != stored:
+        return jsonify({"ok": False, "error": "Wrong code. Try again."}), 400
+    _email_verify_codes.pop(user["uid"], None)
+    flp_store.update_profile(user["uid"], {"email": email, "email_verified": True})
+    return jsonify({"ok": True, "verified": True, "email": email})
+
+
+# --------------------------------------------------------------------------
 # Avatar moderation (owner)
 # --------------------------------------------------------------------------
 
@@ -3005,6 +3108,26 @@ def drive_avatar_flag():
                                reason or ("Hidden by the owner." if flagged else "Your picture is showing again."),
                                f"/drive/u/{target['username']}")
     return jsonify({"ok": True, "flagged": flagged})
+
+
+@app.route('/api/drive/avatar/approve', methods=['POST'])
+def drive_avatar_approve():
+    """Owner: approve a pending avatar (so it shows) or reject it (hide it)."""
+    if not _is_owner(_current_user()):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
+    data = request.get_json(silent=True) or {}
+    target = flp_store.get_user_by_username(data.get("username") or "")
+    if not target:
+        return jsonify({"ok": False, "error": "User not found."}), 404
+    if target.get("role") == "owner":
+        return jsonify({"ok": False, "error": "That's you."}), 400
+    approved = bool(data.get("approved"))
+    flp_store.update_profile(target["uid"], {"avatar_approved": approved})
+    flp_store.add_notification(target["uid"], "moderation",
+                               "Your profile picture was approved" if approved else "Your profile picture was rejected",
+                               "It's now visible on your profile." if approved else "It's hidden until you upload a new one.",
+                               f"/drive/u/{target['username']}")
+    return jsonify({"ok": True, "approved": approved})
 
 
 DRIVE_ADMIN_KEY = os.environ.get("FLP_ADMIN_KEY", "")
