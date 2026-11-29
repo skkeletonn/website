@@ -104,6 +104,7 @@ if psycopg2 and DATABASE_URL:
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS avatar BYTEA")
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS avatar_v BIGINT NOT NULL DEFAULT 0")
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS profile_done BOOLEAN NOT NULL DEFAULT FALSE")
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS google_id TEXT")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS verified BOOLEAN")
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_notifications (
@@ -269,6 +270,81 @@ def get_user(uid):
     if not user:
         return None
     return {"uid": user["uid"], "username": user["username"], "points": user.get("points", 0), "role": user.get("role", "user")}
+
+
+# --------------------------------------------------------------------------
+# Google Sign-In
+# --------------------------------------------------------------------------
+
+def link_google_id(uid, google_id):
+    """Attach a Google account ID to an existing user (first-time sign-in)."""
+    if not uid or not google_id:
+        return False
+    google_id = google_id.strip()
+    if not google_id:
+        return False
+    with _lock:
+        if _pg_available:
+            try:
+                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                cur = conn.cursor()
+                # If the google_id is already bound to someone else, don't steal it.
+                cur.execute("SELECT uid FROM drive_users WHERE google_id = %s", (google_id,))
+                existing = cur.fetchone()
+                if existing and existing[0] != uid:
+                    cur.close()
+                    conn.close()
+                    return False
+                cur.execute("UPDATE drive_users SET google_id = %s WHERE uid = %s", (google_id, uid))
+                conn.commit()
+                cur.close()
+                conn.close()
+                return True
+            except Exception as e:
+                logger.error(f"Drive store: link_google_id failed: {e}")
+                return False
+        users = _json_load("drive_users.json", {})
+        u = users.get(uid)
+        if not u:
+            return False
+        # If the google_id is already bound to a different user, don't steal it.
+        for other in users.values():
+            if other.get("google_id") == google_id and other["uid"] != uid:
+                return False
+        if u.get("google_id") and u["google_id"] != google_id:
+            return False  # already bound to a different google account
+        u["google_id"] = google_id
+        _json_save("drive_users.json", users)
+        return True
+
+
+def get_user_by_google_id(google_id):
+    """Look up a user by their Google account ID. Returns user dict or None."""
+    if not google_id:
+        return None
+    google_id = google_id.strip()
+    if not google_id:
+        return None
+    if _pg_available:
+        try:
+            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT uid, username, points, role FROM drive_users WHERE google_id = %s",
+                (google_id,),
+            )
+            row = cur.fetchone()
+            cur.close()
+            conn.close()
+            return {"uid": row[0], "username": row[1], "points": row[2], "role": row[3]} if row else None
+        except Exception as e:
+            logger.error(f"Drive store: get_user_by_google_id failed: {e}")
+            return None
+    for u in _json_load("drive_users.json", {}).values():
+        if u.get("google_id") == google_id:
+            return {"uid": u["uid"], "username": u["username"],
+                    "points": u.get("points", 0), "role": u.get("role", "user")}
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -520,17 +596,25 @@ def get_drive_file_ids():
     return _json_load("drive_file_ids.json", {})
 
 
-def set_drive_file_ids(mapping):
-    """Replace the entire drive_file_ids map. mapping = {flp_id: drive_id}."""
+def set_drive_file_ids(mapping, merge=True):
+    """Save the drive_file_ids map. mapping = {flp_id: drive_id}.
+
+    With merge=True (default), existing entries are kept and only the new
+    mappings are added/updated — so importing a second Drive folder (e.g. when
+    files are split across multiple Drive accounts) adds to the map instead of
+    wiping the first folder's mappings. With merge=False, the map is replaced.
+    """
     with _lock:
         if _pg_available:
             try:
                 conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
                 cur = conn.cursor()
-                cur.execute("DELETE FROM drive_file_ids")
+                if not merge:
+                    cur.execute("DELETE FROM drive_file_ids")
                 for flp_id, drive_id in mapping.items():
                     cur.execute(
-                        "INSERT INTO drive_file_ids (flp_id, drive_id) VALUES (%s, %s)",
+                        "INSERT INTO drive_file_ids (flp_id, drive_id) VALUES (%s, %s) "
+                        "ON CONFLICT (flp_id) DO UPDATE SET drive_id = EXCLUDED.drive_id",
                         (flp_id, drive_id),
                     )
                 conn.commit()
@@ -540,7 +624,13 @@ def set_drive_file_ids(mapping):
             except Exception as e:
                 logger.error(f"Drive store: set_drive_file_ids failed: {e}")
                 return False
-        _json_save("drive_file_ids.json", mapping)
+        # JSON fallback
+        existing = _json_load("drive_file_ids.json", {}) or {}
+        if merge:
+            existing.update(mapping)
+        else:
+            existing = dict(mapping)
+        _json_save("drive_file_ids.json", existing)
         return True
 
 
