@@ -1686,6 +1686,9 @@ DRIVE_REQUEST_KINDS = {
     "cover":      {"label": "COVER IMAGE",  "points": 15, "color": 0x4CC9F0, "placeholder": "Direct image URL (imgur, etc.)"},
     "soundcloud": {"label": "SOUNDCLOUD",   "points": 15, "color": 0xFFD166, "placeholder": "https://soundcloud.com/..."},
 }
+# IQ at which a contributor may edit UNVERIFIED FLPs directly (no review).
+# Verified FLPs always go through the owner. Override with DRIVE_TRUSTED_IQ.
+DRIVE_TRUSTED_IQ = int(os.environ.get("DRIVE_TRUSTED_IQ", "200"))
 DRIVE_IP_COOLDOWN_SECONDS = 20
 DRIVE_IP_HOURLY_CAP = 10
 DRIVE_USER_DAILY_CAP = 12
@@ -1718,6 +1721,15 @@ def _is_owner(user):
     return bool(user and user.get("role") == "owner")
 
 
+def _can_edit_direct(user, flp):
+    """Owner edits anything. Trusted users (>= DRIVE_TRUSTED_IQ) edit unverified FLPs only."""
+    if not user:
+        return False
+    if _is_owner(user):
+        return True
+    return int(user.get("points") or 0) >= DRIVE_TRUSTED_IQ and not (flp or {}).get("verified")
+
+
 def _admin_authorized(key):
     """The owner (logged in) or anyone holding the legacy FLP_ADMIN_KEY."""
     if _is_owner(_current_user()):
@@ -1727,7 +1739,7 @@ def _admin_authorized(key):
     return secrets.compare_digest((key or "").encode("utf-8"), DRIVE_ADMIN_KEY.encode("utf-8"))
 
 
-def _apply_request(req):
+def _apply_request(req, approval_bonus=10):
     """Make an approved request live and pay the requester. Returns (override, bonus)."""
     flp_id = req["flp_id"]
     override = {}
@@ -1749,7 +1761,7 @@ def _apply_request(req):
     bonus = 0
     uid = req.get("user_uid")
     if uid and not _is_owner(flp_store.get_user(uid)):
-        bonus = int(req.get("points") or 0) + 10
+        bonus = int(req.get("points") or 0) + approval_bonus
         flp_store.award_points(uid, bonus)
     return override, bonus
 
@@ -1881,14 +1893,31 @@ def drive_detail_page(flp_id):
     if not flp:
         return jsonify({"error": "FLP not found"}), 404
     try:
-        requests_for_flp = flp_store.list_requests(flp_id=flp_id)
+        user = _current_user()
+        if user:
+            user["rank"] = rank_info(user["points"])
+        reqs = flp_store.list_requests(flp_id=flp_id)
+        names = {flp["id"]: flp["display_name"]}
+        decorated = _decorate_requests(reqs, names)
+        for d, r in zip(decorated, reqs):
+            d["notes"] = r.get("notes") or ""
+        pending = [r for r in decorated if r["status"] == "pending"]
+        history = [r for r in decorated if r["status"] != "pending"][:30]
+        pending_by_kind = defaultdict(int)
+        for r in pending:
+            pending_by_kind[r["kind"]] += 1
         html_content = render_template(
             'drive_detail.html',
             flp=flp,
-            requests=requests_for_flp,
+            pending=pending,
+            history=history,
+            pending_by_kind=dict(pending_by_kind),
             drive_file_id=FLP_DRIVE_FILE_ID,
             request_kinds=DRIVE_REQUEST_KINDS,
-            user=_current_user(),
+            user=user,
+            is_owner=_is_owner(user),
+            can_direct=_can_edit_direct(user, flp),
+            trusted_iq=DRIVE_TRUSTED_IQ,
         )
         return inject_meta_tags(html_content, DRIVE_DETAIL_META_TAGS)
     except Exception as e:
@@ -2022,14 +2051,11 @@ def submit_drive_request():
     if err_resp:
         return err_resp, err_status
 
-    if not SUGGESTION_WEBHOOK_URL and not _is_owner(user):
-        return jsonify({"ok": False, "error": "Requests are not configured on the server."}), 503
-
     data = request.get_json(silent=True) or {}
     flp_id = (data.get("flp_id") or "").strip()
     kind = (data.get("kind") or "").strip()
     value = (data.get("value") or "").strip()
-    notes = (data.get("notes") or "").strip()
+    notes = (data.get("notes") or "").strip()[:300]
 
     if not flp_id:
         return jsonify({"ok": False, "error": "Missing FLP."}), 400
@@ -2049,19 +2075,39 @@ def submit_drive_request():
         if not ok:
             return jsonify({"ok": False, "error": why}), 400
 
-    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides())
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
     if not flp:
         return jsonify({"ok": False, "error": "FLP not found."}), 404
 
-    # The owner does not wait for review: the change goes live immediately.
-    if _is_owner(user):
-        rid = flp_store.add_request(flp_id, kind, value, notes, user["uid"], user["username"], 0)
+    meta = DRIVE_REQUEST_KINDS[kind]
+    owner = _is_owner(user)
+
+    # Nothing to do if it already says that.
+    current = {"name": flp.get("name"), "cover": flp.get("cover"), "soundcloud": flp.get("soundcloud")}.get(kind)
+    if (current or "").strip().lower() == value.lower():
+        return jsonify({"ok": False, "error": "It already says that."}), 400
+
+    # Direct edit: the owner anywhere, trusted users on unverified FLPs.
+    if _can_edit_direct(user, flp):
+        rid = flp_store.add_request(flp_id, kind, value, notes, user["uid"], user["username"],
+                                    0 if owner else meta["points"])
         if rid is None:
-            return jsonify({"ok": False, "error": "Could not save the request."}), 500
+            return jsonify({"ok": False, "error": "Could not save the edit."}), 500
         flp_store.set_request_status(rid, "approved")
-        _apply_request({"id": rid, "flp_id": flp_id, "kind": kind, "value": value,
-                        "user_uid": user["uid"], "points": 0})
-        return jsonify({"ok": True, "applied": True, "points": 0, "request_id": rid})
+        _, bonus = _apply_request({"id": rid, "flp_id": flp_id, "kind": kind, "value": value,
+                                   "user_uid": user["uid"], "points": meta["points"]},
+                                  approval_bonus=0)
+        if not owner:
+            for owner_uid in flp_store.get_owner_uids():
+                flp_store.add_notification(
+                    owner_uid, "edit", f"{user['username']} edited {flp['display_name']}",
+                    f"{meta['label'].title()}: {value[:140]}", f"/drive/{flp_id}")
+        return jsonify({"ok": True, "applied": True, "points": bonus, "request_id": rid})
+
+    # Everyone else: queue for review. One open suggestion per field per person.
+    for r in flp_store.list_requests(status="pending", flp_id=flp_id, user_uid=user["uid"]):
+        if r.get("kind") == kind:
+            return jsonify({"ok": False, "error": "You already have a pending suggestion for that."}), 400
 
     ip = _drive_client_ip()
     now = time.time()
@@ -2072,50 +2118,38 @@ def submit_drive_request():
         return jsonify({"ok": False, "error": f"Slow down — try again in {wait}s."}), 429
     if len(history) >= DRIVE_IP_HOURLY_CAP:
         return jsonify({"ok": False, "error": "Hourly limit hit. Try again later."}), 429
-
     if flp_store.request_count_today(user["uid"]) >= DRIVE_USER_DAILY_CAP:
         return jsonify({"ok": False, "error": "Daily request limit hit. Try again tomorrow."}), 429
 
-    meta = DRIVE_REQUEST_KINDS[kind]
-    embed = {
-        "title": f"Drive Request — {meta['label']}",
-        "description": f"**FLP:** `{flp['filename']}` — {flp['display_name']}\n"
-                       f"**{meta['label']}:** {value}\n"
-                       f"**By:** {user['username']}\n"
-                       f"**Notes:** {notes or '—'}",
-        "color": meta["color"],
-        "timestamp": datetime.utcnow().isoformat(),
-    }
-
-    try:
-        r = requests.post(
-            SUGGESTION_WEBHOOK_URL,
-            json={"username": "vadrifts", "embeds": [embed], "allowed_mentions": {"parse": []}},
-            timeout=8,
-        )
-        if r.status_code >= 300:
-            logger.warning(f"Drive request webhook returned {r.status_code}: {r.text[:200]}")
-            return jsonify({"ok": False, "error": "Discord didn't accept that. Try again."}), 502
-    except requests.RequestException as exc:
-        logger.exception(f"Drive request webhook failed: {exc}")
-        return jsonify({"ok": False, "error": "Could not reach Discord. Try again."}), 502
-
-    rid = flp_store.add_request(
-        flp_id, kind, value, notes, user["uid"], user["username"], meta["points"]
-    )
+    rid = flp_store.add_request(flp_id, kind, value, notes, user["uid"], user["username"], meta["points"])
     if rid is None:
         return jsonify({"ok": False, "error": "Could not save the request."}), 500
 
-    # Tell the owner there is something to review.
+    # In-site notification is the main channel; the Discord webhook is optional.
     for owner_uid in flp_store.get_owner_uids():
         flp_store.add_notification(
             owner_uid, "suggestion", f"New {meta['label'].title()} suggestion",
             f"{user['username']} on {flp['display_name']}: {value[:140]}", "/drive/admin")
+    if SUGGESTION_WEBHOOK_URL:
+        embed = {
+            "title": f"Drive Request — {meta['label']}",
+            "description": f"**FLP:** `{flp['filename']}` — {flp['display_name']}\n"
+                           f"**{meta['label']}:** {value}\n"
+                           f"**By:** {user['username']}\n"
+                           f"**Notes:** {notes or '—'}",
+            "color": meta["color"],
+            "timestamp": datetime.utcnow().isoformat(),
+        }
+        try:
+            requests.post(SUGGESTION_WEBHOOK_URL,
+                          json={"username": "vadrifts", "embeds": [embed], "allowed_mentions": {"parse": []}},
+                          timeout=8)
+        except requests.RequestException as exc:
+            logger.warning(f"Drive request webhook failed (ignored): {exc}")
 
-    # IQ is earned when an admin approves the suggestion (see drive_admin_decide),
-    # so a pending suggestion is worth nothing until it is accepted.
+    # IQ is earned when the suggestion is approved (see drive_admin_decide).
     _drive_request_history[ip].append(now)
-    return jsonify({"ok": True, "points": meta["points"], "request_id": rid})
+    return jsonify({"ok": True, "applied": False, "points": meta["points"], "request_id": rid})
 
 
 @app.route('/api/drive/points')
