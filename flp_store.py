@@ -109,6 +109,8 @@ if psycopg2 and DATABASE_URL:
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS verified_sc TEXT")
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS totp_secret TEXT")
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS totp_verified BOOLEAN NOT NULL DEFAULT FALSE")
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS avatar_approved BOOLEAN NOT NULL DEFAULT FALSE")
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS verified BOOLEAN")
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_notifications (
@@ -402,7 +404,8 @@ def get_user_by_google_id(google_id):
 
 _UID_SAFE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 _PROFILE_DEFAULT = {"display_name": "", "bio": "", "links": {}, "avatar_v": 0, "profile_done": False,
-                    "email": "", "verified_sc": "", "totp_secret": "", "totp_verified": False}
+                    "email": "", "email_verified": False, "verified_sc": "", "totp_secret": "", "totp_verified": False,
+                    "avatar_approved": False}
 
 
 def _avatar_dir():
@@ -420,7 +423,7 @@ def get_profile(uid):
         try:
             conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
             cur = conn.cursor()
-            cur.execute("SELECT display_name, bio, links, avatar_v, profile_done, email, verified_sc, totp_secret, totp_verified FROM drive_users WHERE uid = %s", (uid,))
+            cur.execute("SELECT display_name, bio, links, avatar_v, profile_done, email, email_verified, verified_sc, totp_secret, totp_verified, avatar_approved FROM drive_users WHERE uid = %s", (uid,))
             row = cur.fetchone()
             cur.close()
             conn.close()
@@ -431,8 +434,10 @@ def get_profile(uid):
                     links = {}
                 out.update(display_name=row[0] or "", bio=row[1] or "", links=links if isinstance(links, dict) else {},
                            avatar_v=int(row[3] or 0), profile_done=bool(row[4]),
-                           email=row[5] or "", verified_sc=row[6] or "",
-                           totp_secret=row[7] or "", totp_verified=bool(row[8]))
+                           email=row[5] or "", email_verified=bool(row[6]),
+                           verified_sc=row[7] or "",
+                           totp_secret=row[8] or "", totp_verified=bool(row[9]),
+                           avatar_approved=bool(row[10]))
             return out
         except Exception as e:
             logger.error(f"Drive store: get_profile failed: {e}")
@@ -441,14 +446,16 @@ def get_profile(uid):
     out.update(display_name=u.get("display_name") or "", bio=u.get("bio") or "",
                links=u.get("links") if isinstance(u.get("links"), dict) else {},
                avatar_v=int(u.get("avatar_v") or 0), profile_done=bool(u.get("profile_done")),
-               email=u.get("email") or "", verified_sc=u.get("verified_sc") or "",
-               totp_secret=u.get("totp_secret") or "", totp_verified=bool(u.get("totp_verified")))
+               email=u.get("email") or "", email_verified=bool(u.get("email_verified")),
+               verified_sc=u.get("verified_sc") or "",
+               totp_secret=u.get("totp_secret") or "", totp_verified=bool(u.get("totp_verified")),
+               avatar_approved=bool(u.get("avatar_approved")))
     return out
 
 
 def update_profile(uid, fields):
-    """Save any of display_name, bio, links (dict), profile_done, email, verified_sc, totp_secret, totp_verified."""
-    allowed = {k: fields[k] for k in ("display_name", "bio", "links", "profile_done", "email", "verified_sc", "totp_secret", "totp_verified") if k in fields}
+    """Save any of display_name, bio, links (dict), profile_done, email, email_verified, verified_sc, totp_secret, totp_verified, avatar_approved."""
+    allowed = {k: fields[k] for k in ("display_name", "bio", "links", "profile_done", "email", "email_verified", "verified_sc", "totp_secret", "totp_verified", "avatar_approved") if k in fields}
     if not uid or not allowed:
         return False
     with _lock:
@@ -489,7 +496,7 @@ def set_avatar(uid, data):
             try:
                 conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
                 cur = conn.cursor()
-                cur.execute("UPDATE drive_users SET avatar = %s, avatar_v = %s WHERE uid = %s",
+                cur.execute("UPDATE drive_users SET avatar = %s, avatar_v = %s, avatar_approved = FALSE WHERE uid = %s",
                             (psycopg2.Binary(data) if data else None, version, uid))
                 conn.commit()
                 cur.close()
@@ -512,6 +519,7 @@ def set_avatar(uid, data):
             logger.error(f"Drive store: avatar file error: {e}")
             return False
         users[uid]["avatar_v"] = version
+        users[uid]["avatar_approved"] = False
         _json_save("drive_users.json", users)
         return True
 
@@ -1412,8 +1420,9 @@ def list_users_moderation():
         try:
             conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
             cur = conn.cursor()
-            cur.execute("SELECT uid, username, role, points, avatar_v FROM drive_users ORDER BY points DESC, username")
-            users = [{"uid": r[0], "username": r[1], "role": r[2], "points": r[3], "avatar_v": int(r[4] or 0)}
+            cur.execute("SELECT uid, username, role, points, avatar_v, avatar_approved FROM drive_users ORDER BY points DESC, username")
+            users = [{"uid": r[0], "username": r[1], "role": r[2], "points": r[3],
+                      "avatar_v": int(r[4] or 0), "avatar_approved": bool(r[5])}
                      for r in cur.fetchall()]
             cur.close()
             conn.close()
@@ -1422,7 +1431,8 @@ def list_users_moderation():
             return []
     else:
         users = [{"uid": u["uid"], "username": u["username"], "role": u.get("role", "user"),
-                  "points": u.get("points", 0), "avatar_v": int(u.get("avatar_v") or 0)}
+                  "points": u.get("points", 0), "avatar_v": int(u.get("avatar_v") or 0),
+                  "avatar_approved": bool(u.get("avatar_approved"))}
                  for u in _json_load("drive_users.json", {}).values()]
     flags = _json_load("drive_avatar_flags.json", {}) if not _pg_available else {}
     for u in users:
@@ -1433,5 +1443,7 @@ def list_users_moderation():
         avatar_url = f"/drive/avatar/{u['username']}?v={u['avatar_v']}" if u["avatar_v"] else ""
         out.append({"username": u["username"], "role": u["role"], "points": u["points"],
                     "avatar_url": avatar_url,
+                    "has_avatar": bool(u["avatar_v"]),
+                    "avatar_approved": bool(u["avatar_approved"]),
                     "flagged": bool(fl["flagged"]), "reason": fl.get("reason") or ""})
     return out
