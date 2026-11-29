@@ -435,6 +435,10 @@ def check_links_dict(links, is_owner=False):
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
 SIGHTENGINE_API_KEY = os.environ.get("SIGHTENGINE_API_KEY", "").strip()
 NSFWJS_API_KEY = os.environ.get("NSFWJS_API_KEY", "").strip()
+# Self-hosted NSFWJS (e.g. docker run -p 3333:3333 andresribeiroo/nsfwjs) needs
+# no API key - point this at http://127.0.0.1:3333 (or the container host).
+# Leave unset to use the hosted api.nsfwjs.com endpoint (API key required).
+NSFWJS_BASE_URL = os.environ.get("NSFWJS_BASE_URL", "").strip().rstrip("/")
 
 # OpenAI Moderation is free and flags hate / violence / sexual / self-harm etc.
 _OPENAI_CATEGES = {
@@ -491,14 +495,24 @@ def _sightengine(endpoint, raw):
 
 
 def _nsfwjs(raw):
-    """POST an image to NSFWJS. Returns (nsfw_score, None) or (None, None)."""
-    if not NSFWJS_API_KEY or requests is None:
+    """POST an image to NSFWJS. Returns (nsfw_score, None) or (None, None).
+
+    Uses the hosted api.nsfwjs.com endpoint (needs NSFWJS_API_KEY), or a
+    self-hosted container (NSFWJS_BASE_URL, no key needed) - e.g.
+    `docker run -p 3333:3333 andresribeiroo/nsfwjs` then set
+    NSFWJS_BASE_URL=http://127.0.0.1:3333. Fails open on any error.
+    """
+    if requests is None:
+        return None, None
+    self_hosted = bool(NSFWJS_BASE_URL)
+    if not self_hosted and not NSFWJS_API_KEY:
         return None, None
     try:
+        headers = {} if self_hosted else {"X-NSFWJS-API-KEY": NSFWJS_API_KEY}
         r = requests.post(
-            "https://api.nsfwjs.com/v2/classify",
+            f"{NSFWJS_BASE_URL}/classify" if self_hosted else "https://api.nsfwjs.com/v2/classify",
             files={"image": ("img.jpg", raw, "image/jpeg")},
-            headers={"X-NSFWJS-API-KEY": NSFWJS_API_KEY},
+            headers=headers,
             timeout=15,
         )
         if r.status_code != 200:
