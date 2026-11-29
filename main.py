@@ -1733,6 +1733,8 @@ def _with_profile(u):
     u["links"] = prof["links"]
     u["avatar_url"] = _avatar_url(u["username"], prof["avatar_v"])
     u["profile_done"] = prof["profile_done"]
+    u["email"] = prof.get("email") or ""
+    u["verified_sc"] = prof.get("verified_sc") or ""
     return u
 
 
@@ -1789,6 +1791,13 @@ def _apply_request(req, approval_bonus=10):
         except Exception as e:
             logger.warning(f"SoundCloud artwork fetch failed: {e}")
     flp_store.save_override(flp_id, override)
+    # Genius-style change log: who changed what on this track.
+    actor = req.get("username")
+    if not actor and req.get("user_uid"):
+        actor = (flp_store.get_user(req["user_uid"]) or {}).get("username") or "anonymous"
+    flp_store.add_changelog(
+        flp_id, req.get("user_uid"), actor,
+        req.get("kind", "edit"), f"{_KIND_LABEL.get(req.get('kind'), req.get('kind'))}: {req.get('value')[:140]}")
     # Accepted suggestion pays its listed IQ plus a 10 IQ approval bonus. The
     # owner's own edits earn nothing (no farming your own leaderboard).
     bonus = 0
@@ -1923,6 +1932,10 @@ def drive_profile_page(username):
         "summary": _contrib_summary(reqs),
         "contribs": _decorate_requests(reqs[:50], names),
         "is_me": bool(viewer and viewer["uid"] == target["uid"]),
+        "email": target.get("email") or "",
+        "verified_sc": bool(target.get("verified_sc")),
+        "follow_count": flp_store.follow_count("user", target["username"]),
+        "is_following": bool(viewer) and flp_store.is_following(viewer["uid"], "user", target["username"]),
     }
     try:
         return render_template('drive_profile.html', p=profile, ranks=DRIVE_RANKS,
@@ -1935,13 +1948,44 @@ def drive_profile_page(username):
 @app.route('/drive/avatar/<username>')
 def drive_avatar(username):
     target = flp_store.get_user_by_username(username)
-    data = flp_store.get_avatar(target["uid"]) if target else None
+    if not target:
+        return Response(status=404)
+    flag = flp_store.get_avatar_flag(target["uid"])
+    if flag.get("flagged"):
+        # Flagged avatar: serve a neutral placeholder so it never shows publicly.
+        return Response(_avatar_placeholder(), mimetype="image/webp",
+                        headers={"Cache-Control": "public, max-age=3600",
+                                 "X-Content-Type-Options": "nosniff"})
+    data = flp_store.get_avatar(target["uid"])
     if not data:
         return Response(status=404)
     resp = Response(data, mimetype="image/webp")
     resp.headers["Cache-Control"] = "public, max-age=604800"   # URL carries ?v= so changes bust it
     resp.headers["X-Content-Type-Options"] = "nosniff"
     return resp
+
+
+_avatar_placeholder_cache = None
+
+
+def _avatar_placeholder():
+    """A neutral gray '?' avatar served in place of flagged images."""
+    global _avatar_placeholder_cache
+    if _avatar_placeholder_cache is not None:
+        return _avatar_placeholder_cache
+    try:
+        from PIL import Image, ImageDraw
+        img = Image.new("RGB", (avatar_tools.SIZE, avatar_tools.SIZE), (229, 229, 233))
+        d = ImageDraw.Draw(img)
+        d.text((avatar_tools.SIZE // 2, avatar_tools.SIZE // 2), "?",
+               fill=(110, 110, 115), anchor="mm")
+        import io
+        out = io.BytesIO()
+        img.save(out, "WEBP", quality=80)
+        _avatar_placeholder_cache = out.getvalue()
+    except Exception:
+        _avatar_placeholder_cache = b""
+    return _avatar_placeholder_cache
 
 
 @app.route('/drive/<flp_id>')
@@ -1965,6 +2009,19 @@ def drive_detail_page(flp_id):
         pending_by_kind = defaultdict(int)
         for r in pending:
             pending_by_kind[r["kind"]] += 1
+        # comments + follow + changelog for the new interactive sections
+        comments = []
+        for c in flp_store.list_comments(flp_id, limit=200):
+            comments.append({"id": c["id"], "body": c["body"],
+                             "username": c.get("username") or "anonymous",
+                             "when": _fmt_date(c.get("created_at"), "%b %d, %Y"),
+                             "mine": bool(user and user["uid"] == c.get("user_uid"))})
+        changelog = [{"id": c["id"], "kind": c["kind"], "detail": c.get("detail") or "",
+                      "username": c.get("username") or "anonymous",
+                      "when": _fmt_date(c.get("created_at"), "%b %d, %Y")}
+                     for c in flp_store.list_changelog(flp_id, limit=50)]
+        follow_count = flp_store.follow_count("flp", flp_id)
+        is_following = bool(user) and flp_store.is_following(user["uid"], "flp", flp_id)
         html_content = render_template(
             'drive_detail.html',
             flp=flp,
@@ -1978,6 +2035,10 @@ def drive_detail_page(flp_id):
             can_direct=_can_edit_direct(user, flp),
             trusted_iq=DRIVE_TRUSTED_IQ,
             google_auth_enabled=GOOGLE_AUTH_ENABLED,
+            comments=comments,
+            changelog=changelog,
+            follow_count=follow_count,
+            is_following=is_following,
         )
         return inject_meta_tags(html_content, DRIVE_DETAIL_META_TAGS)
     except Exception as e:
@@ -2569,6 +2630,12 @@ def drive_profile_save():
             return jsonify({"ok": False, "error": why}), 400
         fields["links"] = clean
 
+    if "email" in data:
+        email = (data.get("email") or "").strip().lower()[:120]
+        if email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            return jsonify({"ok": False, "error": "That email doesn't look right."}), 400
+        fields["email"] = email
+
     if data.get("done"):
         fields["profile_done"] = True
 
@@ -2598,8 +2665,13 @@ def drive_profile_avatar():
         return jsonify({"ok": False, "error": why}), 400
     if not flp_store.set_avatar(user["uid"], data):
         return jsonify({"ok": False, "error": "Could not save the image."}), 500
+    # First-pass content moderation: auto-flag obviously NSFW avatars so they
+    # don't display publicly until the owner reviews and clears the flag.
+    flagged, flag_reason = avatar_tools.check_avatar_content(raw)
+    flp_store.flag_avatar(user["uid"], flagged, flag_reason if flagged else "")
     prof = flp_store.get_profile(user["uid"])
-    return jsonify({"ok": True, "avatar_url": _avatar_url(user["username"], prof["avatar_v"])})
+    return jsonify({"ok": True, "avatar_url": _avatar_url(user["username"], prof["avatar_v"]),
+                    "auto_flagged": flagged})
 
 
 @app.route('/api/drive/admin/profile/reset', methods=['POST'])
@@ -2642,6 +2714,201 @@ def drive_notifications_read_route():
     return jsonify({"ok": True})
 
 
+# --------------------------------------------------------------------------
+# Comments
+# --------------------------------------------------------------------------
+
+@app.route('/api/drive/comments')
+def drive_comments_route():
+    flp_id = (request.args.get("flp_id") or "").strip()
+    if not flp_id:
+        return jsonify({"ok": False, "error": "Missing FLP."}), 400
+    user = _current_user()
+    items = []
+    for c in flp_store.list_comments(flp_id, limit=200):
+        items.append({
+            "id": c["id"], "body": c["body"], "username": c.get("username") or "anonymous",
+            "when": _fmt_date(c.get("created_at"), "%b %d, %Y"),
+            "mine": bool(user and user["uid"] == c.get("user_uid")),
+        })
+    return jsonify({"ok": True, "comments": items, "count": len(items)})
+
+
+@app.route('/api/drive/comments', methods=['POST'])
+def drive_comment_add():
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+    data = request.get_json(silent=True) or {}
+    flp_id = (data.get("flp_id") or "").strip()
+    body = (data.get("body") or "").strip()
+    if not flp_id:
+        return jsonify({"ok": False, "error": "Missing FLP."}), 400
+    if not body:
+        return jsonify({"ok": False, "error": "Write something."}), 400
+    if len(body) > 1000:
+        return jsonify({"ok": False, "error": "Comments are 1000 characters max."}), 400
+    ok, why = moderation.check_free_text(body, "Your comment")
+    if not ok:
+        return jsonify({"ok": False, "error": why}), 400
+    if not get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids()):
+        return jsonify({"ok": False, "error": "FLP not found."}), 404
+    cid = flp_store.add_comment(flp_id, user["uid"], user["username"], body)
+    if cid is None:
+        return jsonify({"ok": False, "error": "Could not post the comment."}), 500
+    return jsonify({"ok": True, "id": cid, "when": _fmt_date(datetime.utcnow().isoformat(), "%b %d, %Y")})
+
+
+@app.route('/api/drive/comments/<int:cid>/delete', methods=['POST'])
+def drive_comment_delete(cid):
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+    is_owner = _is_owner(user)
+    if not flp_store.delete_comment(cid, user["uid"], is_owner=is_owner):
+        return jsonify({"ok": False, "error": "Not allowed."}), 403
+    return jsonify({"ok": True})
+
+
+# --------------------------------------------------------------------------
+# Follows (tracks + users)
+# --------------------------------------------------------------------------
+
+@app.route('/api/drive/follow', methods=['POST'])
+def drive_follow_toggle():
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+    data = request.get_json(silent=True) or {}
+    target_type = (data.get("target_type") or "").strip()
+    target_id = (data.get("target_id") or "").strip()
+    if target_type not in ("flp", "user"):
+        return jsonify({"ok": False, "error": "Bad target."}), 400
+    if not target_id:
+        return jsonify({"ok": False, "error": "Bad target."}), 400
+    if target_type == "flp" and not get_flp_by_id(flps_data, target_id, flp_store.get_overrides(), flp_store.get_drive_file_ids()):
+        return jsonify({"ok": False, "error": "FLP not found."}), 404
+    if target_type == "user" and not flp_store.get_user_by_username(target_id):
+        return jsonify({"ok": False, "error": "User not found."}), 404
+    if target_id.lower() == user["username"].lower() and target_type == "user":
+        return jsonify({"ok": False, "error": "You can't follow yourself."}), 400
+    now_following = flp_store.toggle_follow(user["uid"], target_type, target_id)
+    if now_following is None:
+        return jsonify({"ok": False, "error": "Could not update follow."}), 500
+    return jsonify({"ok": True, "following": now_following,
+                    "count": flp_store.follow_count(target_type, target_id)})
+
+
+# --------------------------------------------------------------------------
+# Changelog (per-FLP "what changed" feed)
+# --------------------------------------------------------------------------
+
+@app.route('/api/drive/changelog')
+def drive_changelog_route():
+    flp_id = (request.args.get("flp_id") or "").strip()
+    if not flp_id:
+        return jsonify({"ok": False, "error": "Missing FLP."}), 400
+    items = []
+    for c in flp_store.list_changelog(flp_id, limit=50):
+        items.append({
+            "id": c["id"], "kind": c["kind"], "detail": c.get("detail") or "",
+            "username": c.get("username") or "anonymous",
+            "when": _fmt_date(c.get("created_at"), "%b %d, %Y"),
+        })
+    return jsonify({"ok": True, "changelog": items})
+
+
+# --------------------------------------------------------------------------
+# Hover tooltips: a user's card (bio, links, rank) for any page
+# --------------------------------------------------------------------------
+
+@app.route('/api/drive/usercard/<username>')
+def drive_usercard(username):
+    target = flp_store.get_user_by_username(username)
+    if not target:
+        return jsonify({"ok": False, "error": "User not found."}), 404
+    target = _with_profile(target)
+    links = [{"platform": k, "label": moderation.PROFILE_PLATFORMS[k][0], "url": v}
+             for k, v in target.get("links", {}).items() if k in moderation.PROFILE_PLATFORMS]
+    return jsonify({
+        "ok": True,
+        "username": target["username"],
+        "shown_name": target["shown_name"],
+        "bio": target.get("bio") or "",
+        "links": links,
+        "rank": rank_info(target["points"])["name"],
+        "points": target["points"],
+        "avatar_url": target.get("avatar_url") or "",
+        "verified_sc": bool(target.get("verified_sc")),
+    })
+
+
+# --------------------------------------------------------------------------
+# Profile verification: prove a SoundCloud belongs to you
+# --------------------------------------------------------------------------
+
+@app.route('/api/drive/verify-sc', methods=['POST'])
+def drive_verify_soundcloud():
+    """Verify a SoundCloud profile URL belongs to the user.
+
+    SoundCloud has no OAuth, so ownership is checked heuristically: the user
+    submits their SoundCloud profile URL; we fetch its oembed and confirm the
+    author name matches their username/display name. If it matches, the profile
+    is marked verified.
+    """
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+    data = request.get_json(silent=True) or {}
+    url = (data.get("url") or "").strip()
+    if not url:
+        return jsonify({"ok": False, "error": "Paste your SoundCloud URL."}), 400
+    # Lenient check: any soundcloud.com profile or track URL works for
+    # verification (we're proving ownership, not submitting a track).
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in ("http", "https") or host not in moderation.SOUNDCLOUD_HOSTS:
+        return jsonify({"ok": False, "error": "Use a soundcloud.com link."}), 400
+    url = f"https://{host}{parsed.path}"
+    author = _soundcloud_author(url)
+    if not author:
+        return jsonify({"ok": False, "error": "Couldn't read that SoundCloud profile. Make sure the link is public."}), 400
+    author_l = author.lower()
+    checks = [user["username"].lower(), (user.get("display_name") or "").lower()]
+    checks = [c for c in checks if c]
+    matched = any(c and c in author_l for c in checks) or _name_matches(
+        {"name": user.get("display_name") or user["username"]}, author)
+    if not matched:
+        return jsonify({"ok": False,
+                        "error": f"The SoundCloud account is '{author}' - it doesn't look like it belongs to you."}), 400
+    flp_store.update_profile(user["uid"], {"verified_sc": url})
+    return jsonify({"ok": True, "verified_sc": url})
+
+
+# --------------------------------------------------------------------------
+# Avatar moderation (owner)
+# --------------------------------------------------------------------------
+
+@app.route('/api/drive/avatar/flag', methods=['POST'])
+def drive_avatar_flag():
+    if not _is_owner(_current_user()):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
+    data = request.get_json(silent=True) or {}
+    target = flp_store.get_user_by_username(data.get("username") or "")
+    if not target:
+        return jsonify({"ok": False, "error": "User not found."}), 404
+    if target.get("role") == "owner":
+        return jsonify({"ok": False, "error": "That's you."}), 400
+    flagged = bool(data.get("flagged"))
+    reason = (data.get("reason") or "").strip()[:300]
+    flp_store.flag_avatar(target["uid"], flagged, reason)
+    flp_store.add_notification(target["uid"], "moderation",
+                               "Your profile picture was moderated",
+                               reason or ("Hidden by the owner." if flagged else "Your picture is showing again."),
+                               f"/drive/u/{target['username']}")
+    return jsonify({"ok": True, "flagged": flagged})
+
+
 DRIVE_ADMIN_KEY = os.environ.get("FLP_ADMIN_KEY", "")
 
 
@@ -2674,6 +2941,7 @@ def drive_admin_page():
         approved=approved,
         request_kinds=DRIVE_REQUEST_KINDS,
         is_owner=_is_owner(_current_user()),
+        users_mod=flp_store.list_users_moderation(),
     )
     return inject_meta_tags(html_content, DRIVE_ADMIN_META_TAGS)
 
@@ -2881,6 +3149,24 @@ def _soundcloud_track_info(url):
     except Exception:
         pass
     return info
+
+
+
+def _soundcloud_author(url):
+    """Return the SoundCloud author/display name for a profile or track URL
+    via the public oEmbed endpoint. Returns "" if it can't be resolved."""
+    if not url or "soundcloud.com" not in url:
+        return ""
+    try:
+        sess = requests.Session()
+        sess.headers.update({"User-Agent": _DRIVE_UA})
+        r = sess.get("https://soundcloud.com/oembed",
+                     params={"url": url, "format": "json"}, timeout=8)
+        if r.status_code == 200:
+            return (r.json().get("author_name") or "").strip()
+    except Exception:
+        pass
+    return ""
 
 
 def _name_matches(track_title, flp):
