@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>{% block title %}Wifiskeleton Drive | Vadrifts{% endblock %}</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
+  <link rel="shortcut icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+    :root{
+      --bg:#f3f3f6;--surface:#fff;--ink:#131318;--mute:#6a6a77;--faint:#9a9aa6;
+      --line:#e2e2e9;--soft:#ebebf1;--accent:#6a35ff;--accent-h:#5a25ee;--accent-soft:#efe9ff;
+      --warn:#a35400;--warn-soft:#fff1de;--good:#12794a;--good-soft:#e2f6ec;--bad:#c02b2b;--bad-soft:#fdeaea;
+      --display:"Bricolage Grotesque","Inter",system-ui,sans-serif;
+      --text:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+      --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+      --ease:cubic-bezier(.3,.7,.2,1);
+    }
+    html{scroll-behavior:smooth;scroll-padding-top:72px}
+    body{background:var(--bg);color:var(--ink);font:400 15px/1.5 var(--text);-webkit-font-smoothing:antialiased;overflow-x:hidden;min-height:100vh}
+    a{color:inherit;text-decoration:none}
+    button,input,select,textarea{font:inherit;color:inherit}
+    button{cursor:pointer;background:none;border:0}
+    :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+    [hidden]{display:none!important}
+    svg.i{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+    .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+    h1,h2,h3{font-family:var(--display);font-weight:700;letter-spacing:-.03em;line-height:1.08}
+    h2{font-size:clamp(24px,3vw,30px)}
+    .mute{color:var(--mute)}
+    .mono{font-family:var(--mono);font-size:.86em}
+
+    /* ---- nav ---- */
+    .nav{position:fixed;inset:0 0 auto;z-index:100;height:56px;background:rgba(243,243,246,.86);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+    .nav .wrap{height:100%;display:flex;align-items:center;gap:28px}
+    .brand{display:flex;align-items:baseline;gap:8px;font-family:var(--display);font-weight:700;font-size:18px;letter-spacing:-.03em}
+    .brand small{font:500 12px var(--text);color:var(--mute);letter-spacing:0}
+    .brand small a:hover{color:var(--ink);text-decoration:underline}
+    .nav-links{display:flex;gap:22px;font-size:14px;color:var(--mute);margin-right:auto}
+    .nav-links a:hover,.nav-links a[aria-current]{color:var(--ink)}
+    .nav-r{display:flex;align-items:center;gap:8px}
+    .ibtn{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:17px;transition:background .15s}
+    .ibtn:hover{background:var(--soft)}
+    .menu-wrap{position:relative}
+    .me-btn{display:flex;align-items:center;gap:8px;height:36px;padding:0 6px 0 4px;border-radius:999px;font-size:14px;font-weight:500;transition:background .15s}
+    .me-btn:hover,.me-btn[aria-expanded=true]{background:var(--soft)}
+    .menu{position:absolute;right:0;top:44px;width:236px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 18px 50px -12px rgba(19,19,24,.25);transform-origin:top right;transform:scale(.96);opacity:0;visibility:hidden;transition:transform .18s var(--ease),opacity .18s,visibility .18s}
+    .menu.open{transform:none;opacity:1;visibility:visible}
+    .menu-head{padding:10px 12px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+    .menu-head b{display:flex;align-items:center;gap:6px;font-weight:600}
+    .menu-head span{font-size:13px;color:var(--mute)}
+    .menu a,.menu button{display:block;width:100%;text-align:left;padding:9px 12px;border-radius:8px;font-size:14px}
+    .menu a:hover,.menu button:hover{background:var(--soft)}
+
+    .gen{position:absolute;inset:0;width:100%;height:100%}
+
+    /* ---- avatar + badge ---- */
+    .av{--s:24px;position:relative;display:inline-grid;place-items:center;width:var(--s);height:var(--s);border-radius:50%;overflow:hidden;color:#fff;font:700 calc(var(--s)*.46)/1 var(--display);flex-shrink:0}
+    .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+    .bdg{width:13px;height:13px;flex-shrink:0;fill:none;stroke:var(--mute);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+    .bdg.ed{fill:var(--accent);stroke:none}
+
+    /* ---- buttons / form bits ---- */
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 18px;border-radius:10px;background:var(--accent);color:#fff;font-weight:500;font-size:14px;transition:background .15s,transform .1s}
+    .btn:hover{background:var(--accent-h)}
+    .btn:active{transform:scale(.98)}
+    .btn:disabled{opacity:.55;cursor:default}
+    .btn.alt{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+    .btn.alt:hover{background:var(--soft)}
+    .btn.ghost{background:none;color:var(--ink)}
+    .btn.ghost:hover{background:var(--soft)}
+    .btn.danger{background:var(--bad);color:#fff}
+    .btn.danger:hover{background:#a82222}
+    .btn.sm{height:32px;padding:0 12px;font-size:13px;border-radius:8px}
+    .btn.block{width:100%}
+    .tlink{color:var(--accent);font-weight:500}
+    .tlink:hover{text-decoration:underline}
+    .field-l{display:block;font-size:13px;font-weight:500;margin:14px 0 6px}
+    .in,.ta,.sel{display:block;width:100%;height:42px;padding:0 13px;background:var(--surface);border:1px solid var(--line);border-radius:10px;font-size:15px;outline:0;transition:border-color .15s,box-shadow .15s}
+    .ta{height:auto;min-height:96px;padding:11px 13px;resize:vertical;line-height:1.45}
+    .in:focus,.ta:focus,.sel:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+    .in::placeholder,.ta::placeholder{color:var(--faint)}
+    .help{font-size:13px;color:var(--mute);margin-top:6px}
+    .seg{display:flex;flex-wrap:wrap;gap:6px}
+    .seg button{height:32px;padding:0 13px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:13px;font-weight:500;color:var(--mute);transition:all .15s}
+    .seg button:hover{color:var(--ink);border-color:var(--faint)}
+    .seg button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+    .pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:500;background:var(--soft);color:var(--mute);white-space:nowrap}
+    .pill.warn{background:var(--warn-soft);color:var(--warn)}
+    .pill.accent{background:var(--accent-soft);color:var(--accent)}
+    .pill.good{background:var(--good-soft);color:var(--good)}
+    .pill.bad{background:var(--bad-soft);color:var(--bad)}
+
+    /* ---- leaderboard (shared by /drive and project pages) ---- */
+    .lb{list-style:none}
+    .lb-row{display:grid;grid-template-columns:30px 1fr auto;align-items:center;gap:6px;min-height:50px;border-bottom:1px solid var(--line)}
+    .lb-row:first-child{border-top:1px solid var(--line)}
+    .lb-rank{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+    .lb-who{display:flex;align-items:center;gap:9px;min-width:0;padding:8px 0}
+    .lb-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .lb-who:hover .lb-name{text-decoration:underline}
+    .lb-total{font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+    .lb-score{font-weight:600;font-variant-numeric:tabular-nums}
+
+    /* ---- modals ---- */
+    .scrim{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(19,19,24,.45);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s}
+    .scrim.open{opacity:1;visibility:visible}
+    .modal{position:relative;width:100%;max-width:480px;max-height:92vh;overflow:auto;background:var(--surface);border-radius:18px;padding:28px;box-shadow:0 40px 100px -20px rgba(19,19,24,.5);transform:translateY(14px);transition:transform .3s var(--ease)}
+    .scrim.open .modal{transform:none}
+    .modal h3{font-size:24px;padding-right:36px}
+    .modal .sub{color:var(--mute);margin:6px 0 18px;font-size:14px;word-break:break-word}
+    .x{position:absolute;right:14px;top:14px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--mute);font-size:16px}
+    .x:hover{background:var(--soft);color:var(--ink)}
+    .err{display:none;margin:12px 0 0;padding:10px 12px;border-radius:10px;background:var(--bad-soft);color:var(--bad);font-size:14px}
+    .err.show{display:block}
+    .or{display:flex;align-items:center;gap:12px;margin:16px 0;color:var(--faint);font-size:13px}
+    .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+    .gbtn{display:flex;align-items:center;justify-content:center;gap:10px;height:42px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:500;font-size:14px;width:100%;transition:background .15s}
+    .gbtn:hover{background:var(--soft)}
+    .gbtn svg{width:18px;height:18px}
+    .cur{margin-top:14px;padding:10px 12px;background:var(--bg);border-radius:10px;font-size:13px;color:var(--mute);word-break:break-word;max-height:84px;overflow:auto}
+    .cur b{color:var(--ink);font-weight:500}
+    @media(max-width:600px){.scrim{align-items:flex-end;padding:0}.modal{border-radius:18px 18px 0 0;max-width:none;padding:24px 20px calc(24px + env(safe-area-inset-bottom))}}
+
+    .toast{position:fixed;left:50%;bottom:28px;z-index:300;max-width:92vw;display:flex;align-items:center;gap:10px;padding:12px 18px;border-radius:12px;background:var(--ink);color:#fff;font-size:14px;box-shadow:0 14px 40px rgba(0,0,0,.3);transform:translate(-50%,120px);transition:transform .4s var(--ease)}
+    .toast.show{transform:translate(-50%,0)}
+    .toast .i{font-size:17px;color:#5ee1a0}
+    .toast.bad .i{color:#ff8a8a}
+
+    .foot{padding:36px 0 44px;color:var(--mute);font-size:13px}
+    .foot .wrap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:20px}
+    .foot a{color:var(--ink)}.foot a:hover{text-decoration:underline}
+
+    @media(max-width:720px){.nav-links{display:none}.nav .wrap{gap:12px}.brand small{display:none}.nav-r{margin-left:auto}.wrap{padding:0 18px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
+
+    {% block css %}{% endblock %}
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+    <symbol id="i-dl" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3"/></symbol>
+  </svg>
+
+  <nav class="nav" aria-label="Wifiskeleton Drive">
+    <div class="wrap">
+      <div class="brand"><a href="/drive">Wifiskeleton Drive</a><small>part of <a href="/">Vadrifts</a></small></div>
+      <div class="nav-links">
+        <a href="/drive#projects">Projects</a>
+        <a href="/drive#leaderboard">Leaderboard</a>
+      </div>
+      <div class="nav-r">
+        <button class="ibtn" id="navSearch" aria-label="Search projects"><svg class="i"><use href="#i-search"/></svg></button>
+        {% if user %}
+        {% from '_drive_macros.html' import avatar, badge %}
+        <div class="menu-wrap">
+          <button class="me-btn" id="meBtn" aria-haspopup="true" aria-expanded="false">{{ avatar(user.username, user.avatar, 28) }}<span>{{ user.username }}</span></button>
+          <div class="menu" id="meMenu" role="menu">
+            <div class="menu-head"><b>{{ user.username }} {{ badge(user.role, user.rank) }}</b><span>{{ user.rank }} · {{ '{:,}'.format(user.points) }} points</span></div>
+            <a href="/drive/u/{{ user.username|urlencode }}" role="menuitem">Your profile</a>
+            <a href="/drive/settings" role="menuitem">Account settings</a>
+            <button id="logoutBtn" role="menuitem">Sign out</button>
+          </div>
+        </div>
+        {% else %}
+        <button class="btn sm" id="loginBtn">Log in</button>
+        {% endif %}
+      </div>
+    </div>
+  </nav>
+
+  <main id="main">{% block content %}{% endblock %}</main>
+
+  <footer class="foot"><div class="wrap"><span>Suggestions are reviewed before they go live. Points are awarded when one is accepted.</span><span>Wifiskeleton Drive is part of <a href="/">Vadrifts</a>.</span></div></footer>
+
+  {% if not user %}
+  <!-- log in / register -->
+  <div class="scrim" id="authScrim">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="authT">
+      <button class="x" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+      <h3 id="authT">Log in</h3>
+      <p class="sub" id="authSub">Suggest edits, vote, and earn points.</p>
+      {% if google_enabled %}
+      <a class="gbtn" href="/api/drive/account/google/start"><svg viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7-10.1 7-17.6z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>Continue with Google</a>
+      <div class="or">or use a username</div>
+      {% endif %}
+      <div class="seg" id="authTabs" style="margin-bottom:4px">
+        <button type="button" data-m="login" aria-pressed="true">Log in</button>
+        <button type="button" data-m="register" aria-pressed="false">Create account</button>
+      </div>
+      <div class="err" id="authErr" role="alert"></div>
+      <form id="authForm" autocomplete="on">
+        <label class="field-l" for="authUser">Username</label>
+        <input class="in" id="authUser" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="24">
+        <label class="field-l" for="authPass">Password</label>
+        <input class="in" id="authPass" type="password" autocomplete="current-password" maxlength="200">
+        <p class="help" id="authHelp" hidden>3–24 characters for your username (letters, numbers, . - _). 8+ for your password.</p>
+        <button class="btn block" id="authSubmit" type="submit" style="margin-top:20px">Log in</button>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if google_pending %}
+  <!-- first time with Google: choose a username -->
+  <div class="scrim open" id="pickScrim">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pickT">
+      <h3 id="pickT">Pick a username</h3>
+      <p class="sub">This is how you'll show up on leaderboards and suggestions. You can change it later.</p>
+      <div class="err" id="pickErr" role="alert"></div>
+      <form id="pickForm">
+        <label class="field-l" for="pickUser">Username</label>
+        <input class="in" id="pickUser" value="{{ google_suggest }}" autocapitalize="none" spellcheck="false" maxlength="24">
+        <button class="btn block" type="submit" style="margin-top:20px">Create account</button>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- suggest an edit -->
+  <div class="scrim" id="sugScrim">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="sugT">
+      <button class="x" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+      <h3 id="sugT">Suggest an edit</h3>
+      <p class="sub" id="sugSub"></p>
+      <div class="seg" id="sugKinds" role="group" aria-label="What to change">
+        {% for k, m in request_kinds.items() %}<button type="button" data-k="{{ k }}" aria-pressed="false">{{ m.label }}</button>{% endfor %}
+      </div>
+      <div class="err" id="sugErr" role="alert"></div>
+      <div id="sugFields">
+        <div data-f="text" hidden><label class="field-l" for="sugText" id="sugTextL">Value</label><input class="in" id="sugText" maxlength="500"></div>
+        <div data-f="about" hidden><label class="field-l" for="sugAbout">About this project</label><textarea class="ta" id="sugAbout" maxlength="1200" placeholder="When it was made, what it's for, anything worth knowing."></textarea></div>
+        <div data-f="credit" hidden>
+          <label class="field-l" for="sugCName">Collaborator</label><input class="in" id="sugCName" maxlength="60" placeholder="Name">
+          <label class="field-l" for="sugCRole">Role</label>
+          <select class="sel" id="sugCRole">{% for r in credit_roles %}<option>{{ r }}</option>{% endfor %}</select>
+        </div>
+        <div data-f="inst" hidden>
+          <label class="field-l" id="sugInstL">Does this project include an instrumental?</label>
+          <div class="seg" id="sugInst" role="group" aria-labelledby="sugInstL"><button type="button" data-v="yes" aria-pressed="false">Yes</button><button type="button" data-v="no" aria-pressed="false">No</button></div>
+        </div>
+      </div>
+      <div class="cur" id="sugCur" hidden></div>
+      <label class="field-l" for="sugNotes">Note for reviewers <span class="mute">(optional)</span></label>
+      <input class="in" id="sugNotes" maxlength="300" placeholder="Where did you get this?">
+      <p class="help" id="sugHint"></p>
+      <button class="btn block" id="sugSend" type="button" style="margin-top:18px">Send suggestion</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"><svg class="i"><use href="#i-check"/></svg><span></span></div>
+
+<script>
+(function () {
+  /* generated cover: a tiny piano roll, seeded by the project id */
+  function seed(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function rng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  var HUES = [262, 280, 312, 340, 8, 28, 205, 175, 150];
+  window.__art = function (el) {
+    if (!el || el.querySelector('.gen')) return;
+    var r = rng(seed(el.dataset.seed || 'x')), h = HUES[r() * HUES.length | 0], s = '';
+    for (var row = 0; row < 9; row++) {
+      var x = r() * 4 | 0;
+      while (x < 14) {
+        var l = Math.min(1 + (r() * 5 | 0), 15 - x);
+        if (r() < .62) s += '<rect x="' + (x * 6.6 + 1.2) + '" y="' + (row * 10.6 + 6) + '" width="' + (l * 6.6 - 2.4) + '" height="6.4" rx="3.2" fill="#fff" opacity="' + (.5 + r() * .5).toFixed(2) + '"/>';
+        x += l + (r() * 3 | 0);
+      }
+    }
+    el.style.background = 'linear-gradient(150deg,hsl(' + h + ' 84% 60%),hsl(' + ((h + 40) % 360) + ' 78% 40%))';
+    el.insertAdjacentHTML('afterbegin', '<svg class="gen" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' + s + '</svg>');
+  };
+})();
+</script>
+  <script>
+  window.Drive = (function () {
+    var $ = function (s, r) { return (r || document).querySelector(s); };
+    var $$ = function (s, r) { return [].slice.call((r || document).querySelectorAll(s)); };
+    var LOGGED_IN = {{ 'true' if user else 'false' }};
+    var KINDS = {{ request_kinds|tojson }};
+    var D = {};
+
+    /* ---- helpers ---- */
+    var tt;
+    D.toast = function (msg, bad) {
+      var t = $('#toast'); $('span', t).textContent = msg;
+      $('use', t).setAttribute('href', bad ? '#i-alert' : '#i-check');
+      t.classList.toggle('bad', !!bad); t.classList.add('show');
+      clearTimeout(tt); tt = setTimeout(function () { t.classList.remove('show'); }, 3400);
+    };
+    D.api = function (url, body) {
+      return fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Unexpected response.' }; }); })
+        .catch(function () { return { ok: false, error: 'Network error. Try again.' }; });
+    };
+    D.reload = function (ms) { setTimeout(function () { location.reload(); }, ms || 700); };
+
+    var lastFocus = null;
+    D.open = function (el) { lastFocus = document.activeElement; el.classList.add('open'); var f = $('input:not([type=hidden]),textarea,select,button.btn', el); setTimeout(function () { if (f) f.focus(); }, 120); };
+    D.close = function (el) { if (!el) return; el.classList.remove('open'); if (lastFocus && lastFocus.focus) lastFocus.focus(); };
+    $$('.scrim').forEach(function (s) {
+      if (s.id === 'pickScrim') return;
+      s.addEventListener('mousedown', function (e) { if (e.target === s || e.target.closest('[data-close]')) D.close(s); });
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { $$('.scrim.open').forEach(function (s) { if (s.id !== 'pickScrim') D.close(s); }); closeMenu(); }
+    });
+    function showErr(el, msg) { el.textContent = msg; el.classList.add('show'); }
+    function hideErr(el) { el.classList.remove('show'); }
+
+    /* ---- account menu ---- */
+    var meBtn = $('#meBtn'), meMenu = $('#meMenu');
+    function closeMenu() { if (meMenu) { meMenu.classList.remove('open'); meBtn.setAttribute('aria-expanded', 'false'); } }
+    if (meBtn) {
+      meBtn.addEventListener('click', function (e) { e.stopPropagation(); var o = meMenu.classList.toggle('open'); meBtn.setAttribute('aria-expanded', o); });
+      document.addEventListener('click', function (e) { if (!e.target.closest('.menu-wrap')) closeMenu(); });
+      $('#logoutBtn').addEventListener('click', function () { D.api('/api/drive/account/logout', {}).then(function () { D.toast('Signed out'); setTimeout(function () { location.href = '/drive'; }, 500); }); });
+    }
+
+    /* ---- log in / register ---- */
+    var authScrim = $('#authScrim'), mode = 'login';
+    function setMode(m) {
+      mode = m;
+      $$('#authTabs button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.m === m); });
+      $('#authT').textContent = m === 'login' ? 'Log in' : 'Create account';
+      $('#authSubmit').textContent = m === 'login' ? 'Log in' : 'Create account';
+      $('#authPass').autocomplete = m === 'login' ? 'current-password' : 'new-password';
+      $('#authHelp').hidden = m === 'login';
+      hideErr($('#authErr'));
+    }
+    D.openAuth = function (m, why) {
+      if (!authScrim) return;
+      setMode(m || 'login');
+      $('#authSub').textContent = why || 'Suggest edits, vote, and earn points.';
+      D.open(authScrim);
+    };
+    if (authScrim) {
+      $$('#authTabs button').forEach(function (b) { b.addEventListener('click', function () { setMode(b.dataset.m); }); });
+      $('#loginBtn').addEventListener('click', function () { D.openAuth('login'); });
+      $('#authForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var u = $('#authUser').value.trim(), p = $('#authPass').value, err = $('#authErr'), btn = $('#authSubmit');
+        if (!u || !p) return showErr(err, 'Fill in both fields.');
+        btn.disabled = true; hideErr(err);
+        D.api('/api/drive/account/' + mode, { username: u, password: p }).then(function (j) {
+          if (j.ok) { D.toast((mode === 'login' ? 'Welcome back, ' : 'Welcome, ') + j.username); D.reload(600); }
+          else { showErr(err, j.error || 'Something went wrong.'); btn.disabled = false; }
+        });
+      });
+    }
+
+    /* ---- first-time Google: pick a username ---- */
+    var pickForm = $('#pickForm');
+    if (pickForm) pickForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var err = $('#pickErr'); hideErr(err);
+      D.api('/api/drive/account/google/complete', { username: $('#pickUser').value.trim() }).then(function (j) {
+        if (j.ok) { D.toast('Welcome, ' + j.username); setTimeout(function () { location.href = '/drive'; }, 600); }
+        else showErr(err, j.error || 'Something went wrong.');
+      });
+    });
+
+    /* ---- suggest an edit ---- */
+    var sugScrim = $('#sugScrim'), sug = { flp: null, kind: 'name', inst: '' };
+    var PH = { name: 'Real song name', cover: 'https://i.imgur.com/…  (direct image link)', soundcloud: 'https://soundcloud.com/artist/track' };
+    var LABEL = { name: 'New name', cover: 'Cover image link', soundcloud: 'SoundCloud link' };
+    function flpData() { return (window.DRIVE_FLPS || {})[sug.flp] || {}; }
+
+    function setKind(k) {
+      sug.kind = k;
+      $$('#sugKinds button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.k === k); });
+      var f = flpData(), pane = (k === 'name' || k === 'cover' || k === 'soundcloud') ? 'text' : (k === 'instrumental' ? 'inst' : k);
+      $$('#sugFields [data-f]').forEach(function (p) { p.hidden = p.dataset.f !== pane; });
+      hideErr($('#sugErr'));
+      var cur = $('#sugCur'), txt = $('#sugText');
+      if (pane === 'text') {
+        $('#sugTextL').textContent = LABEL[k]; txt.placeholder = PH[k];
+        var now = k === 'name' ? f.name : (k === 'cover' ? f.cover : f.sc);
+        txt.value = now || '';
+      }
+      if (k === 'about') $('#sugAbout').value = f.about || '';
+      if (k === 'instrumental') { sug.inst = ''; $$('#sugInst button').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); }); }
+      var shown = k === 'name' ? (f.name || 'No name yet') : k === 'instrumental' ? (f.inst ? 'Has an instrumental' : 'No instrumental listed') : null;
+      cur.hidden = shown === null;
+      if (shown !== null) { cur.innerHTML = 'Currently: <b></b>'; $('b', cur).textContent = shown; }
+      $('#sugHint').textContent = '+' + KINDS[k].points + ' points if it\'s accepted.' + (k === 'soundcloud' && !f.cover ? ' The track artwork becomes the cover.' : '') + (k === 'cover' ? ' Square images look best.' : '');
+    }
+    $$('#sugKinds button').forEach(function (b) { b.addEventListener('click', function () { setKind(b.dataset.k); }); });
+    $$('#sugInst button').forEach(function (b) { b.addEventListener('click', function () { sug.inst = b.dataset.v; $$('#sugInst button').forEach(function (x) { x.setAttribute('aria-pressed', x === b); }); }); });
+
+    D.openSuggest = function (flpId, kind) {
+      if (!LOGGED_IN) {
+        try { sessionStorage.setItem('drive_resume', JSON.stringify({ flp: flpId, kind: kind || 'name' })); } catch (e) {}
+        return D.openAuth('login', 'Log in to suggest edits and earn points.');
+      }
+      sug.flp = flpId;
+      var f = flpData();
+      $('#sugT').textContent = f.name ? 'Suggest an edit' : 'Name this project';
+      $('#sugSub').textContent = (f.file || '') + (f.name ? ' · ' + f.name : '');
+      $('#sugNotes').value = '';
+      $('#sugCName').value = '';
+      setKind(kind || (f.name ? 'name' : 'name'));
+      D.open(sugScrim);
+    };
+    $('#sugSend').addEventListener('click', function () {
+      var k = sug.kind, value, err = $('#sugErr'), btn = this;
+      if (k === 'about') value = $('#sugAbout').value.trim();
+      else if (k === 'credit') value = $('#sugCName').value.trim() + ' | ' + $('#sugCRole').value;
+      else if (k === 'instrumental') value = sug.inst;
+      else value = $('#sugText').value.trim();
+      if (!value || (k === 'credit' && !$('#sugCName').value.trim())) return showErr(err, 'Add your suggestion first.');
+      hideErr(err); btn.disabled = true;
+      D.api('/api/drive/request', { flp_id: sug.flp, kind: k, value: value, notes: $('#sugNotes').value.trim() }).then(function (j) {
+        btn.disabled = false;
+        if (j.ok) { D.close(sugScrim); D.toast(j.message || 'Sent for review. You get +' + j.points + ' points if it\'s accepted.'); D.reload(1500); }
+        else if (/log in/i.test(j.error || '')) { D.close(sugScrim); D.openAuth('login', 'Log in to suggest edits.'); }
+        else showErr(err, j.error || 'Something went wrong.');
+      });
+    });
+
+    /* ---- generic hooks ---- */
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-suggest]');
+      if (b) { e.preventDefault(); D.openSuggest(b.dataset.suggest, b.dataset.kind); }
+    });
+    D.requireLogin = function (why) { if (LOGGED_IN) return true; D.openAuth('login', why); return false; };
+
+    /* ---- query-string + resume ---- */
+    var q = new URLSearchParams(location.search), g = q.get('g');
+    if (g === 'fail') D.toast('Google sign-in didn\'t work. Try again.', true);
+    if (g === 'off') D.toast('Google sign-in isn\'t set up on this site yet.', true);
+    if (q.get('login') && !LOGGED_IN) D.openAuth('login');
+    if (g || q.get('login')) { q.delete('g'); q.delete('login'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); }
+    if (LOGGED_IN) { try { var r = JSON.parse(sessionStorage.getItem('drive_resume') || 'null'); if (r && window.DRIVE_FLPS && window.DRIVE_FLPS[r.flp]) { sessionStorage.removeItem('drive_resume'); setTimeout(function () { D.openSuggest(r.flp, r.kind); }, 300); } } catch (e) {} }
+
+    window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
+    return D;
+  })();
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

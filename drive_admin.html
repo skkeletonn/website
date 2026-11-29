@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wifiskeleton Drive Admin — Requests | Vadrifts</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
+  <link rel="shortcut icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0b0c10; color: #eef0f4;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      min-height: 100vh; line-height: 1.5; -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+    :root {
+      --card: #15171d; --bg-soft: #111319; --border: #262a33; --border-soft: #1e2129;
+      --text: #eef0f4; --muted: #8b90a0; --muted-2: #646a7a;
+      --accent: #8b5cf6; --accent-soft: rgba(139,92,246,.14);
+      --green: #34d399; --green-soft: rgba(52,211,153,.12);
+      --amber: #fbbf24; --amber-soft: rgba(251,191,36,.12);
+      --blue: #60a5fa; --blue-soft: rgba(96,165,250,.12);
+      --red: #f87171;
+    }
+    .gate { max-width: 420px; margin: 80px auto; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 30px; text-align: center; }
+    .gate h1 { font-size: 20px; font-weight: 800; margin-bottom: 8px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .gate h1 svg { width: 22px; height: 22px; color: var(--accent); }
+    .gate p { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .gate input {
+      width: 100%; padding: 11px 13px; background: var(--bg-soft);
+      border: 1px solid var(--border); border-radius: 9px; color: var(--text);
+      font-size: 14px; outline: none; transition: border-color .15s, box-shadow .15s;
+    }
+    .gate input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .gate button { width: 100%; margin-top: 12px; padding: 11px; border: none; border-radius: 9px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .gate button:hover { background: #7c3aed; }
+
+    .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px; flex-wrap: wrap; gap: 10px; }
+    .head h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
+    .head h1 svg { width: 26px; height: 26px; color: var(--accent); }
+    .head .sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+    .stats { display: flex; gap: 10px; }
+    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; text-align: center; }
+    .stat b { display: block; font-size: 18px; font-weight: 800; }
+    .stat span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+
+    .section { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px; margin-bottom: 20px; }
+    .section h2 { font-size: 15px; font-weight: 800; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+    .section h2 svg { width: 17px; height: 17px; }
+    .section .sub { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+
+    .req-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+    .req-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+    .req-kind { font-size: 10px; font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); }
+    .req-kind.k-cover { background: var(--blue-soft); color: var(--blue); }
+    .req-kind.k-soundcloud { background: var(--amber-soft); color: var(--amber); }
+    .req-flp { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--muted); }
+    .req-value { font-size: 14px; font-weight: 600; word-break: break-word; }
+    .req-meta { font-size: 12px; color: var(--muted); margin: 6px 0 10px; }
+    .req-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn { padding: 7px 16px; border: none; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; transition: background .15s; display: inline-flex; align-items: center; gap: 6px; }
+    .btn svg { width: 14px; height: 14px; }
+    .btn-approve { background: var(--green-soft); color: var(--green); }
+    .btn-approve:hover { background: rgba(52,211,153,.2); }
+    .btn-reject { background: var(--bg-soft); color: var(--text); border: 1px solid var(--border); }
+    .btn-reject:hover { background: var(--card); }
+    .btn-sm { padding: 5px 12px; font-size: 12px; }
+    .btn-danger { background: rgba(248,113,113,.12); color: var(--red); }
+    .btn-danger:hover { background: rgba(248,113,113,.2); }
+
+    .ov-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+    .ov-name { flex: 1; min-width: 200px; font-weight: 600; font-size: 14px; }
+    .ov-meta { font-size: 12px; color: var(--muted); width: 100%; }
+    .ov-form { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; margin-top: 10px; align-items: center; }
+    .ov-form input { flex: 1; min-width: 180px; padding: 8px 11px; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 13px; outline: none; }
+    .ov-form input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .ov-check { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+    .ov-check input { width: auto; }
+
+    .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+    .toast {
+      position: fixed; bottom: 26px; left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: #1c2024; color: #fff; padding: 12px 22px; border-radius: 10px;
+      font-size: 14px; font-weight: 600; box-shadow: 0 12px 40px rgba(0,0,0,.45);
+      opacity: 0; transition: transform .25s, opacity .25s; z-index: 300;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    .toast.err { background: #b91c1c; }
+  </style>
+</head>
+<body>
+  {% include '_navbar.html' %}
+
+  {% if not authorized %}
+  <div class="gate">
+    <h1>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      Drive Admin
+    </h1>
+    <p>Enter the admin key to manage Wifiskeleton Drive requests.</p>
+    <form method="get" action="/drive/admin">
+      <input type="password" name="key" placeholder="Admin key" autofocus>
+      <button type="submit">Unlock</button>
+    </form>
+  </div>
+  {% else %}
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h1>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-7l-2-2H5a2 2 0 0 0-2 2z"/></svg>
+          Drive Admin
+        </h1>
+        <div class="sub">Approve requests and manage overrides for the Wifiskeleton Drive archive.</div>
+      </div>
+      <div class="stats">
+        <div class="stat"><b>{{ pending|length }}</b><span>Pending</span></div>
+        <div class="stat"><b>{{ approved|length }}</b><span>Approved</span></div>
+        <div class="stat"><b>{{ flps|length }}</b><span>Projects</span></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        Pending requests
+      </h2>
+      <div class="sub">Approving applies the change to the archive and awards the requester the points shown. Rejecting awards nothing; the reason is shown to them.</div>
+      {% if pending %}
+        {% for req in pending %}
+        <div class="req-item">
+          <div class="req-top">
+            <span class="req-kind {% if req.kind == 'cover' %}k-cover{% elif req.kind == 'soundcloud' %}k-soundcloud{% endif %}">{{ request_kinds[req.kind].label if req.kind in request_kinds else req.kind }}</span>
+            <span class="req-flp">{{ req.flp_name }} · {{ req.flp_filename }}</span>
+            <span class="req-flp">votes: {{ req.score }}</span>
+          </div>
+          <div class="req-value">{{ req.value }}</div>
+          {% if req.old_value %}<div class="req-meta">currently: {{ req.old_value[:200] }}</div>{% endif %}
+          <div class="req-meta">
+            by {{ req.username or 'anonymous' }} · worth +{{ req.points }} pts
+            {% if req.notes %} · notes: {{ req.notes }}{% endif %}
+          </div>
+          <div class="req-actions">
+            <input type="text" class="reason" placeholder="Reject reason (optional)" maxlength="300" style="flex:1;min-width:160px;padding:6px 10px;background:var(--bg-soft);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px">
+            <button class="btn btn-approve" data-act="approve" data-id="{{ req.id }}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              Approve
+            </button>
+            <button class="btn btn-reject" data-act="reject" data-id="{{ req.id }}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              Reject
+            </button>
+          </div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="empty">No pending requests.</div>
+      {% endif %}
+    </div>
+
+    <div class="section">
+      <h2>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        Approved requests
+      </h2>
+      <div class="sub">Recently approved changes (last 50).</div>
+      {% if approved %}
+        {% for req in approved[:50] %}
+        <div class="req-item" style="opacity:.75;">
+          <div class="req-top">
+            <span class="req-kind {% if req.kind == 'cover' %}k-cover{% elif req.kind == 'soundcloud' %}k-soundcloud{% endif %}">{{ request_kinds[req.kind].label if req.kind in request_kinds else req.kind }}</span>
+            <span class="req-flp">{{ req.flp_id }}</span>
+          </div>
+          <div class="req-value">{{ req.value }}</div>
+          <div class="req-meta">by {{ req.username or 'anonymous' }} · approved</div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="empty">Nothing approved yet.</div>
+      {% endif %}
+    </div>
+
+    <div class="section">
+      <h2>Editors</h2>
+      <div class="sub">Editors can accept or reject suggestions straight from a project page (never their own). Enter a username to promote or remove.</div>
+      {% for u in staff %}<div class="ov-meta" style="margin-bottom:6px;">{{ u.username }} · {{ u.points }} pts</div>{% else %}<div class="empty">No editors yet.</div>{% endfor %}
+      <div class="ov-form">
+        <input type="text" id="roleUser" placeholder="Username">
+        <button class="btn btn-approve btn-sm" id="roleAdd">Make editor</button>
+        <button class="btn btn-danger btn-sm" id="roleDel">Remove editor</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Import Drive file IDs
+      </h2>
+      <div class="sub">Map projects to their own Drive file so downloads grab the individual file, not the whole zip. Paste one per line: <code>filename, drive_id</code> — or a Drive URL like <code>https://drive.google.com/file/d/.../view</code>.</div>
+      <textarea id="importText" placeholder="21QF23GF, 1LmcVLoOQ_b-VuhPcU7vt_avWbi5-h_P7&#10;24ehg34htebnhr, 1AbCdEfGhIjKlMnOpQrSt&#10;https://drive.google.com/file/d/1XyZ.../view" style="width:100%;min-height:140px;padding:12px;background:var(--bg-soft);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:13px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;outline:none;resize:vertical;"></textarea>
+      <div class="req-actions" style="margin-top:12px;">
+        <button class="btn btn-approve" id="importBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Import
+        </button>
+      </div>
+      <div class="ov-meta" id="importResult" style="margin-top:10px;display:none;"></div>
+    </div>
+
+    <div class="section">
+      <h2>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-7l-2-2H5a2 2 0 0 0-2 2z"/></svg>
+        Overrides
+      </h2>
+      <div class="sub">Directly edit or reset a project's verified name, cover, or SoundCloud link.</div>
+      <div id="ovList">
+        {% for flp in flps %}
+        {% if flp.cover or flp.soundcloud or not flp.needs_name %}
+        <div class="ov-row" data-id="{{ flp.id }}">
+          <div class="ov-name">{{ flp.display_name }}</div>
+          <div class="ov-meta">
+            filename: <code>{{ flp.filename }}</code>
+            {% if flp.cover %} · has cover{% endif %}
+            {% if flp.soundcloud %} · {{ flp.soundcloud }}{% endif %}
+            {% if flp.has_instrumental %} · instrumental{% endif %}
+          </div>
+          <div class="ov-form">
+            <input type="text" placeholder="Name" value="{{ flp.name or '' }}" data-field="name">
+            <input type="text" placeholder="Cover URL" value="{{ flp.cover or '' }}" data-field="cover">
+            <input type="text" placeholder="SoundCloud URL" value="{{ flp.soundcloud or '' }}" data-field="soundcloud">
+            <label class="ov-check">
+              <input type="checkbox" {% if flp.has_instrumental %}checked{% endif %} data-field="has_instrumental">
+              instrumental
+            </label>
+            <button class="btn btn-approve btn-sm" data-act="save">Save</button>
+            <button class="btn btn-danger btn-sm" data-act="reset">Reset</button>
+          </div>
+        </div>
+        {% endif %}
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (function () {
+      var key = new URLSearchParams(location.search).get('key') || '';
+      var toastTimer = null;
+      function toast(msg, isErr) {
+        var t = document.getElementById('toast');
+        t.textContent = msg;
+        t.classList.toggle('err', !!isErr);
+        t.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
+      }
+      function post(url, body) {
+        return fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.assign({ key: key }, body))
+        }).then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); });
+      }
+      document.querySelectorAll('[data-act]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var act = btn.dataset.act;
+          var id = btn.dataset.id;
+          if (act === 'approve' || act === 'reject') {
+            post('/api/drive/admin/decide', { request_id: parseInt(id, 10), decision: act, reason: (btn.closest('.req-actions').querySelector('.reason') || {}).value || '' })
+              .then(function (res) {
+                if (res.j.ok) {
+                  toast(act === 'approve' ? 'Approved — change applied.' : 'Request rejected.');
+                  setTimeout(function () { location.reload(); }, 900);
+                } else { toast(res.j.error || 'Failed.', true); }
+              })
+              .catch(function () { toast('Network error.', true); });
+          }
+        });
+      });
+      document.querySelectorAll('.ov-row').forEach(function (row) {
+        var flpId = row.dataset.id;
+        row.querySelectorAll('[data-act]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var act = btn.dataset.act;
+            if (act === 'save') {
+              var data = {};
+              row.querySelectorAll('[data-field]').forEach(function (el) {
+                var f = el.dataset.field;
+                if (f === 'has_instrumental') data[f] = el.checked;
+                else if (el.value.trim()) data[f] = el.value.trim();
+              });
+              post('/api/drive/admin/override', Object.assign({ flp_id: flpId }, data))
+                .then(function (res) {
+                  if (res.j.ok) { toast('Saved.'); setTimeout(function () { location.reload(); }, 800); }
+                  else toast(res.j.error || 'Failed.', true);
+                })
+                .catch(function () { toast('Network error.', true); });
+            } else if (act === 'reset') {
+              post('/api/drive/admin/override/delete', { flp_id: flpId })
+                .then(function (res) {
+                  if (res.j.ok) { toast('Override reset.'); setTimeout(function () { location.reload(); }, 800); }
+                  else toast(res.j.error || 'Failed.', true);
+                })
+                .catch(function () { toast('Network error.', true); });
+            }
+          });
+        });
+      });
+
+      function setRole(role) {
+        var u = document.getElementById('roleUser').value.trim();
+        if (!u) { toast('Enter a username.', true); return; }
+        post('/api/drive/admin/role', { username: u, role: role }).then(function (res) {
+          if (res.j.ok) { toast('Updated.'); setTimeout(function () { location.reload(); }, 700); } else toast(res.j.error || 'Failed.', true);
+        });
+      }
+      var ra = document.getElementById('roleAdd'), rd = document.getElementById('roleDel');
+      if (ra) ra.addEventListener('click', function () { setRole('editor'); });
+      if (rd) rd.addEventListener('click', function () { setRole('member'); });
+
+      var importBtn = document.getElementById('importBtn');
+      var importResult = document.getElementById('importResult');
+      if (importBtn) {
+        importBtn.addEventListener('click', function () {
+          var text = document.getElementById('importText').value.trim();
+          if (!text) { toast('Paste a list first.', true); return; }
+          importBtn.disabled = true;
+          post('/api/drive/admin/import-ids', { text: text })
+            .then(function (res) {
+              if (res.j.ok) {
+                var msg = 'Mapped ' + res.j.matched + ' project(s) to their own Drive file.';
+                if (res.j.skipped && res.j.skipped.length) {
+                  msg += ' Skipped ' + res.j.skipped.length + ' unmatched line(s).';
+                }
+                importResult.textContent = msg;
+                importResult.style.display = 'block';
+                toast('Imported ' + res.j.matched + ' file ID(s).');
+                setTimeout(function () { location.reload(); }, 900);
+              } else {
+                importResult.textContent = res.j.error + (res.j.skipped ? ' (unmatched: ' + res.j.skipped.length + ')' : '');
+                importResult.style.display = 'block';
+                toast(res.j.error || 'Import failed.', true);
+              }
+            })
+            .catch(function () { toast('Network error.', true); })
+            .finally(function () { importBtn.disabled = false; });
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

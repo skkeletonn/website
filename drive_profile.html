@@ -1,0 +1,73 @@
+{% extends 'drive_base.html' %}
+{% from '_drive_macros.html' import avatar, badge %}
+{% block title %}{{ profile.username if profile else 'Not found' }} — Wifiskeleton Drive | Vadrifts{% endblock %}
+
+{% block css %}
+    .pf{padding-top:92px;padding-bottom:80px;max-width:820px}
+    .pf-head{display:flex;gap:22px;align-items:center}
+    .pf-head .av{--s:88px}
+    .pf h1{font-size:clamp(28px,5vw,42px);letter-spacing:-.04em;display:flex;align-items:center;gap:10px;flex-wrap:wrap;word-break:break-word}
+    .pf .rank{display:inline-flex;align-items:center;gap:6px;font:500 14px var(--text);letter-spacing:0;color:var(--mute)}
+    .bio{margin-top:6px;color:var(--mute);max-width:56ch;white-space:pre-line}
+    .facts{display:grid;grid-template-columns:repeat(4,auto);justify-content:start;gap:40px;margin:34px 0 8px;padding:20px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+    .facts b{display:block;font:700 28px/1 var(--display);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+    .facts span{display:block;margin-top:6px;font-size:13px;color:var(--mute)}
+    .prog{margin-top:18px;max-width:420px;font-size:13px;color:var(--mute)}
+    .prog i{display:block;height:6px;border-radius:3px;background:var(--soft);margin-top:8px;overflow:hidden}
+    .prog i::after{content:"";display:block;height:100%;width:var(--w);background:var(--accent);border-radius:3px}
+    .pf h2{font-size:22px;margin:40px 0 12px}
+    .rows{list-style:none}
+    .rows li{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px}
+    .rows li:first-child{border-top:1px solid var(--line)}
+    .rows a.t{font-weight:500;flex:1;min-width:140px;word-break:break-word}
+    .rows a.t:hover{text-decoration:underline}
+    .rows .when{font-size:12px;color:var(--faint)}
+    .rows .why{flex-basis:100%;color:var(--mute);font-size:13px}
+    .nf{padding-top:140px;text-align:center}
+    .nf h1{font-size:40px;margin-bottom:8px}
+    @media(max-width:600px){.facts{grid-template-columns:repeat(2,auto);gap:22px 40px}.pf-head{gap:16px}.pf-head .av{--s:64px}}
+{% endblock %}
+
+{% block content %}
+{% if not profile %}
+<div class="nf wrap"><h1>No one goes by that name.</h1><p class="mute">The account may have been renamed or deleted.</p><p style="margin-top:20px"><a class="btn" href="/drive">Back to the drive</a></p></div>
+{% else %}
+{% set kinds = {'name': 'Name', 'cover': 'Cover', 'soundcloud': 'SoundCloud', 'about': 'About', 'credit': 'Credit', 'instrumental': 'Instrumental'} %}
+<div class="pf wrap">
+  <div class="pf-head">
+    {{ avatar(profile.username, profile.avatar, 88) }}
+    <div>
+      <h1>{{ profile.username }} <span class="rank">{{ badge(profile.role, profile.rank) }}{{ 'Editor' if profile.role == 'editor' else profile.rank }}</span></h1>
+      {% if profile.bio %}<p class="bio">{{ profile.bio }}</p>{% endif %}
+      {% if mine %}<p style="margin-top:10px"><a class="btn alt sm" href="/drive/settings">Edit profile</a></p>{% endif %}
+    </div>
+  </div>
+
+  <div class="facts">
+    <div><b>{{ '{:,}'.format(profile.points) }}</b><span>Points</span></div>
+    <div><b>{{ stats.approved }}</b><span>Accepted edits</span></div>
+    <div><b>{{ '#' ~ stats.position if stats.position else '—' }}</b><span>All-time rank</span></div>
+    <div><b>{{ profile.created_at|joined }}</b><span>Joined</span></div>
+  </div>
+  {% if stats.next %}
+  <div class="prog">{{ stats.next.needs }} more point{{ '' if stats.next.needs == 1 else 's' }} to reach {{ stats.next.name }}<i style="--w:{{ [100, (profile.points / stats.next['at'] * 100)|int]|min }}%"></i></div>
+  {% endif %}
+
+  <h2>{{ 'Your suggestions' if mine else 'Accepted edits' }}</h2>
+  {% if rows %}
+  <ul class="rows">
+    {% for r in rows %}
+    <li>
+      <span class="pill {{ 'good' if r.status == 'approved' else ('bad' if r.status == 'rejected' else ('accent' if r.status == 'pending' else '')) }}">{{ {'approved': 'Accepted', 'rejected': 'Rejected', 'pending': 'Pending', 'withdrawn': 'Withdrawn'}.get(r.status, r.status) }}</span>
+      <a class="t" href="/drive/{{ r.flp_id }}">{{ kinds.get(r.kind, r.kind) }} · {{ r.flp_name }}</a>
+      <span class="when">{{ (r.reviewed_at or r.created_at)|ago }}</span>
+      {% if r.status == 'rejected' and r.reason %}<span class="why">Reviewer's note: {{ r.reason }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="mute">{{ "You haven't suggested anything yet. Pick a project that needs a name and start there." if mine else "No accepted edits yet." }}</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
