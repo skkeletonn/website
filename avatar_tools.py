@@ -40,3 +40,44 @@ def process_avatar(raw):
         return out.getvalue(), None
     except Exception:
         return None, "That file isn't a valid image."
+
+
+# Skin-tone detection: a rough first-pass filter for obviously NSFW avatars
+# (e.g. "corn or gore"). It flags images where an overwhelming majority of
+# pixels fall in the skin-tone color range. This is a heuristic, not a real
+# content classifier - the owner can always override via the admin flags.
+_SKIN_R = (95, 200, 255)
+_SKIN_G = (40, 165, 220)
+_SKIN_B = (20, 140, 200)
+_SKIN_MIN = 0.60  # fraction of skin-tone pixels that triggers a flag
+
+
+def _is_skin(r, g, b):
+    return (r >= _SKIN_R[0] and r <= _SKIN_R[1] and
+            g >= _SKIN_G[0] and g <= _SKIN_G[1] and
+            b >= _SKIN_B[0] and b <= _SKIN_B[1])
+
+
+def check_avatar_content(raw):
+    """Return (flagged, reason). flagged=True means the image looks like it
+    should be reviewed (heuristic skin-tone dominance)."""
+    try:
+        img = Image.open(io.BytesIO(raw))
+        img.seek(0)
+        img = img.convert("RGB")
+        img = img.resize((64, 64), Image.LANCZOS)
+        px = img.load()
+        total = 0
+        skin = 0
+        for y in range(64):
+            for x in range(64):
+                r, g, b = px[x, y]
+                total += 1
+                if _is_skin(r, g, b):
+                    skin += 1
+        ratio = skin / total if total else 0
+        if ratio >= _SKIN_MIN:
+            return True, "looks like a photo of skin (auto-flagged for review)"
+        return False, ""
+    except Exception:
+        return False, ""
