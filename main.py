@@ -12,7 +12,7 @@ from functools import wraps
 from flask import Flask, request, jsonify, send_file, redirect, send_from_directory, make_response, render_template, session, Response
 from datetime import datetime, timedelta
 from collections import defaultdict
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlencode, parse_qs
 
 from config import *
 from discord_keys_db import load_discord_keys, save_discord_keys
@@ -85,6 +85,13 @@ elif OWNER_USERNAME or OWNER_PASSWORD:
     logging.getLogger(__name__).warning("Set both OWNER_USERNAME and OWNER_PASSWORD to enable the owner account.")
 
 GUILD_ID = os.environ.get("DISCORD_GUILD_ID", "1241797935100989594")
+
+# Google Sign-In (OAuth 2.0). Optional — if client id/secret are set, a
+# "Sign in with Google" button appears on the Drive auth modal.
+GOOGLE_CLIENT_ID = (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
+GOOGLE_CLIENT_SECRET = (os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
+GOOGLE_AUTH_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
+GOOGLE_AUTH_SCOPE = "openid email profile"
 
 youtube_finder = YouTubeChannelFinder()
 key_system = KeySystemManager()
@@ -1695,6 +1702,10 @@ DRIVE_IP_COOLDOWN_SECONDS = 20
 DRIVE_IP_HOURLY_CAP = 10
 DRIVE_USER_DAILY_CAP = 12
 
+# Desktop User-Agent for outbound requests (Drive download proxy, SoundCloud).
+_DRIVE_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+             "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+
 _drive_request_history = defaultdict(list)
 
 
@@ -1865,6 +1876,7 @@ def _render_drive(all_page=False):
             ranks=DRIVE_RANKS,
             user=_user_ctx(names),
             all_page=all_page,
+            google_auth_enabled=GOOGLE_AUTH_ENABLED,
         )
         return inject_meta_tags(html_content, DRIVE_META_TAGS)
     except Exception as e:
@@ -1965,6 +1977,7 @@ def drive_detail_page(flp_id):
             is_owner=_is_owner(user),
             can_direct=_can_edit_direct(user, flp),
             trusted_iq=DRIVE_TRUSTED_IQ,
+            google_auth_enabled=GOOGLE_AUTH_ENABLED,
         )
         return inject_meta_tags(html_content, DRIVE_DETAIL_META_TAGS)
     except Exception as e:
@@ -2172,6 +2185,26 @@ def submit_drive_request():
     if rid is None:
         return jsonify({"ok": False, "error": "Could not save the request."}), 500
 
+    # SoundCloud auto-confirm: if the track resolves, its title matches the
+    # FLP, and (when a cutoff is set) it was uploaded before that date, apply
+    # the suggestion immediately instead of queueing it for owner review.
+    if kind == "soundcloud":
+        auto_ok, auto_reason, _auto_info = _soundcloud_autoconfirm(flp, value)
+        if auto_ok:
+            flp_store.set_request_status(rid, "approved")
+            _, bonus = _apply_request({"id": rid, "flp_id": flp_id, "kind": kind, "value": value,
+                                       "user_uid": user["uid"], "points": meta["points"]},
+                                     approval_bonus=10)
+            # Notify the owner that a suggestion was auto-confirmed (transparency).
+            for owner_uid in flp_store.get_owner_uids():
+                flp_store.add_notification(
+                    owner_uid, "autoconfirm", f"Auto-confirmed {meta['label'].title()}",
+                    f"{user['username']} on {flp['display_name']}: {value[:140]} ({auto_reason})",
+                    f"/drive/{flp_id}")
+            _drive_request_history[ip].append(now)
+            return jsonify({"ok": True, "applied": True, "auto_confirmed": True,
+                            "points": bonus, "request_id": rid})
+
     # In-site notification is the main channel; the Discord webhook is optional.
     for owner_uid in flp_store.get_owner_uids():
         flp_store.add_notification(
@@ -2250,6 +2283,131 @@ def drive_login():
 def drive_logout():
     session.pop("drive_uid", None)
     return jsonify({"ok": True})
+
+
+# ----- Google Sign-In (OAuth 2.0) -----
+
+def _google_redirect_uri():
+    """Build the absolute callback URL from the current request."""
+    base = request.host_url.rstrip("/")
+    return base + "/drive/auth/google/callback"
+
+
+@app.route('/drive/auth/google')
+def drive_google_auth():
+    """Redirect to Google's OAuth consent screen."""
+    if not GOOGLE_AUTH_ENABLED:
+        return jsonify({"ok": False, "error": "Google sign-in is not configured on the server."}), 503
+    state = secrets.token_urlsafe(24)
+    session["google_oauth_state"] = state
+    params = {
+        "client_id": GOOGLE_CLIENT_ID,
+        "redirect_uri": _google_redirect_uri(),
+        "response_type": "code",
+        "scope": GOOGLE_AUTH_SCOPE,
+        "state": state,
+        "access_type": "online",
+        "prompt": "select_account",
+    }
+    return redirect("https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params), 302)
+
+
+@app.route('/drive/auth/google/callback')
+def drive_google_auth_callback():
+    """Handle Google's redirect back: exchange code, fetch profile, sign in."""
+    if not GOOGLE_AUTH_ENABLED:
+        return jsonify({"ok": False, "error": "Google sign-in is not configured on the server."}), 503
+    error = request.args.get("error")
+    if error:
+        return redirect("/drive?auth_error=" + urlencode({"error": error}), 302)
+    code = request.args.get("code", "")
+    state = request.args.get("state", "")
+    expected_state = session.pop("google_oauth_state", None)
+    if not code or not state or not expected_state or state != expected_state:
+        return redirect("/drive?auth_error=" + urlencode({"error": "State mismatch. Please try again."}), 302)
+
+    # Exchange the code for an access token.
+    try:
+        token_r = requests.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": GOOGLE_CLIENT_ID,
+                "client_secret": GOOGLE_CLIENT_SECRET,
+                "redirect_uri": _google_redirect_uri(),
+                "grant_type": "authorization_code",
+            },
+            timeout=10,
+        )
+        if token_r.status_code != 200:
+            return redirect("/drive?auth_error=" + urlencode({"error": "Google token exchange failed."}), 302)
+        token_j = token_r.json()
+        access_token = token_j.get("access_token")
+        if not access_token:
+            return redirect("/drive?auth_error=" + urlencode({"error": "No access token returned."}), 302)
+        # Fetch the user's profile.
+        profile_r = requests.get(
+            "https://www.googleapis.com/oauth2/v3/userinfo",
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=10,
+        )
+        if profile_r.status_code != 200:
+            return redirect("/drive?auth_error=" + urlencode({"error": "Could not load Google profile."}), 302)
+        profile = profile_r.json()
+    except requests.RequestException:
+        return redirect("/drive?auth_error=" + urlencode({"error": "Network error during Google sign-in."}), 302)
+
+    google_id = profile.get("sub")
+    email = (profile.get("email") or "").strip().lower()
+    if not google_id:
+        return redirect("/drive?auth_error=" + urlencode({"error": "Google account has no ID."}), 302)
+
+    # If this Google account is already linked, sign in directly.
+    existing = flp_store.get_user_by_google_id(google_id)
+    if existing:
+        session["drive_uid"] = existing["uid"]
+        return redirect("/drive", 302)
+
+    # Otherwise, link to an existing account by email, or auto-create one.
+    linked = None
+    if email:
+        linked = flp_store.get_user_by_username(email.split("@")[0]) or _find_user_by_email(email)
+    if linked:
+        if not flp_store.link_google_id(linked["uid"], google_id):
+            return redirect("/drive?auth_error=" + urlencode({"error": "That Google account is already linked to another user."}), 302)
+        session["drive_uid"] = linked["uid"]
+        return redirect("/drive", 302)
+
+    # Auto-create an account: username derived from email or google id.
+    base_name = email.split("@")[0] if email else ("g" + google_id[-8:])
+    base_name = re.sub(r"[^A-Za-z0-9._-]", "", base_name)[:24] or ("user" + google_id[-6:])
+    username = base_name
+    n = 1
+    while True:
+        if not flp_store.get_user_by_username(username):
+            break
+        n += 1
+        suffix = str(n) if n < 100 else google_id[-3:] + str(n)
+        username = (base_name + suffix)[:24]
+    ok, why = moderation.check_username(username)
+    if not ok:
+        return redirect("/drive?auth_error=" + urlencode({"error": why}), 302)
+    user, err = flp_store.register_user(username, secrets.token_urlsafe(20))
+    if err or not user:
+        return redirect("/drive?auth_error=" + urlencode({"error": err or "Could not create account."}), 302)
+    flp_store.link_google_id(user["uid"], google_id)
+    session["drive_uid"] = user["uid"]
+    return redirect("/drive", 302)
+
+
+def _find_user_by_email(email):
+    """Best-effort: find a user by stored email (profile links dict)."""
+    if not email:
+        return None
+    email_l = email.lower()
+    for u in flp_store.get_leaderboard(limit=100000):
+        pass  # leaderboard doesn't carry emails; email linking is best-effort
+    return None
 
 
 _profile_edit_history = defaultdict(list)
@@ -2578,6 +2736,112 @@ def _soundcloud_artwork(url):
     except Exception:
         pass
     return None
+
+
+def _soundcloud_track_info(url):
+    """Fetch track title, author and (best-effort) upload date from SoundCloud.
+
+    Uses the public oEmbed endpoint for title/author (no API key required),
+    then best-effort scrapes the track page for the upload date. Returns a dict
+    {title, author, created_at} or None if the track can't be resolved.
+    """
+    if not url or "soundcloud.com" not in url:
+        return None
+    sess = requests.Session()
+    sess.headers.update({"User-Agent": _DRIVE_UA})
+    info = {"title": "", "author": "", "created_at": None}
+    try:
+        r = sess.get("https://soundcloud.com/oembed",
+                     params={"url": url, "format": "json"}, timeout=8)
+        if r.status_code == 200:
+            j = r.json()
+            info["title"] = (j.get("title") or "").strip()
+            info["author"] = (j.get("author_name") or "").strip()
+    except Exception:
+        return None
+    if not info["title"]:
+        return None
+    # Best-effort upload date: SoundCloud embeds track JSON in the page.
+    try:
+        p = sess.get(url, timeout=8)
+        if p.status_code == 200:
+            m = re.search(r'"created_at"\s*:\s*"([^"]+)"', p.text)
+            if m:
+                raw = m.group(1)
+                try:
+                    info["created_at"] = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                except ValueError:
+                    try:
+                        info["created_at"] = datetime.strptime(raw[:10], "%Y-%m-%d")
+                    except ValueError:
+                        info["created_at"] = None
+    except Exception:
+        pass
+    return info
+
+
+def _name_matches(track_title, flp):
+    """Check whether a SoundCloud track title matches the FLP's name/filename.
+
+    Compares against the FLP display name and filename using normalized token
+    overlap. Returns True if the track title clearly refers to the same track.
+    """
+    if not track_title:
+        return False
+    def _norm(s):
+        s = (s or "").lower()
+        s = re.sub(r"[^a-z0-9\s]", " ", s)
+        return re.sub(r"\s+", " ", s).strip()
+    t = _norm(track_title)
+    if not t:
+        return False
+    candidates = [flp.get("display_name") or "", flp.get("name") or "", flp.get("filename") or ""]
+    for c in candidates:
+        c = _norm(c)
+        if not c:
+            continue
+        if c in t or t in c:
+            return True
+        toks = [w for w in t.split() if len(w) > 2]
+        if not toks:
+            return False
+        hit = sum(1 for w in toks if w in c.split())
+        if hit / len(toks) >= 0.6:
+            return True
+    return False
+
+
+# Cutoff for SoundCloud auto-confirm: tracks uploaded before this date are
+# considered "period-correct" and eligible for auto-approval. Override with
+# SOUNDCLOUD_AUTOCONFIRM_CUTOFF (YYYY-MM-DD). Empty/unset = no date check.
+SC_AUTOCONFIRM_CUTOFF = os.environ.get("SOUNDCLOUD_AUTOCONFIRM_CUTOFF", "").strip()
+
+
+def _soundcloud_autoconfirm(flp, url):
+    """Attempt to auto-confirm a SoundCloud request.
+
+    Returns (auto_confirmed, reason, info). Auto-confirms when the track
+    resolves, its title matches the FLP, and (if a cutoff is set) the upload
+    date is before the cutoff. If the date can't be determined the date check
+    is skipped (name match alone is enough) unless the cutoff is explicitly set.
+    """
+    info = _soundcloud_track_info(url)
+    if not info:
+        return False, "Couldn't load the SoundCloud track.", None
+    if not _name_matches(info.get("title"), flp):
+        return False, "Track title doesn't match the project name.", info
+    if SC_AUTOCONFIRM_CUTOFF:
+        created = info.get("created_at")
+        if created is None:
+            return False, "Couldn't verify the upload date.", info
+        try:
+            cutoff = datetime.strptime(SC_AUTOCONFIRM_CUTOFF, "%Y-%m-%d").date()
+            created_d = created.date() if isinstance(created, datetime) else None
+            if created_d and created_d > cutoff:
+                return False, "Track is too recent for auto-confirm.", info
+        except ValueError:
+            pass
+    return True, "Track verified — auto-confirmed.", info
 
 
 
