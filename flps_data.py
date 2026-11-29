@@ -13,6 +13,14 @@ import hashlib
 
 FLP_DRIVE_FILE_ID = "1LmcVLoOQ_b-VuhPcU7vt_avWbi5-h_P7"
 
+# Per-FLP Drive file ids. Each FLP's own public Drive file lets that project
+# download on its own instead of always pulling the full 13GB zip.
+# Map flp_id -> drive file id (the part after /file/d/ in a Drive URL).
+# FLPs missing here fall back to FLP_DRIVE_FILE_ID (the full zip).
+# This is the static seed; you can also set mappings at runtime via the owner
+# admin endpoint POST /api/drive/admin/import-ids (stored in the data store).
+FLP_DRIVE_FILE_IDS = {}
+
 flps_data = [
     {
         "id": '21qf23gf',
@@ -1651,25 +1659,16 @@ def _slugify(fn):
 
 
 def process_flp_data(flps, overrides=None, drive_ids=None):
-    """Normalize catalog entries and merge accepted overrides + Drive file IDs.
-
-    Fields an override can change: name, cover, soundcloud, about, credits,
-    has_instrumental, verified (owner-only badge). Anything missing from an override falls back to the
-    entry in this file.
-    """
+    """Normalize catalog entries and merge approved overrides + Drive file IDs."""
     overrides = overrides or {}
     drive_ids = drive_ids or {}
     processed = []
     for flp in flps:
         ov = overrides.get(flp.get("id")) or {}
         name = ov.get("name") or flp.get("name")
-        has_inst = ov.get("has_instrumental")
-        if has_inst is None:
-            has_inst = flp.get("has_instrumental", False)
+        has_inst = ov.get("has_instrumental", flp.get("has_instrumental", False))
         cover = ov.get("cover") or flp.get("cover")
         sc = ov.get("soundcloud") or flp.get("soundcloud")
-        about = ov.get("about") or flp.get("about") or ""
-        credits = ov.get("credits") or flp.get("credits") or []
         # Per-project Drive file ID if set; otherwise fall back to the whole zip.
         fid = drive_ids.get(flp.get("id")) or ov.get("drive_id") or flp.get("drive_id") or FLP_DRIVE_FILE_ID
         processed.append({
@@ -1682,10 +1681,7 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
             "category": "instrumental" if has_inst else "song",
             "cover": cover,
             "soundcloud": sc,
-            "about": about,
-            "credits": credits,
             "drive_id": fid,
-            "verified": bool(ov.get("verified")),
         })
     processed.sort(key=lambda f: (f["needs_name"], f["display_name"].lower()))
     return processed
