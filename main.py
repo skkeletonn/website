@@ -1,4 +1,5 @@
 import os
+import re
 import html as html_lib
 import logging
 import json
@@ -26,6 +27,7 @@ from flps_data import flps_data, FLP_CATEGORIES, process_flp_data, get_flp_by_id
 from drive_ranks import DRIVE_RANKS, rank_info
 import flp_store
 import moderation
+import avatar_tools
 import sys as _sys, os as _os
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'templates'))
 from projects_data import projects, project_categories, process_projects_data, get_spotlight_projects
@@ -1703,11 +1705,31 @@ def _drive_client_ip():
     return request.remote_addr or "unknown"
 
 
+def _avatar_url(username, version):
+    if not version:
+        return ""
+    return f"/drive/avatar/{username}?v={int(version)}"
+
+
+def _with_profile(u):
+    """Add display name, bio, links and avatar URL to a user dict."""
+    if not u:
+        return u
+    prof = flp_store.get_profile(u["uid"])
+    u["display_name"] = prof["display_name"]
+    u["shown_name"] = prof["display_name"] or u["username"]
+    u["bio"] = prof["bio"]
+    u["links"] = prof["links"]
+    u["avatar_url"] = _avatar_url(u["username"], prof["avatar_v"])
+    u["profile_done"] = prof["profile_done"]
+    return u
+
+
 def _current_user():
     uid = session.get("drive_uid")
     if not uid:
         return None
-    return flp_store.get_user(uid)
+    return _with_profile(flp_store.get_user(uid))
 
 
 def _login_required_api():
@@ -1828,7 +1850,10 @@ def _render_drive(all_page=False):
             counts[req.get("flp_id")] += 1
         names = {f["id"]: f["display_name"] for f in flps}
         recent = _decorate_requests([r for r in all_reqs if r.get("status") == "approved"][:6], names)
-        leaderboard = [dict(r, rank=rank_info(r["points"])) for r in flp_store.get_leaderboard(limit=50)]
+        leaderboard = [dict(r, rank=rank_info(r["points"]),
+                            shown_name=r.get("display_name") or r["username"],
+                            avatar_url=_avatar_url(r["username"], r.get("avatar_v")))
+                       for r in flp_store.get_leaderboard(limit=50)]
         html_content = render_template(
             'drive.html',
             flps=flps,
@@ -1862,14 +1887,23 @@ def drive_profile_page(username):
     target = flp_store.get_user_by_username(username)
     if not target:
         return jsonify({"error": "User not found"}), 404
+    target = _with_profile(target)
     flps = process_flp_data(flps_data, flp_store.get_overrides(), flp_store.get_drive_file_ids())
     names = {f["id"]: f["display_name"] for f in flps}
     reqs = flp_store.list_requests(user_uid=target["uid"])
     board = flp_store.get_leaderboard(limit=1000)
     place = next((i + 1 for i, r in enumerate(board) if r["username"].lower() == target["username"].lower()), None)
-    viewer = _current_user()
+    viewer = _user_ctx(names)
+    links = [{"platform": k, "label": moderation.PROFILE_PLATFORMS[k][0], "url": v}
+             for k, v in target["links"].items() if k in moderation.PROFILE_PLATFORMS]
     profile = {
         "username": target["username"],
+        "shown_name": target["shown_name"],
+        "has_display_name": bool(target["display_name"]),
+        "bio": target["bio"],
+        "links": links,
+        "avatar_url": target["avatar_url"],
+        "is_owner_account": target.get("role") == "owner",
         "points": target["points"],
         "rank": rank_info(target["points"]),
         "joined": _fmt_date(target.get("created_at"), "%b %Y"),
@@ -1879,10 +1913,23 @@ def drive_profile_page(username):
         "is_me": bool(viewer and viewer["uid"] == target["uid"]),
     }
     try:
-        return render_template('drive_profile.html', p=profile, ranks=DRIVE_RANKS)
+        return render_template('drive_profile.html', p=profile, ranks=DRIVE_RANKS,
+                               user=viewer, viewer_is_owner=bool(viewer and viewer.get("is_owner")))
     except Exception as e:
         logger.error(f"drive_profile.html render failed: {e}")
         return jsonify({"error": "Profile not found"}), 404
+
+
+@app.route('/drive/avatar/<username>')
+def drive_avatar(username):
+    target = flp_store.get_user_by_username(username)
+    data = flp_store.get_avatar(target["uid"]) if target else None
+    if not data:
+        return Response(status=404)
+    resp = Response(data, mimetype="image/webp")
+    resp.headers["Cache-Control"] = "public, max-age=604800"   # URL carries ?v= so changes bust it
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 @app.route('/drive/<flp_id>')
@@ -2202,6 +2249,113 @@ def drive_login():
 @app.route('/api/drive/account/logout', methods=['POST'])
 def drive_logout():
     session.pop("drive_uid", None)
+    return jsonify({"ok": True})
+
+
+_profile_edit_history = defaultdict(list)
+
+
+def _profile_rate_ok(uid, limit=20, window=3600):
+    now = time.time()
+    hist = [t for t in _profile_edit_history[uid] if now - t < window]
+    if len(hist) >= limit:
+        _profile_edit_history[uid] = hist
+        return False
+    hist.append(now)
+    _profile_edit_history[uid] = hist
+    return True
+
+
+@app.route('/api/drive/profile', methods=['POST'])
+def drive_profile_save():
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+    if not _profile_rate_ok(user["uid"]):
+        return jsonify({"ok": False, "error": "Slow down. Try again later."}), 429
+    data = request.get_json(silent=True) or {}
+    owner = _is_owner(user)
+    fields = {}
+
+    if "display_name" in data:
+        name = re.sub(r"\s+", " ", (data.get("display_name") or "")).strip()
+        if name:
+            ok, why = moderation.check_display_name(name)
+            if not ok:
+                return jsonify({"ok": False, "error": why}), 400
+            if not owner:
+                if moderation.names_clash(name, OWNER_USERNAME or "\0"):
+                    return jsonify({"ok": False, "error": "That name is reserved. Pick something that's yours."}), 400
+                for r in flp_store.get_leaderboard(limit=100000):
+                    if r["username"].lower() != user["username"].lower() and (
+                            moderation.names_clash(name, r["username"]) or
+                            (r.get("display_name") and moderation.names_clash(name, r["display_name"]))):
+                        return jsonify({"ok": False, "error": "That name is too close to another account's."}), 400
+        fields["display_name"] = name
+
+    if "bio" in data:
+        bio = (data.get("bio") or "").strip()
+        ok, why = moderation.check_bio(bio)
+        if not ok:
+            return jsonify({"ok": False, "error": why}), 400
+        fields["bio"] = bio
+
+    if "links" in data:
+        if not isinstance(data["links"], dict):
+            return jsonify({"ok": False, "error": "Bad links."}), 400
+        clean, why = moderation.check_links_dict(data["links"], is_owner=owner)
+        if why:
+            return jsonify({"ok": False, "error": why}), 400
+        fields["links"] = clean
+
+    if data.get("done"):
+        fields["profile_done"] = True
+
+    if not fields:
+        return jsonify({"ok": False, "error": "Nothing to save."}), 400
+    if not flp_store.update_profile(user["uid"], fields):
+        return jsonify({"ok": False, "error": "Could not save your profile."}), 500
+    return jsonify({"ok": True})
+
+
+@app.route('/api/drive/profile/avatar', methods=['POST'])
+def drive_profile_avatar():
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+    if not _profile_rate_ok(user["uid"], limit=10):
+        return jsonify({"ok": False, "error": "Slow down. Try again later."}), 429
+    if request.form.get("remove"):
+        flp_store.set_avatar(user["uid"], None)
+        return jsonify({"ok": True, "avatar_url": ""})
+    f = request.files.get("avatar")
+    if not f:
+        return jsonify({"ok": False, "error": "Choose an image first."}), 400
+    raw = f.read(avatar_tools.MAX_UPLOAD_BYTES + 1)
+    data, why = avatar_tools.process_avatar(raw)
+    if why:
+        return jsonify({"ok": False, "error": why}), 400
+    if not flp_store.set_avatar(user["uid"], data):
+        return jsonify({"ok": False, "error": "Could not save the image."}), 500
+    prof = flp_store.get_profile(user["uid"])
+    return jsonify({"ok": True, "avatar_url": _avatar_url(user["username"], prof["avatar_v"])})
+
+
+@app.route('/api/drive/admin/profile/reset', methods=['POST'])
+def drive_admin_profile_reset():
+    """Owner moderation: wipe someone's display name, bio, links and picture."""
+    if not _is_owner(_current_user()):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
+    data = request.get_json(silent=True) or {}
+    target = flp_store.get_user_by_username(data.get("username") or "")
+    if not target:
+        return jsonify({"ok": False, "error": "User not found."}), 404
+    if target.get("role") == "owner":
+        return jsonify({"ok": False, "error": "That's you."}), 400
+    flp_store.reset_profile(target["uid"])
+    flp_store.add_notification(target["uid"], "moderation", "Your profile was reset",
+                               "Your display name, bio, links and picture were removed by the owner.",
+                               f"/drive/u/{target['username']}")
     return jsonify({"ok": True})
 
 
