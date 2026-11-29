@@ -1739,6 +1739,8 @@ def _with_profile(u):
     u["verified_sc"] = prof.get("verified_sc") or ""
     u["totp_verified"] = bool(prof.get("totp_verified"))
     u["totp_secret"] = prof.get("totp_secret") or ""
+    u["avatar_approved"] = bool(prof.get("avatar_approved"))
+    u["verified"] = bool(prof.get("verified"))
     return u
 
 
@@ -1890,6 +1892,7 @@ def _render_drive(all_page=False):
             user=_user_ctx(names),
             all_page=all_page,
             google_auth_enabled=GOOGLE_AUTH_ENABLED,
+            turnstile_site_key=TURNSTILE_SITE_KEY,
         )
         return inject_meta_tags(html_content, DRIVE_META_TAGS)
     except Exception as e:
@@ -1939,6 +1942,7 @@ def drive_profile_page(username):
         "email": target.get("email") or "",
         "verified_sc": bool(target.get("verified_sc")),
         "totp_verified": bool(target.get("totp_verified")),
+        "verified": bool(target.get("verified")),
         "follow_count": flp_store.follow_count("user", target["username"]),
         "is_following": bool(viewer) and flp_store.is_following(viewer["uid"], "user", target["username"]),
     }
@@ -2046,7 +2050,8 @@ def _send_email(to, subject, html_body):
     """Send an email via Resend. Returns (ok, error_or_None).
 
     If RESEND_API_KEY isn't set, returns (False, 'no_resend') so the caller can
-    fall back to showing the code in the UI instead of emailing it.
+    fall back to showing the code in the UI instead of emailing it. On a real
+    failure, returns the actual Resend error message so the UI can show why.
     """
     if not RESEND_API_KEY:
         return False, "no_resend"
@@ -2060,10 +2065,17 @@ def _send_email(to, subject, html_body):
         )
         if r.status_code in (200, 202):
             return True, None
-        return False, f"resend_{r.status_code}"
+        # Grab Resend's own error message so the user can see the real reason
+        # (e.g. "Sender not verified" - the default onboarding@resend.dev address
+        # only delivers in sandbox mode until you verify a sending domain).
+        try:
+            err = r.json().get("message") or r.text[:200]
+        except Exception:
+            err = r.text[:200]
+        return False, f"resend_{r.status_code}: {err}"
     except requests.RequestException as e:
         logger.warning(f"Resend email failed: {e}")
-        return False, "resend_error"
+        return False, f"resend_error: {e}"
 
 
 # in-memory email verification codes: {uid: (code, email, expiry_timestamp)}
@@ -2348,27 +2360,13 @@ def submit_drive_request():
             return jsonify({"ok": True, "applied": True, "auto_confirmed": True,
                             "points": bonus, "request_id": rid})
 
-    # In-site notification is the main channel; the Discord webhook is optional.
+    # In-site notification is the main channel for suggestions. We deliberately
+    # do NOT ping the Discord bot for every change request - only moderation
+    # alerts (reports, avatar flags) go there, to keep the channel quiet.
     for owner_uid in flp_store.get_owner_uids():
         flp_store.add_notification(
             owner_uid, "suggestion", f"New {meta['label'].title()} suggestion",
             f"{user['username']} on {flp['display_name']}: {value[:140]}", "/drive/admin")
-    if SUGGESTION_WEBHOOK_URL:
-        embed = {
-            "title": f"Drive Request — {meta['label']}",
-            "description": f"**FLP:** `{flp['filename']}` — {flp['display_name']}\n"
-                           f"**{meta['label']}:** {value}\n"
-                           f"**By:** {user['username']}\n"
-                           f"**Notes:** {notes or '—'}",
-            "color": meta["color"],
-            "timestamp": datetime.utcnow().isoformat(),
-        }
-        try:
-            requests.post(SUGGESTION_WEBHOOK_URL,
-                          json={"username": "vadrifts", "embeds": [embed], "allowed_mentions": {"parse": []}},
-                          timeout=8)
-        except requests.RequestException as exc:
-            logger.warning(f"Drive request webhook failed (ignored): {exc}")
 
     # IQ is earned when the suggestion is approved (see drive_admin_decide).
     _drive_request_history[ip].append(now)
@@ -2501,6 +2499,13 @@ def drive_register():
     data = request.get_json(silent=True) or {}
     username = (data.get("username") or "").strip()
     password = (data.get("password") or "")
+    # Cloudflare Turnstile: only enforced when TURNSTILE_SECRET_KEY is set, so
+    # the site stays usable without it. Bots can only do damage with accounts,
+    # so the challenge runs here (and on login) rather than on every page.
+    if TURNSTILE_SECRET_KEY:
+        token = (data.get("turnstile") or "").strip()
+        if not verify_turnstile(token, _suggestion_client_ip()):
+            return jsonify({"ok": False, "error": "Verification failed. Try again."}), 400
     if OWNER_USERNAME and username.lower() == OWNER_USERNAME.lower():
         return jsonify({"ok": False, "error": "That username is taken."}), 400
     ok, why = moderation.check_username(username)
@@ -2510,7 +2515,10 @@ def drive_register():
     if err:
         return jsonify({"ok": False, "error": err}), 400
     session["drive_uid"] = user["uid"]
-    return jsonify({"ok": True, "username": user["username"], "points": user["points"]})
+    # Send new accounts straight to their profile to finish setup, per the
+    # Genius-style flow (profile page is where appearance is edited).
+    return jsonify({"ok": True, "username": user["username"], "points": user["points"],
+                    "redirect": f"/drive/u/{user['username']}"})
 
 
 @app.route('/api/drive/account/login', methods=['POST'])
@@ -2767,9 +2775,10 @@ def drive_profile_avatar():
         return jsonify({"ok": False, "error": why}), 400
     if not flp_store.set_avatar(user["uid"], data):
         return jsonify({"ok": False, "error": "Could not save the image."}), 500
-    # First-pass content moderation: auto-flag obviously NSFW avatars so they
+    # First-pass content moderation: auto-flag NSFW/gore avatars (NSFWJS +
+    # Sightengine when keys are set, skin-tone heuristic fallback) so they
     # don't display publicly until the owner reviews and clears the flag.
-    flagged, flag_reason = avatar_tools.check_avatar_content(raw)
+    flagged, flag_reason = moderation.check_avatar_moderation(raw)
     flp_store.flag_avatar(user["uid"], flagged, flag_reason if flagged else "")
     prof = flp_store.get_profile(user["uid"])
     return jsonify({"ok": True, "avatar_url": _avatar_url(user["username"], prof["avatar_v"]),
@@ -2943,6 +2952,7 @@ def drive_usercard(username):
         "avatar_url": target.get("avatar_url") or "",
         "verified_sc": bool(target.get("verified_sc")),
         "totp_verified": bool(target.get("totp_verified")),
+        "verified": bool(target.get("verified")),
     })
 
 
@@ -3072,8 +3082,9 @@ def drive_email_send():
                         "note": "Email sending isn't configured - here's your code."})
     # Key is set but Resend rejected/failed the send - surface the real reason.
     logger.warning(f"drive_email_send: resend failed for {user['username']}: {err}")
+    hint = " Check that RESEND_API_KEY is valid and that your sender address is verified (the default onboarding@resend.dev only sends in sandbox mode - add a sending domain in Resend for real delivery)."
     return jsonify({"ok": False, "sent": False,
-                    "error": "Email send failed - check your RESEND_API_KEY is valid."}), 502
+                    "error": "Email send failed - " + (err or "resend rejected it") + hint}), 502
 
 
 @app.route('/api/drive/email/confirm', methods=['POST'])
@@ -3141,7 +3152,101 @@ def drive_avatar_approve():
     return jsonify({"ok": True, "approved": approved})
 
 
+@app.route('/api/drive/user/verify', methods=['POST'])
+def drive_user_verify():
+    """Owner: mark a user as a verified/official account (e.g. the real
+    archivers). This is the real identity check - SoundCloud can't prove
+    someone is an archiver, so only the owner grants the verified badge."""
+    if not _is_owner(_current_user()):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
+    data = request.get_json(silent=True) or {}
+    target = flp_store.get_user_by_username(data.get("username") or "")
+    if not target:
+        return jsonify({"ok": False, "error": "User not found."}), 404
+    if target.get("role") == "owner":
+        return jsonify({"ok": False, "error": "That's you."}), 400
+    verified = bool(data.get("verified"))
+    flp_store.update_profile(target["uid"], {"verified": verified})
+    flp_store.add_notification(target["uid"], "moderation",
+                               "Your account is now verified" if verified else "Your account is no longer verified",
+                               "You have an official badge on your profile." if verified else "The official badge was removed.",
+                               f"/drive/u/{target['username']}")
+    _notify_discord_moderation(
+        f"User verification {'granted' if verified else 'revoked'}",
+        f"**{target['username']}** {'is now a verified account' if verified else 'is no longer verified'}.")
+    return jsonify({"ok": True, "verified": verified})
+
+
+@app.route('/api/drive/report', methods=['POST'])
+def drive_report():
+    """Report a user or a comment. Creates an owner notification and pings
+    the Discord bot. Anonymous-friendly: reports don't require login so victims
+    can report without an account, but we rate-limit by IP."""
+    data = request.get_json(silent=True) or {}
+    target_type = (data.get("target_type") or "user").strip()   # user | comment
+    target_id = (data.get("target_id") or "").strip()
+    reason = (data.get("reason") or "").strip()[:500]
+    if target_type not in ("user", "comment"):
+        return jsonify({"ok": False, "error": "Invalid report target."}), 400
+    if not target_id:
+        return jsonify({"ok": False, "error": "Nothing to report."}), 400
+    if not reason:
+        return jsonify({"ok": False, "error": "Add a short reason."}), 400
+
+    ip = _suggestion_client_ip()
+    now = time.time()
+    history = [t for t in _report_history.get(ip, []) if now - t < 3600]
+    _report_history[ip] = history
+    if len(history) >= 5:
+        return jsonify({"ok": False, "error": "Report limit hit. Try again later."}), 429
+    _report_history[ip] = history + [now]
+
+    who = ""
+    link = "/drive/admin"
+    if target_type == "user":
+        target = flp_store.get_user_by_username(target_id)
+        who = f"user **{target_id}**" if target else f"user **{target_id}** (not found)"
+        link = f"/drive/u/{target_id}" if target else "/drive/admin"
+    else:
+        who = f"comment **{target_id}**"
+        link = "/drive/admin"
+
+    for owner_uid in flp_store.get_owner_uids():
+        flp_store.add_notification(owner_uid, "report", "New report",
+                                   f"{who}: {reason}", link)
+    _notify_discord_moderation("New report", f"**{who}**\n{reason}")
+    return jsonify({"ok": True})
+
+
+_report_history = defaultdict(list)
+
+
+# Discord webhook for moderation alerts (reports, flags, verifications).
+# Reuses SUGGESTION_WEBHOOK_URL unless REPORT_WEBHOOK_URL is set separately.
+REPORT_WEBHOOK_URL = os.environ.get("REPORT_WEBHOOK_URL") or os.environ.get("SUGGESTION_WEBHOOK_URL") or ""
+
+
+def _notify_discord_moderation(title, body):
+    """Ping the Discord bot with a moderation alert (reports/flags only)."""
+    if not REPORT_WEBHOOK_URL or requests is None:
+        return
+    embed = {"title": title, "description": body, "color": 0xe30000,
+             "timestamp": datetime.utcnow().isoformat()}
+    try:
+        requests.post(REPORT_WEBHOOK_URL,
+                      json={"username": "vadrifts", "embeds": [embed],
+                            "allowed_mentions": {"parse": []}}, timeout=8)
+    except requests.RequestException as exc:
+        logger.warning(f"Moderation webhook failed (ignored): {exc}")
+
+
 DRIVE_ADMIN_KEY = os.environ.get("FLP_ADMIN_KEY", "")
+
+
+@app.route('/drive/guidelines')
+def drive_guidelines_page():
+    """Community guidelines / terms page for Wifiskeleton Drive."""
+    return render_template('drive_guidelines.html', user=_current_user())
 
 
 @app.route('/drive/admin')
