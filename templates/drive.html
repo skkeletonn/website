@@ -191,7 +191,7 @@
     .back.open .modal{transform:none}
 
     /* account dropdown menu */
-    .memenu{position:absolute;top:calc(100% + 12px);right:0;z-index:210;width:280px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:8px;box-shadow:0 30px 70px rgba(0,0,0,.22);opacity:0;visibility:hidden;transform:translateY(-8px) scale(.97);transform-origin:top right;transition:opacity .22s,transform .22s,visibility .22s}
+    .memenu{position:fixed;top:0;left:0;z-index:210;width:280px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:8px;box-shadow:0 30px 70px rgba(0,0,0,.22);opacity:0;visibility:hidden;transform:translateY(-8px) scale(.97);transform-origin:top right;transition:opacity .22s,transform .22s,visibility .22s}
     .memenu.open{opacity:1;visibility:visible;transform:none}
     .memenu::before{content:"";position:absolute;top:-6px;right:22px;width:12px;height:12px;background:#fff;border-left:1px solid var(--line);border-top:1px solid var(--line);transform:rotate(45deg)}
     .mm-head{display:flex;align-items:center;gap:11px;padding:10px 10px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
@@ -762,7 +762,24 @@
     function openAuth(m) { setAuth(m || 'login'); open(authBack); setTimeout(function () { $('#authUser').focus(); }, 400); }
     $$('#authKinds .chip').forEach(function (c) { c.addEventListener('click', function () { setAuth(c.dataset.k); }); });
     if ($('#loginBtn')) $('#loginBtn').addEventListener('click', function () { openAuth('login'); });
-    if ($('#meBtn')) $('#meBtn').addEventListener('click', function (e) { e.stopPropagation(); meMenu.classList.toggle('open'); });
+    function placeMeMenu() {
+      var btn = $('#meBtn'); if (!btn) return;
+      var r = btn.getBoundingClientRect();
+      var w = meMenu.offsetWidth || 280, h = meMenu.offsetHeight || 200;
+      var left = r.right - w;
+      var top = r.bottom + 12;
+      if (left < 12) left = 12;
+      if (top + h > window.innerHeight - 12) top = Math.max(12, r.top - h - 12);
+      meMenu.style.left = left + 'px';
+      meMenu.style.top = top + 'px';
+    }
+    if ($('#meBtn')) $('#meBtn').addEventListener('click', function (e) {
+      e.stopPropagation();
+      var opening = !meMenu.classList.contains('open');
+      if (opening) { placeMeMenu(); }
+      meMenu.classList.toggle('open');
+    });
+    window.addEventListener('resize', function () { if (meMenu.classList.contains('open')) placeMeMenu(); });
     if ($('#mmSettings')) $('#mmSettings').addEventListener('click', function () { closeMenus(); if (window.openProfileEditor) window.openProfileEditor(false); });
     ['mmProfile', 'mmAdmin'].forEach(function (id) {
       var el = document.getElementById(id);
@@ -920,5 +937,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a622af074f961bee',t:'MTc5NTk2NjU0MQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a622af074f961bee',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623327d7f94ec20',t:'MTc5NTk3MTkyNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623327d7f94ec20',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
