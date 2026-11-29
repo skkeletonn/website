@@ -2504,8 +2504,10 @@ def drive_register():
     # so the challenge runs here (and on login) rather than on every page.
     if TURNSTILE_SECRET_KEY:
         token = (data.get("turnstile") or "").strip()
+        if not token:
+            return jsonify({"ok": False, "error": "Complete the verification challenge first."}), 400
         if not verify_turnstile(token, _suggestion_client_ip()):
-            return jsonify({"ok": False, "error": "Verification failed. Try again."}), 400
+            return jsonify({"ok": False, "error": "Verification failed - finish the challenge and try again."}), 400
     if OWNER_USERNAME and username.lower() == OWNER_USERNAME.lower():
         return jsonify({"ok": False, "error": "That username is taken."}), 400
     ok, why = moderation.check_username(username)
@@ -2776,13 +2778,15 @@ def drive_profile_avatar():
     if not flp_store.set_avatar(user["uid"], data):
         return jsonify({"ok": False, "error": "Could not save the image."}), 500
     # First-pass content moderation: auto-flag NSFW/gore avatars (NSFWJS +
-    # Sightengine when keys are set, skin-tone heuristic fallback) so they
-    # don't display publicly until the owner reviews and clears the flag.
+    # Sightengine when keys are set, skin-tone heuristic fallback).
     flagged, flag_reason = moderation.check_avatar_moderation(raw)
     flp_store.flag_avatar(user["uid"], flagged, flag_reason if flagged else "")
+    # Auto-approve clean avatars so they show immediately; only flagged ones
+    # stay hidden until the owner clears the flag.
+    flp_store.update_profile(user["uid"], {"avatar_approved": not flagged})
     prof = flp_store.get_profile(user["uid"])
     return jsonify({"ok": True, "avatar_url": _avatar_url(user["username"], prof["avatar_v"]),
-                    "auto_flagged": flagged, "pending_review": True})
+                    "auto_flagged": flagged, "pending_review": flagged})
 
 
 @app.route('/api/drive/admin/profile/reset', methods=['POST'])
