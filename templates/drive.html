@@ -775,9 +775,29 @@
     /* auth */
     var authErr = $('#authErr');
     function setAuth(m) { pick($('#authKinds'), m); $('#authT').textContent = m === 'login' ? 'Log in.' : 'Create account.'; $('#authSubmit').textContent = m === 'login' ? 'Log in' : 'Register'; authErr.classList.remove('show'); $('#authHint').textContent = m === 'register' ? 'Usernames are 3–24 characters: letters, numbers, . _ -' : ''; }
-    function openAuth(m) { setAuth(m || 'login'); open(authBack); setTimeout(function () { $('#authUser').focus(); }, 400); }
+    function openAuth(m) {
+      setAuth(m || 'login');
+      if (window.__renderTurnstile) window.__renderTurnstile();
+      open(authBack);
+      setTimeout(function () { $('#authUser').focus(); }, 400);
+    }
     $$('#authKinds .chip').forEach(function (c) { c.addEventListener('click', function () { setAuth(c.dataset.k); }); });
     if ($('#loginBtn')) $('#loginBtn').addEventListener('click', function () { openAuth('login'); });
+    // Google sign-in carries the solved Turnstile token so it can't bypass bot
+    // detection; if the widget isn't solved yet, nudge it and block the click.
+    if ($('#googleAuthBtn')) $('#googleAuthBtn').addEventListener('click', function (e) {
+      var t = '';
+      if (typeof turnstile !== 'undefined' && turnstile.getResponse) t = turnstile.getResponse() || '';
+      if (!t) {
+        e.preventDefault();
+        if (turnstile && turnstile.reset) { try { turnstile.reset(); } catch (er) {} }
+        authErr.textContent = 'Complete the verification challenge first.';
+        authErr.classList.remove('show'); void authErr.offsetWidth; authErr.classList.add('show');
+        return;
+      }
+      e.preventDefault();
+      location.href = this.getAttribute('href') + '?turnstile=' + encodeURIComponent(t);
+    });
     function placeMeMenu() {
       var btn = $('#meBtn'); if (!btn) return;
       var r = btn.getBoundingClientRect();
@@ -916,31 +936,37 @@
   })();
   </script>
   <script>
-    // Cloudflare Turnstile - only loads/renders when a site key is configured.
+    // Cloudflare Turnstile - only loads/renders when a site key is configured,
+    // and only once the auth modal is actually opened (so the challenge doesn't
+    // start before the user even sees the login UI).
     (function () {
       var KEY = {{ turnstile_site_key|tojson }};
-      if (!KEY) return;
       var box = document.getElementById('turnstileBox');
-      if (!box) return;
-      box.style.display = '';
-      window.__turnstileReady = false;
-      var s = document.createElement('script');
-      s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-      s.async = true; s.defer = true;
-      s.onload = function () {
-        try {
-          window.turnstile.render('#turnstileBox', {
-            sitekey: KEY,
-            theme: 'light',
-            callback: function () { window.__turnstileReady = true; },
-            'error-callback': function () { window.__turnstileReady = false; },
-            'expired-callback': function () { window.__turnstileReady = false; },
-            'timeout-callback': function () { window.__turnstileReady = false; }
-          });
-        } catch (e) { window.__turnstileReady = false; }
+      if (!KEY || !box) return;
+      var rendered = false;
+      window.__renderTurnstile = function () {
+        if (rendered) return;
+        rendered = true;
+        box.style.display = '';
+        window.__turnstileReady = false;
+        var s = document.createElement('script');
+        s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        s.async = true; s.defer = true;
+        s.onload = function () {
+          try {
+            window.turnstile.render('#turnstileBox', {
+              sitekey: KEY,
+              theme: 'light',
+              callback: function () { window.__turnstileReady = true; },
+              'error-callback': function () { window.__turnstileReady = false; },
+              'expired-callback': function () { window.__turnstileReady = false; },
+              'timeout-callback': function () { window.__turnstileReady = false; }
+            });
+          } catch (e) { window.__turnstileReady = false; }
+        };
+        s.onerror = function () { window.__turnstileReady = false; };
+        document.head.appendChild(s);
       };
-      s.onerror = function () { window.__turnstileReady = false; };
-      document.head.appendChild(s);
     })();
   </script>
 {% if user %}{% include '_profile_edit.html' %}{% endif %}
@@ -1023,5 +1049,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-</body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a624bc84ba963bac',t:'MTc5NTk4ODA2Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a624bc84ba963bac',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
