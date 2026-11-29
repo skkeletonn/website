@@ -162,6 +162,8 @@
     .c-text{font-size:15px;line-height:1.4;word-break:break-word;white-space:pre-line}
     .c-del{margin-left:auto;font-size:12px;color:var(--sec);background:none;border:0;cursor:pointer;padding:2px 6px;border-radius:6px}
     .c-del:hover{color:var(--red);background:rgba(227,0,0,.08)}
+    .c-rep{font-size:12px;color:var(--sec);background:none;border:0;cursor:pointer;padding:2px 6px;border-radius:6px}
+    .c-rep:hover{color:var(--eyebrow);background:rgba(191,72,0,.08)}
     .c-form{display:flex;gap:10px;margin-top:16px}
     .c-form textarea{flex:1;padding:12px 14px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:15px;outline:0;resize:vertical;min-height:48px;transition:border-color .2s,box-shadow .2s}
     .c-form textarea:focus{border-color:var(--btn);box-shadow:0 0 0 4px rgba(0,113,227,.18)}
@@ -384,6 +386,7 @@
                 <span class="c-name">{% if c.username %}<a href="/drive/u/{{ c.username }}" data-user="{{ c.username }}">{{ c.username }}</a>{% else %}anonymous{% endif %}</span>
                 <span class="c-when">{{ c.when }}</span>
                 {% if c.mine %}<button type="button" class="c-del" data-cdel="{{ c.id }}">Delete</button>{% endif %}
+                <button type="button" class="c-rep" data-crep="{{ c.id }}">Report</button>
               </div>
               <div class="c-text">{{ c.body }}</div>
             </div>
@@ -563,6 +566,18 @@
             else toast(j.error || 'Could not delete.', true);
           });
       });
+
+      // comment: report (delegated)
+      document.addEventListener('click', function (e) {
+        var rep = e.target.closest('[data-crep]');
+        if (!rep) return;
+        var cid = rep.getAttribute('data-crep');
+        var reason = prompt('Report this comment for what?', '');
+        if (reason === null) return;
+        if (!reason.trim()) { alert('Add a reason.'); return; }
+        post('/api/drive/report', { target_type: 'comment', target_id: cid, reason: reason.trim() })
+          .then(function (j) { if (j.ok) alert('Reported. Thanks.'); else alert(j.error || 'Could not report.'); });
+      });
     })();
     // expose current user's name for new comments
     {% if user %}window.__ME_NAME = {{ user.username|tojson }};{% endif %}
@@ -642,5 +657,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6233130992dec20',t:'MTc5NTk3MTg3Mw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6233130992dec20',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
