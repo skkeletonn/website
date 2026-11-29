@@ -1698,9 +1698,9 @@ DRIVE_REQUEST_KINDS = {
 # IQ at which a contributor may edit UNVERIFIED FLPs directly (no review).
 # Verified FLPs always go through the owner. Override with DRIVE_TRUSTED_IQ.
 DRIVE_TRUSTED_IQ = int(os.environ.get("DRIVE_TRUSTED_IQ", "200"))
-DRIVE_IP_COOLDOWN_SECONDS = 20
-DRIVE_IP_HOURLY_CAP = 10
-DRIVE_USER_DAILY_CAP = 12
+DRIVE_IP_COOLDOWN_SECONDS = 0  # no per-request cooldown; only the hourly cap below guards against spam
+DRIVE_IP_HOURLY_CAP = 60
+DRIVE_USER_DAILY_CAP = 60
 
 # Desktop User-Agent for outbound requests (Drive download proxy, SoundCloud).
 _DRIVE_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -2232,6 +2232,109 @@ def submit_drive_request():
     return jsonify({"ok": True, "applied": False, "points": meta["points"], "request_id": rid})
 
 
+@app.route('/api/drive/edit', methods=['POST'])
+def submit_drive_edit_batch():
+    """Edit multiple fields (name, cover, soundcloud) in one submission.
+
+    Body: {flp_id, edits: {name: value, cover: value, soundcloud: value}}
+    For each field the user filled in:
+      - If they can edit directly (owner, or trusted on an unverified FLP),
+        the change is applied immediately.
+      - Otherwise it queues as a suggestion for the owner to review.
+    SoundCloud edits run through auto-confirm like single submissions.
+    """
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+
+    data = request.get_json(silent=True) or {}
+    flp_id = (data.get("flp_id") or "").strip()
+    edits = data.get("edits") or {}
+    if not flp_id:
+        return jsonify({"ok": False, "error": "Missing FLP."}), 400
+    if not isinstance(edits, dict) or not edits:
+        return jsonify({"ok": False, "error": "Nothing to save."}), 400
+
+    # Normalise: only keep valid kinds with a non-empty value.
+    cleaned = {}
+    for kind in ("name", "cover", "soundcloud"):
+        val = (edits.get(kind) or "").strip()
+        if val:
+            cleaned[kind] = val[:500]
+    if not cleaned:
+        return jsonify({"ok": False, "error": "Nothing to save."}), 400
+
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
+    if not flp:
+        return jsonify({"ok": False, "error": "FLP not found."}), 404
+
+    can_direct = _can_edit_direct(user, flp)
+    ip = _drive_client_ip()
+    now = time.time()
+    history = [t for t in _drive_request_history[ip] if now - t < 3600]
+    _drive_request_history[ip] = history
+
+    applied = []
+    queued = []
+    points_earned = 0
+
+    for kind, value in cleaned.items():
+        meta = DRIVE_REQUEST_KINDS[kind]
+        current = {"name": flp.get("name"), "cover": flp.get("cover"), "soundcloud": flp.get("soundcloud")}.get(kind)
+        if (current or "").strip().lower() == value.lower():
+            continue
+
+        value, why = moderation.check_request_value(kind, value)
+        if why:
+            return jsonify({"ok": False, "error": why}), 400
+
+        if len(history) >= DRIVE_IP_HOURLY_CAP:
+            return jsonify({"ok": False, "error": "Hourly limit hit. Try again later."}), 429
+
+        if can_direct:
+            rid = flp_store.add_request(flp_id, kind, value, "", user["uid"], user["username"],
+                                        0 if _is_owner(user) else meta["points"])
+            if rid is None:
+                return jsonify({"ok": False, "error": "Could not save the edit."}), 500
+            flp_store.set_request_status(rid, "approved")
+            _, bonus = _apply_request({"id": rid, "flp_id": flp_id, "kind": kind, "value": value,
+                                       "user_uid": user["uid"], "points": meta["points"]},
+                                      approval_bonus=0)
+            points_earned += bonus
+            applied.append(kind)
+        else:
+            has_pending = any(r.get("kind") == kind for r in flp_store.list_requests(status="pending", flp_id=flp_id, user_uid=user["uid"]))
+            if has_pending:
+                return jsonify({"ok": False, "error": f"You already have a pending {kind} suggestion."}), 400
+            rid = flp_store.add_request(flp_id, kind, value, "", user["uid"], user["username"], meta["points"])
+            if rid is None:
+                return jsonify({"ok": False, "error": "Could not save the request."}), 500
+            if kind == "soundcloud":
+                auto_ok, auto_reason, _ = _soundcloud_autoconfirm(flp, value)
+                if auto_ok:
+                    flp_store.set_request_status(rid, "approved")
+                    _, bonus = _apply_request({"id": rid, "flp_id": flp_id, "kind": kind, "value": value,
+                                               "user_uid": user["uid"], "points": meta["points"]},
+                                              approval_bonus=10)
+                    points_earned += bonus
+                    applied.append(kind)
+                    for owner_uid in flp_store.get_owner_uids():
+                        flp_store.add_notification(
+                            owner_uid, "autoconfirm", f"Auto-confirmed {meta['label'].title()}",
+                            f"{user['username']} on {flp['display_name']}: {value[:140]} ({auto_reason})",
+                            f"/drive/{flp_id}")
+                else:
+                    queued.append(kind)
+            else:
+                queued.append(kind)
+
+    if not applied and not queued:
+        return jsonify({"ok": True, "applied": [], "queued": [], "points": 0})
+
+    _drive_request_history[ip].append(now)
+    return jsonify({"ok": True, "applied": applied, "queued": queued, "points": points_earned})
+
+
 @app.route('/api/drive/points')
 def drive_points_route():
     user = _current_user()
@@ -2413,7 +2516,7 @@ def _find_user_by_email(email):
 _profile_edit_history = defaultdict(list)
 
 
-def _profile_rate_ok(uid, limit=20, window=3600):
+def _profile_rate_ok(uid, limit=50, window=3600):
     now = time.time()
     hist = [t for t in _profile_edit_history[uid] if now - t < window]
     if len(hist) >= limit:
@@ -2481,7 +2584,7 @@ def drive_profile_avatar():
     user, err_resp, err_status = _login_required_api()
     if err_resp:
         return err_resp, err_status
-    if not _profile_rate_ok(user["uid"], limit=10):
+    if not _profile_rate_ok(user["uid"], limit=20):
         return jsonify({"ok": False, "error": "Slow down. Try again later."}), 429
     if request.form.get("remove"):
         flp_store.set_avatar(user["uid"], None)
