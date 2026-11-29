@@ -102,8 +102,10 @@ checkpoint_tokens = {}
 active_checkpoints = {}
 
 API_SECRET = os.environ.get("API_SECRET")
-TURNSTILE_SITE_KEY = os.environ.get("TURNSTILE_SITE_KEY")
-TURNSTILE_SECRET_KEY = os.environ.get("TURNSTILE_SECRET_KEY")
+# Strip so a pasted key with trailing whitespace/newline can't poison the
+# Cloudflare siteverify call (surfaces as "invalid-input-secret").
+TURNSTILE_SITE_KEY = (os.environ.get("TURNSTILE_SITE_KEY") or "").strip()
+TURNSTILE_SECRET_KEY = (os.environ.get("TURNSTILE_SECRET_KEY") or "").strip()
 
 DISCORD_KEY_API_SECRET = os.environ.get("DISCORD_KEY_API_SECRET")
 
@@ -195,7 +197,7 @@ def debug_keys():
 def verify_turnstile(token, ip):
     try:
         response = requests.post('https://challenges.cloudflare.com/turnstile/v0/siteverify', data={
-            'secret': TURNSTILE_SECRET_KEY,
+            'secret': (TURNSTILE_SECRET_KEY or '').strip(),
             'response': token,
             'remoteip': ip
         })
