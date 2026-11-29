@@ -42,6 +42,8 @@
   'bio': user.bio or '',
   'links': user.links or {},
   'avatar': user.avatar_url or '',
+  'email': user.email or '',
+  'verified_sc': user.verified_sc or '',
   'done': true if user.profile_done else false,
   'color': (user.rank.color if user.rank else '#0071e3')
 } %}
@@ -66,6 +68,16 @@
 
     <div class="pe-lbl"><span>Bio</span><small id="peBioN">0/200</small></div>
     <textarea id="peBio" maxlength="200" placeholder="Tell people what you're into."></textarea>
+
+    <div class="pe-lbl"><span>Email</span><small>private, never shown</small></div>
+    <input type="text" id="peEmail" maxlength="120" autocomplete="email" placeholder="you@example.com">
+
+    <div class="pe-lbl" style="margin-top:18px"><span>Verify your SoundCloud</span><small>optional · proof it's you</small></div>
+    <div class="pe-row" style="align-items:center">
+      <input type="text" id="peSc" maxlength="200" autocomplete="off" placeholder="https://soundcloud.com/you" style="flex:1">
+      <button type="button" class="pe-btn" id="peScVerify">Verify</button>
+    </div>
+    <div id="peScStatus" style="margin-top:6px;font-size:13px;color:#6e6e73;min-height:18px"></div>
 
     <div class="pe-lbl" style="margin-top:18px"><span>Linked accounts</span><small>optional</small></div>
     <div class="pe-links" id="peLinks"></div>
@@ -118,6 +130,9 @@
   window.openProfileEditor = function (isOnboarding) {
     onboarding = !!isOnboarding;
     $('peName').value = ME.name; $('peBio').value = ME.bio; avatar = ME.avatar;
+    $('peEmail').value = ME.email || '';
+    $('peSc').value = ME.verified_sc || '';
+    paintSc();
     errBox.classList.remove('show'); counters(); paintPic();
     $('peTitle').textContent = onboarding ? 'Make it yours.' : 'Edit profile.';
     $('peSub').textContent = onboarding ? 'Welcome. Add a picture, a display name and a bio. You can change them any time.' : 'Changes show up on your profile right away.';
@@ -125,6 +140,11 @@
     back.classList.add('open');
     setTimeout(function () { $('peName').focus(); }, 300);
   };
+  function paintSc() {
+    var st = $('peScStatus');
+    if (ME.verified_sc) { st.textContent = '✓ Verified — ' + ME.verified_sc; st.style.color = '#1d8a3a'; }
+    else { st.textContent = ''; st.style.color = '#6e6e73'; }
+  }
   function closeIt() { back.classList.remove('open'); }
 
   $('peX').addEventListener('click', function () { if (onboarding) sessionStorage.setItem('pe_skip', '1'); closeIt(); });
@@ -160,10 +180,25 @@
     var links = {};
     PLATFORMS.forEach(function (p) { var v = $('peL-' + p[0]).value.trim(); if (v) links[p[0]] = v; });
     var btn = this; btn.disabled = true; errBox.classList.remove('show');
-    post('/api/drive/profile', { display_name: $('peName').value, bio: $('peBio').value, links: links, done: true })
+    post('/api/drive/profile', { display_name: $('peName').value, bio: $('peBio').value, links: links, email: $('peEmail').value, done: true })
       .then(function (j) { if (j.ok) location.reload(); else { showErr(j.error || 'Could not save.'); btn.disabled = false; } })
       .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
   });
+
+  // verify SoundCloud ownership
+  $('peScVerify').addEventListener('click', function () {
+    var url = $('peSc').value.trim();
+    if (!url) { showErr('Paste your SoundCloud URL first.'); return; }
+    var btn = this; btn.disabled = true; errBox.classList.remove('show');
+    post('/api/drive/verify-sc', { url: url })
+      .then(function (j) {
+        if (j.ok) { ME.verified_sc = j.verified_sc; $('peSc').value = j.verified_sc; paintSc(); toastOk('SoundCloud verified — you have a badge now.'); }
+        else { showErr(j.error || 'Could not verify.'); }
+        btn.disabled = false;
+      })
+      .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
+  });
+  function toastOk(m) { var st = $('peScStatus'); st.textContent = m; st.style.color = '#1d8a3a'; }
 
   // first-login prompt
   if (!ME.done && !sessionStorage.getItem('pe_skip')) setTimeout(function () { window.openProfileEditor(true); }, 700);
