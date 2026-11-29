@@ -37,8 +37,14 @@
     .hero{position:relative;padding:96px 22px 0;overflow:hidden}
     .banner{position:absolute;inset:0 0 auto 0;height:200px;background:linear-gradient(120deg,var(--c),#1d1d1f 165%);opacity:.92;z-index:0}
     .hero-in{position:relative;z-index:1;max-width:1080px;margin:0 auto;padding-top:40px}
-    .av{width:118px;height:118px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#fff;color:var(--c);font:700 50px var(--font);box-shadow:0 0 0 4px #fff,0 0 0 7px var(--c),0 24px 50px -18px rgba(0,0,0,.35);animation:pop .8s var(--ease) both}
+    .av{width:118px;height:118px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#fff;color:var(--c);font:700 50px var(--font);box-shadow:0 0 0 4px #fff,0 0 0 7px var(--c),0 24px 50px -18px rgba(0,0,0,.35);animation:pop .8s var(--ease) both;position:relative;cursor:pointer}
     .av img{width:100%;height:100%;object-fit:cover;display:block}
+    /* hover edit affordance over the profile picture (SoundCloud-style) */
+    .av .av-edit{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.42);color:#fff;opacity:0;transition:opacity .18s var(--ease);gap:6px;flex-direction:column}
+    .av .av-edit svg{width:26px;height:26px}
+    .av .av-edit span{font-size:11px;font-weight:600}
+    .av:hover .av-edit,.av:focus-visible .av-edit{opacity:1}
+    .av.is-editing{outline:3px solid var(--btn);outline-offset:3px}
     .namerow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
     h1{font:700 clamp(30px,5vw,46px)/1.05 var(--font);letter-spacing:-.035em;word-break:break-word}
     /* small IQ right of the name, with a hover explanation */
@@ -63,8 +69,12 @@
     .pill.out:hover{background:rgba(255,255,255,.12)}
     .pill.danger{background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff}
     .pill.danger:hover{background:rgba(227,0,0,.85)}
-    .pill.following{background:rgba(255,255,255,.16);color:#fff;border:1px solid transparent}
-    .pill.following:hover{background:rgba(255,255,255,.24)}
+    .pill.following{background:#ffd60a;color:#1d1d1f;border:1px solid #ffd60a;font-weight:700}
+    .pill.following:hover{background:#ffca00}
+    .pill.report{background:#fff;color:var(--red);border:1px solid #fdeaea}
+    .pill.report:hover{background:#fdeaea}
+    .pill.reset{background:#fff;color:#b25e00;border:1px solid #fff4e5}
+    .pill.reset:hover{background:#fff4e5}
     @keyframes pop{from{opacity:0;transform:scale(.7)}}
 
     /* two-column layout */
@@ -145,7 +155,9 @@
   <header class="hero" style="--c:{{ p.rank.color }}">
     <div class="banner"></div>
     <div class="hero-in">
-      <div class="av">{% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% else %}{{ p.shown_name[:1]|upper }}{% endif %}</div>
+      <div class="av" id="heroAv" {% if p.is_me %}role="button" tabindex="0" aria-label="Change profile picture"{% endif %}>{% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% else %}{{ p.shown_name[:1]|upper }}{% endif %}
+        {% if p.is_me %}<div class="av-edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span>Edit picture</span></div>{% endif %}
+      </div>
       <div class="namerow">
         <h1>{{ p.shown_name }}</h1>
         <span class="iqmini" tabindex="0"><b>{{ p.points }}</b> IQ<span class="tip">IQ is your contribution score — earned when name / cover / SoundCloud suggestions get approved.</span></span>
@@ -162,11 +174,10 @@
         {% if p.place %}<span class="tag">#{{ p.place }} on the board</span>{% endif %}
       </div>
       <div class="acts">
-        {% if p.is_me %}<button type="button" class="pill primary" id="editToggle">Edit appearance</button>{% endif %}
         {% if p.is_me %}<button type="button" class="pill out" id="settingsBtn">Settings</button>{% endif %}
         {% if user and not p.is_me %}<button type="button" class="pill {% if p.is_following %}following{% else %}primary{% endif %}" id="followBtn" data-u="{{ p.username }}" data-on="{{ 1 if p.is_following else 0 }}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.5 3-3.3 3-5.5A4.5 4.5 0 0 0 12 6 4.5 4.5 0 0 0 2 8.5C2 10.7 3.5 12.5 5 14l7 7z"/></svg> <span id="followLabel">{% if p.is_following %}Following{% else %}Follow{% endif %}</span></button>
-        <button type="button" class="pill danger" id="reportBtn" data-u="{{ p.username }}">Report</button>{% endif %}
-        {% if viewer_is_owner and not p.is_me and not p.is_owner_account %}<button type="button" class="pill danger" id="resetBtn" data-u="{{ p.username }}">Reset profile</button>{% endif %}
+        <button type="button" class="pill report" id="reportBtn" data-u="{{ p.username }}">Report</button>{% endif %}
+        {% if viewer_is_owner and not p.is_me and not p.is_owner_account %}<button type="button" class="pill reset" id="resetBtn" data-u="{{ p.username }}">Reset profile</button>{% endif %}
       </div>
     </div>
   </header>
@@ -244,14 +255,14 @@
     </aside>
 
     <main class="main">
-      <div class="sec-head rv">
-        <h2>Contributions.</h2>
-      </div>
       <div class="contrib-tags rv">
         {% if p.verified %}<span class="ctag on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified account</span>{% endif %}
         {% if p.verified_sc %}<span class="ctag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>SoundCloud verified</span>{% endif %}
-        <span class="ctag">{{ p.rank.name }}</span>
-        <span class="ctag">{{ p.points }} IQ</span>
+        <span class="ctag on" style="background:var(--c);color:#fff">{{ p.rank.name }}</span>
+        <span class="ctag on" style="background:var(--c);color:#fff">{{ p.points }} IQ</span>
+      </div>
+      <div class="sec-head rv">
+        <h2>Contributions.</h2>
       </div>
       <div class="feed rv">
         {% if p.contribs %}
@@ -279,13 +290,18 @@
     window.addEventListener('scroll', function () { gnav.classList.toggle('s', scrollY > 8); }, { passive: true });
     setTimeout(function () { $$('.pbar i').forEach(function (i) { i.style.width = i.dataset.pct + '%'; }); }, 50);
 
-    if ($('#editToggle')) $('#editToggle').addEventListener('click', function () {
-      var card = $('#appearanceCard');
-      if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#pfName').focus(); }
-    });
     if ($('#settingsBtn')) $('#settingsBtn').addEventListener('click', function () {
       if (window.openProfileEditor) window.openProfileEditor(false);
     });
+
+    // hero profile picture: click (or Enter/Space) opens the image picker
+    (function () {
+      var ha = $('#heroAv'), pf = $('#pfFile');
+      if (!ha || !pf) return;
+      function pick() { ha.classList.add('is-editing'); pf.click(); }
+      ha.addEventListener('click', pick);
+      ha.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+    })();
 
     // inline appearance editing
     (function () {
@@ -319,6 +335,15 @@
         if (av) { var i = document.createElement('img'); i.src = av; el.appendChild(i); }
         else { el.textContent = (($('#pfName').value.trim() || '?').charAt(0) || '?').toUpperCase(); }
         $('#pfRm').style.display = av ? '' : 'none';
+        var ha = $('#heroAv');
+        if (ha) {
+          // keep the hover-edit overlay, swap the inner content
+          var ov = ha.querySelector('.av-edit');
+          ha.textContent = '';
+          if (av) { var hi = document.createElement('img'); hi.src = av; ha.appendChild(hi); }
+          else { ha.textContent = (($('#pfName').value.trim() || '?').charAt(0) || '?').toUpperCase(); }
+          if (ov) ha.appendChild(ov);
+        }
       }
       $('#pfUp').addEventListener('click', function () { $('#pfFile').click(); });
       $('#pfFile').addEventListener('change', function () {
@@ -328,15 +353,23 @@
         $('#pfUp').disabled = true;
         fetch('/api/drive/profile/avatar', { method: 'POST', body: fd })
           .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Server error.' }; }); })
-          .then(function (j) { if (j.ok) { av = j.avatar_url; paintAv(); ok('Picture updated — pending owner approval.'); } else err(j.error || 'Upload failed.'); })
-          .catch(function () { err('Network error, try again.'); })
-          .then(function () { $('#pfUp').disabled = false; });
+          .then(function (j) {
+            if (j.ok) {
+              av = j.avatar_url; paintAv();
+              if (j.auto_flagged) err('That picture was flagged for review and won\'t show until cleared.');
+              else ok('Picture updated.');
+            } else err(j.error || 'Upload failed.');
+          })
+          .catch(function () { err('Network error, try again.'); }
+          )
+          .then(function () { $('#pfUp').disabled = false; $('#heroAv').classList.remove('is-editing'); });
       });
       $('#pfRm').addEventListener('click', function () {
         var fd = new FormData(); fd.append('remove', '1');
         fetch('/api/drive/profile/avatar', { method: 'POST', body: fd }).then(function (r) { return r.json(); })
           .then(function (j) { if (j.ok) { av = ''; paintAv(); } });
       });
+      $('#pfName').addEventListener('input', function () { if (!av) paintAv(); });
       $('#pfName').addEventListener('input', function () { if (!av) paintAv(); });
       $('#pfSave').addEventListener('click', function () {
         var links = {};
@@ -474,5 +507,5 @@
     window.addEventListener('resize', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623ec22bf9a9a4d',t:'MTc5NTk3OTUzMA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623ec22bf9a9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</body>
 </html>
