@@ -1,0 +1,335 @@
+"""Content moderation for Wifiskeleton Drive accounts and suggestions.
+
+Everything user-written (usernames, display names, bios, suggestion values and
+notes) goes through here before it is stored or sent anywhere.
+
+Three jobs:
+  1. Block the hard-r slur (plus anything in BLOCKED_TERMS), including
+     leetspeak, accents, zero-width characters and spaced-out versions.
+  2. Block malicious / shortened / IP-grabber links and anything that is not on
+     the allowlist of sites we actually expect.
+  3. Block impersonation of protected names (Wifiskeleton, the SoundCloud skel
+     archive accounts, staff-style names) including look-alike spellings.
+
+Environment variables (all optional, comma separated):
+  BLOCKED_TERMS       extra words to block (whole-word match)
+  PROTECTED_NAMES     extra names nobody but the owner may use (brand-style:
+                      also blocks look-alikes and names that contain them)
+  EXTRA_ALLOWED_HOSTS extra hostnames links may point to
+  OWNER_USERNAME      the one account that may use protected names
+"""
+
+import os
+import re
+import unicodedata
+from urllib.parse import urlparse
+
+# --------------------------------------------------------------------------
+# Text normalisation
+# --------------------------------------------------------------------------
+
+_INVISIBLE = re.compile(r"[​-‏‪-‮⁠-⁤﻿­]")
+
+_LEET = str.maketrans({
+    "0": "o", "1": "i", "!": "i", "|": "i", "¡": "i",
+    "3": "e", "4": "a", "@": "a", "5": "s", "$": "s",
+    "7": "t", "+": "t", "6": "g", "9": "g", "8": "b",
+})
+
+
+def _fold(text):
+    """Lowercase, strip accents / invisible chars, undo common leetspeak."""
+    text = _INVISIBLE.sub("", text or "")
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return text.lower().translate(_LEET)
+
+
+def _csv_env(name):
+    return [x.strip().lower() for x in os.environ.get(name, "").split(",") if x.strip()]
+
+
+# --------------------------------------------------------------------------
+# Slurs
+# --------------------------------------------------------------------------
+
+# The hard-r slur, written as a pattern so the word itself is never spelled out.
+# Needs two g/q's, so the country name and normal words are not touched.
+# SEP lets people sneak separators between letters ("n.i.g.g.e.r").
+_SEP = r"[\W_]*"
+_HARD_R = (
+    r"n+" + _SEP + r"i+" + _SEP + r"(?:[gq]+" + _SEP + r"){2,}" + r"e+" + _SEP + r"r+"
+)
+_HARD_R_LOOSE = re.compile(_HARD_R)                       # anywhere (usernames)
+_HARD_R_WORD = re.compile(r"(?<![a-z])" + _HARD_R)         # not inside a longer word
+
+
+def _extra_terms_regex():
+    terms = _csv_env("BLOCKED_TERMS")
+    if not terms:
+        return None
+    return re.compile(r"(?<![a-z])(?:" + "|".join(re.escape(_fold(t)) for t in terms) + r")(?![a-z])")
+
+
+def has_slur(text, strict=False):
+    """True if the text contains a blocked term.
+
+    strict=True (usernames, display names): matches anywhere in the string, so
+    "xxsomethingxx" style names cannot hide it. Free text uses word boundaries
+    so innocent words that merely contain it are not flagged.
+    """
+    folded = _fold(text)
+    if (_HARD_R_LOOSE if strict else _HARD_R_WORD).search(folded):
+        return True
+    extra = _extra_terms_regex()
+    if extra and extra.search(folded):
+        return True
+    return False
+
+
+# --------------------------------------------------------------------------
+# Links
+# --------------------------------------------------------------------------
+
+DEFAULT_ALLOWED_HOSTS = {
+    "soundcloud.com", "on.soundcloud.com", "m.soundcloud.com", "i1.sndcdn.com",
+    "imgur.com", "i.imgur.com",
+    "cdn.discordapp.com", "media.discordapp.net",
+    "i.ibb.co", "i.postimg.cc",
+    "youtube.com", "youtu.be", "music.youtube.com",
+    "open.spotify.com", "genius.com",
+    "twitter.com", "x.com", "instagram.com", "tiktok.com",
+    "github.com", "twitch.tv",
+}
+
+SOUNDCLOUD_HOSTS = {"soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com"}
+
+# Shorteners, IP loggers and other things we never want in a profile.
+BLOCKED_HOSTS = {
+    "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "cutt.ly", "rb.gy", "ow.ly",
+    "shorturl.at", "tiny.cc", "buff.ly", "rebrand.ly", "bl.ink", "lnkd.in", "s.id",
+    "grabify.link", "iplogger.org", "iplogger.com", "iplogger.ru", "2no.co", "yip.su",
+    "leakix.net", "ipgrabber.ru", "blasze.tk", "stopify.co", "freegiftcards.co",
+    "discord.gift", "discordapp.gift", "discord-nitro.com", "dlscord.com",
+    "linkvertise.com", "adf.ly", "ouo.io",
+}
+
+_IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+
+# Things that look like a link: scheme URLs, www., or bare domains with a real TLD.
+_TLDS = (
+    "com|net|org|io|gg|ly|co|me|xyz|info|biz|app|dev|site|online|top|club|link|click|live|"
+    "tk|ml|ga|cf|gq|ru|cn|su|to|cc|ws|vip|shop|store|icu|fun|pro|zip|mov|gift|tv|fm"
+)
+_URL_RE = re.compile(
+    r"(?i)(?:\b[a-z][a-z0-9+.-]{1,15}://[^\s<>\"']+)"          # scheme://anything
+    r"|(?:\b(?:javascript|data|vbscript|file):[^\s]+)"          # script-ish schemes
+    r"|(?:\bwww\.[^\s<>\"']+)"                                   # www.thing
+    r"|(?:\b(?:[a-z0-9-]+\.)+(?:" + _TLDS + r")\b(?:/[^\s<>\"']*)?)"  # bare domain
+)
+_IPV4 = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
+
+
+def _host_allowed(host, allowed):
+    return any(host == a or host.endswith("." + a) for a in allowed)
+
+
+def _allowed_hosts():
+    return DEFAULT_ALLOWED_HOSTS | set(_csv_env("EXTRA_ALLOWED_HOSTS"))
+
+
+def _parse_host(candidate):
+    c = candidate.strip().rstrip(".,;:!?)]}'\"")
+    if "://" not in c:
+        if re.match(r"(?i)^(javascript|data|vbscript|file):", c):
+            return None, c
+        c = "http://" + c
+    try:
+        p = urlparse(c)
+        return (p.hostname or "").lower().rstrip("."), c
+    except ValueError:
+        return None, c
+
+
+def check_links(text, allow_links=True):
+    """Return (ok, reason). Rejects dangerous links; allowlists the rest."""
+    for m in _URL_RE.finditer(_INVISIBLE.sub("", text or "")):
+        if not allow_links:
+            return False, "Links aren't allowed here."
+        host, raw = _parse_host(m.group(0))
+        if not host:
+            return False, "That link isn't allowed."
+        if _IPV4.match(host) or host.startswith("[") or ":" in host:
+            return False, "Links to raw IP addresses aren't allowed."
+        if "xn--" in host:
+            return False, "That link isn't allowed."
+        if _host_allowed(host, BLOCKED_HOSTS):
+            return False, "Shortened or tracking links aren't allowed."
+        if not _host_allowed(host, _allowed_hosts()):
+            return False, "Links to that site aren't allowed."
+        if "@" in urlparse(raw).netloc:
+            return False, "That link isn't allowed."
+    return True, None
+
+
+def clean_soundcloud_url(value):
+    """Validate a SoundCloud track URL. Returns (cleaned_url, error)."""
+    try:
+        p = urlparse((value or "").strip())
+    except ValueError:
+        return None, "That isn't a valid SoundCloud link."
+    host = (p.hostname or "").lower()
+    if p.scheme not in ("http", "https") or host not in SOUNDCLOUD_HOSTS or p.username or p.port:
+        return None, "Use a soundcloud.com track link."
+    segs = [s for s in p.path.split("/") if s]
+    if host != "on.soundcloud.com" and len(segs) < 2:
+        return None, "Use the link to the track itself (soundcloud.com/artist/track)."
+    if host == "on.soundcloud.com" and not segs:
+        return None, "Use a soundcloud.com track link."
+    # Drop tracking params and fragments.
+    return f"https://{host}{p.path}", None
+
+
+def clean_image_url(value):
+    """Validate a cover image URL. Returns (cleaned_url, error)."""
+    try:
+        p = urlparse((value or "").strip())
+    except ValueError:
+        return None, "That isn't a valid image link."
+    host = (p.hostname or "").lower()
+    if p.scheme != "https" or p.username or p.port:
+        return None, "Use a direct https image link."
+    if _IPV4.match(host) or _host_allowed(host, BLOCKED_HOSTS) or not _host_allowed(host, _allowed_hosts()):
+        return None, "Covers have to be hosted on imgur, Discord, SoundCloud or similar."
+    if not p.path.lower().endswith(_IMAGE_EXT):
+        return None, "Use a direct image link ending in .png, .jpg, .webp or .gif."
+    return value.strip(), None
+
+
+# --------------------------------------------------------------------------
+# Impersonation
+# --------------------------------------------------------------------------
+
+# brand: blocks look-alikes and anything containing it.  exact: only the name itself.
+_DEFAULT_BRAND = ["wifiskeleton", "wifiskel", "vadrifts", "skelarchive", "skeletonarchive"]
+# "skkeletonn" is exact-only: after look-alike folding it equals the everyday word
+# "skeleton", and we don't want to block "skeletonfan99". (Exact still stops
+# "skeleton", "sk3leton", "skkeletonnn" and friends.)
+_DEFAULT_EXACT = ["skkeletonn", "admin", "administrator", "moderator", "mod", "staff",
+                  "owner", "support", "system", "official", "root"]
+
+_CONFUSABLE = str.maketrans({"l": "i", "1": "i", "!": "i", "|": "i", "0": "o", "3": "e",
+                             "4": "a", "@": "a", "5": "s", "$": "s", "7": "t", "+": "t",
+                             "6": "g", "9": "g", "8": "b", "q": "g", "y": "i"})
+
+
+def _canon(name):
+    """Collapse look-alikes so 'W1fi_Skel3ton' and 'wifiskeleton' compare equal."""
+    s = _INVISIBLE.sub("", name or "")
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+    s = s.replace("rn", "m").replace("vv", "w")
+    s = s.translate(_CONFUSABLE)
+    s = re.sub(r"[^a-z0-9]", "", s)
+    return re.sub(r"(.)\1+", r"\1", s)
+
+
+def _edit_distance_le1(a, b):
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) <= 1
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    i = j = diff = 0
+    while i < len(short) and j < len(long_):
+        if short[i] != long_[j]:
+            diff += 1
+            if diff > 1:
+                return False
+            j += 1
+        else:
+            i += 1
+            j += 1
+    return True
+
+
+def is_impersonation(name, owner_name=None):
+    """True if `name` is, contains, or closely imitates a protected name."""
+    if owner_name and (name or "").strip().lower() == owner_name.strip().lower():
+        return False
+    c = _canon(name)
+    if not c:
+        return False
+    brands = {_canon(b) for b in _DEFAULT_BRAND + _csv_env("PROTECTED_NAMES")}
+    for b in brands:
+        if not b:
+            continue
+        if b in c:
+            return True
+        if len(b) >= 7 and any(_edit_distance_le1(c[i:i + len(b)], b)
+                               for i in range(max(1, len(c) - len(b) + 2))):
+            return True
+    return c in {_canon(e) for e in _DEFAULT_EXACT}
+
+
+# --------------------------------------------------------------------------
+# Public checks. Each returns (ok, error_message_or_None).
+# --------------------------------------------------------------------------
+
+def check_username(name, owner_name=None):
+    owner_name = owner_name or os.environ.get("OWNER_USERNAME")
+    if has_slur(name, strict=True):
+        return False, "That username isn't allowed."
+    if is_impersonation(name, owner_name):
+        return False, "That name is reserved. Pick something that's yours."
+    return True, None
+
+
+def check_display_name(text, owner_name=None):
+    text = re.sub(r"\s+", " ", (text or "")).strip()
+    if not text:
+        return False, "Display name can't be empty."
+    if len(text) > 32:
+        return False, "Display names are 32 characters max."
+    if any(unicodedata.category(c).startswith("C") for c in text):
+        return False, "Display name has characters that aren't allowed."
+    if has_slur(text, strict=True):
+        return False, "That display name isn't allowed."
+    ok, why = check_links(text, allow_links=False)
+    if not ok:
+        return False, why
+    if is_impersonation(text, owner_name or os.environ.get("OWNER_USERNAME")):
+        return False, "That name is reserved. Pick something that's yours."
+    return True, None
+
+
+def check_bio(text):
+    text = (text or "").strip()
+    if len(text) > 200:
+        return False, "Bios are 200 characters max."
+    if has_slur(text):
+        return False, "That bio isn't allowed."
+    return check_links(text, allow_links=True)
+
+
+def check_free_text(text, label="That"):
+    """Notes / names typed into a suggestion."""
+    if has_slur(text):
+        return False, f"{label} contains language that isn't allowed."
+    return check_links(text, allow_links=False)
+
+
+def check_request_value(kind, value):
+    """Validate a suggestion's main value. Returns (cleaned_value, error)."""
+    value = (value or "").strip()
+    if kind == "soundcloud":
+        return clean_soundcloud_url(value)
+    if kind == "cover":
+        return clean_image_url(value)
+    # name: plain text only
+    ok, why = check_free_text(value, "That name")
+    if not ok:
+        return None, why
+    return value, None
