@@ -375,7 +375,7 @@
             {% if leaderboard %}
               <div class="lbs" id="lbs">
               {% for r in leaderboard %}
-              <a class="lr" href="/drive/u/{{ r.username|urlencode }}"><span class="rk">{{ loop.index }}</span><span class="lav" style="--c:{{ r.rank.color }}">{% if r.avatar_url %}<img src="{{ r.avatar_url }}" alt="" loading="lazy">{% else %}{{ r.shown_name[:1]|upper }}{% endif %}</span><span class="nm">{{ r.shown_name }}</span><span class="rkp" style="--c:{{ r.rank.color }}">{{ r.rank.name }}</span><span class="pt">{{ r.points }} IQ</span></a>
+              <a class="lr" href="/drive/u/{{ r.username|urlencode }}" data-user="{{ r.username }}"><span class="rk">{{ loop.index }}</span><span class="lav" style="--c:{{ r.rank.color }}">{% if r.avatar_url %}<img src="{{ r.avatar_url }}" alt="" loading="lazy">{% else %}{{ r.shown_name[:1]|upper }}{% endif %}</span><span class="nm">{{ r.shown_name }}</span><span class="rkp" style="--c:{{ r.rank.color }}">{{ r.rank.name }}</span><span class="pt">{{ r.points }} IQ</span></a>
               {% endfor %}
               </div>
             {% else %}
@@ -439,7 +439,7 @@
         {% for r in recent %}
         <div class="fr">
           <span class="kd">{{ r.kind_label }}</span>
-          <div class="ft"><a href="/drive/u/{{ r.username|urlencode }}"><b>{{ r.username }}</b></a> on <a href="/drive/{{ r.flp_id }}">{{ r.flp_name }}</a><span>{{ r.value }}</span></div>
+          <div class="ft"><a href="/drive/u/{{ r.username|urlencode }}" data-user="{{ r.username }}"><b>{{ r.username }}</b></a> on <a href="/drive/{{ r.flp_id }}">{{ r.flp_name }}</a><span>{{ r.value }}</span></div>
           <em>{{ r.when }}</em>
         </div>
         {% endfor %}
@@ -846,5 +846,6 @@
   })();
   </script>
 {% if user %}{% include '_profile_edit.html' %}{% endif %}
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a622690cde964eb0',t:'MTc5NTk2MzY3NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a622690cde964eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+{% include '_tooltip.html' %}
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6229fcfab51a398',t:'MTc5NTk2NTkxOA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6229fcfab51a398',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
