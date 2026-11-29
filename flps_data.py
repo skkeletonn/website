@@ -1654,7 +1654,7 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
     """Normalize catalog entries and merge accepted overrides + Drive file IDs.
 
     Fields an override can change: name, cover, soundcloud, about, credits,
-    has_instrumental. Anything missing from an override falls back to the
+    has_instrumental, verified (owner-only badge). Anything missing from an override falls back to the
     entry in this file.
     """
     overrides = overrides or {}
@@ -1685,6 +1685,7 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
             "about": about,
             "credits": credits,
             "drive_id": fid,
+            "verified": bool(ov.get("verified")),
         })
     processed.sort(key=lambda f: (f["needs_name"], f["display_name"].lower()))
     return processed
