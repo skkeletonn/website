@@ -83,6 +83,21 @@
     .ov-check{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--sec);white-space:nowrap}
     .ov-check input{width:16px;height:16px;accent-color:var(--btn)}
 
+    .mod-row{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 16px;margin-bottom:10px;flex-wrap:wrap}
+    .mod-av{width:38px;height:38px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:linear-gradient(145deg,var(--btn),#1d1d1f 135%);color:#fff;font-weight:700;font-size:15px;flex-shrink:0}
+    .mod-av img{width:100%;height:100%;object-fit:cover;display:block}
+    .mod-info{flex:1;min-width:160px}
+    .mod-info b{font-weight:600;font-size:15px;display:block}
+    .mod-info span{font-size:12px;color:var(--sec)}
+    .mod-info .flag-reason{color:var(--red);font-size:12px}
+    .mod-flag{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 16px;border-radius:99px;font-size:13px;font-weight:600;transition:background .2s}
+    .mod-flag svg{width:15px;height:15px}
+    .mod-flag.flag{background:rgba(227,0,0,.1);color:var(--red)}
+    .mod-flag.flag:hover{background:rgba(227,0,0,.18)}
+    .mod-flag.clear{background:#fff;border:1px solid var(--line);color:var(--text)}
+    .mod-flag.clear:hover{background:var(--gray)}
+    .mod-badge{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:99px;background:rgba(227,0,0,.1);color:var(--red);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+
     .import-area textarea{width:100%;min-height:130px;padding:14px 16px;background:#fff;border:1px solid var(--line);border-radius:12px;font-size:14px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;outline:0;resize:vertical;letter-spacing:-.01em}
     .import-area textarea:focus{border-color:var(--btn);box-shadow:0 0 0 4px rgba(0,113,227,.15)}
 
@@ -226,6 +241,28 @@
         {% endfor %}
       </div>
     </div>
+
+    <div class="section">
+      <h2><svg class="i" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.7 3.86a2 2 0 0 0-3.4 0z"/></svg> Avatar moderation</h2>
+      <div class="sub">Flag a profile picture to hide it (a neutral placeholder shows instead). Auto-flagged images need a manual check.</div>
+      <div id="modList">
+        {% for u in users_mod %}
+        <div class="mod-row" data-u="{{ u.username }}">
+          <div class="mod-av">{% if u.avatar_url %}<img src="{{ u.avatar_url }}" alt="">{% else %}{{ u.username[:1]|upper }}{% endif %}</div>
+          <div class="mod-info">
+            <b>{{ u.username }}{% if u.role == 'owner' %} <span style="color:var(--btn);font-weight:600">· owner</span>{% endif %}</b>
+            <span>{{ u.points }} IQ{% if u.flagged %} · <span class="flag-reason">flagged{% if u.reason %} — {{ u.reason }}{% endif %}</span>{% endif %}</span>
+          </div>
+          {% if u.role != 'owner' %}
+          <button class="mod-flag {% if u.flagged %}clear{% else %}flag{% endif %}" data-mod="{{ 1 if u.flagged else 0 }}">
+            <svg class="i" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.7 3.86a2 2 0 0 0-3.4 0z"/></svg>
+            {{ 'Show picture' if u.flagged else 'Hide picture' }}
+          </button>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
   </div>
   {% endif %}
 
@@ -325,7 +362,24 @@
             .finally(function () { importBtn.disabled = false; });
         });
       }
+
+      // avatar moderation: flag / clear
+      document.querySelectorAll('[data-mod]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var row = btn.closest('.mod-row');
+          var username = row.dataset.u;
+          var flagged = btn.dataset.mod === '1';
+          btn.disabled = true;
+          post('/api/drive/avatar/flag', { username: username, flagged: !flagged })
+            .then(function (res) {
+              if (res.j.ok) { toast(!flagged ? 'Picture hidden.' : 'Picture shown again.'); setTimeout(function () { location.reload(); }, 800); }
+              else { toast(res.j.error || 'Failed.', true); btn.disabled = false; }
+            })
+            .catch(function () { toast('Network error.', true); btn.disabled = false; });
+        });
+      });
     })();
   </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62268722c704eb0',t:'MTc5NTk2MzY1MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62268722c704eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+{% include '_tooltip.html' %}
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6229edfffeca398',t:'MTc5NTk2NTg4MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6229edfffeca398',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
