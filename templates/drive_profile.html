@@ -14,99 +14,129 @@
     :root{--bg:#fff;--gray:#f5f5f7;--text:#1d1d1f;--sec:#6e6e73;--line:#d2d2d7;--btn:#0071e3;--btnh:#0077ed;--link:#0066cc;--eyebrow:#bf4800;--red:#e30000;--green:#1d8a3a;
       --font:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Inter","Helvetica Neue",Arial,sans-serif;--ease:cubic-bezier(.28,.11,.32,1)}
     html{scroll-behavior:smooth}
-    body{background:var(--bg);color:var(--text);font:400 17px/1.47 var(--font);letter-spacing:-.022em;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+    body{background:var(--bg);color:var(--text);font:400 16px/1.5 var(--font);letter-spacing:-.01em;-webkit-font-smoothing:antialiased;overflow-x:hidden}
     a{color:inherit;text-decoration:none}
     :focus-visible{outline:2px solid var(--btn);outline-offset:3px}
-    .wrap{max-width:1024px;margin:0 auto;padding:0 22px}
-    .gnav{position:fixed;inset:0 0 auto 0;z-index:100;height:64px;background:rgba(255,255,255,.8);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid transparent;transition:border-color .3s}
+    .wrap{max-width:1080px;margin:0 auto;padding:0 22px}
+    /* top nav: Drive + Projects + profile icon */
+    .gnav{position:fixed;inset:0 0 auto 0;z-index:100;height:60px;background:rgba(255,255,255,.82);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid transparent;transition:border-color .3s}
     .gnav.s{border-color:rgba(0,0,0,.12)}
-    .gin{max-width:1024px;height:100%;margin:0 auto;padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:20px;font-size:15px}
-    .part{color:var(--sec)}.part a{color:var(--text);font-weight:600}.part a:hover{opacity:.65}
-    .links{display:flex;gap:40px}.links a{color:rgba(0,0,0,.8);transition:color .2s}.links a:hover{color:#000}
+    .gin{max-width:1080px;height:100%;margin:0 auto;padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:20px;font-size:15px}
+    .nlinks{display:flex;align-items:center;gap:6px}
+    .nlink{color:rgba(0,0,0,.75);font-weight:500;padding:8px 14px;border-radius:10px;transition:background .2s,color .2s}
+    .nlink:hover{background:rgba(0,0,0,.05);color:#000}
+    .nlink.on{color:var(--btn);font-weight:600}
     .gr{display:flex;align-items:center;gap:4px}
-    .gb{position:relative;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;overflow:hidden;font-size:16px;font-weight:600;color:rgba(0,0,0,.8);transition:background .2s}
+    .gb{position:relative;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;overflow:hidden;font-size:15px;font-weight:600;color:rgba(0,0,0,.8);transition:background .2s}
     .gb:hover{background:rgba(0,0,0,.06)}
-    .gb.me{background:var(--btn);color:#fff;overflow:visible;box-shadow:0 0 0 2px #fff,0 0 0 4px var(--c)}
-    .gb.me:hover{background:var(--btnh)}
     .gb img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
-    .gb svg{width:20px;height:20px}
-    @media(max-width:900px){.links{display:none}}
+    .gb svg{width:19px;height:19px}
+    @media(max-width:560px){.nlink{padding:8px 10px;font-size:14px}}
 
-    .hero{position:relative;padding:120px 22px 56px;overflow:hidden}
-    .banner{position:absolute;inset:0 0 auto 0;height:230px;background:linear-gradient(120deg,var(--c),#1d1d1f 160%);opacity:.92}
-    .back{display:inline-flex;align-items:center;gap:6px;background:#fff;color:var(--text);font-size:14px;font-weight:600;padding:7px 14px;border-radius:99px;margin-bottom:10px;position:relative;z-index:2;box-shadow:0 4px 14px rgba(0,0,0,.18)}
-    .back:hover{opacity:.85}
-    .back svg{width:15px;height:15px}
-    .hero-in{position:relative;max-width:780px;margin:0 auto}
-    .av{width:132px;height:132px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#fff;color:var(--c);font:700 56px var(--font);letter-spacing:-.03em;box-shadow:0 0 0 4px #fff,0 0 0 7px var(--c),0 30px 60px -20px rgba(0,0,0,.35);animation:pop 1s var(--ease) both;margin-top:-86px}
+    /* hero + banner */
+    .hero{position:relative;padding:96px 22px 0;overflow:hidden}
+    .banner{position:absolute;inset:0 0 auto 0;height:200px;background:linear-gradient(120deg,var(--c),#1d1d1f 165%);opacity:.92;z-index:0}
+    .hero-in{position:relative;z-index:1;max-width:1080px;margin:0 auto;padding-top:40px}
+    .av{width:118px;height:118px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#fff;color:var(--c);font:700 50px var(--font);box-shadow:0 0 0 4px #fff,0 0 0 7px var(--c),0 24px 50px -18px rgba(0,0,0,.35);animation:pop .8s var(--ease) both}
     .av img{width:100%;height:100%;object-fit:cover;display:block}
-    h1{font:700 clamp(34px,6vw,56px)/1.05 var(--font);letter-spacing:-.04em;word-break:break-word;animation:up .6s .1s var(--ease) both}
-    .handle{margin-top:5px;font-size:18px;color:var(--sec);animation:up .6s .15s var(--ease) both}
-    .bio{margin-top:18px;font-size:17px;line-height:1.45;color:var(--text);white-space:pre-line;word-break:break-word;max-width:640px;animation:up .7s .2s var(--ease) both}
-    .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;animation:up .7s .25s var(--ease) both}
-    .chip{display:inline-flex;align-items:center;height:32px;padding:0 14px;border-radius:980px;background:var(--gray);color:var(--link);font-size:14px;font-weight:500;transition:background .2s}
-    .chip:hover{background:#ebebf0}
-    .own{display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:980px;background:#1d1d1f;color:#fff;font-size:13px;font-weight:600}
-    .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;animation:up .7s .3s var(--ease) both}
-    .pill{display:inline-flex;align-items:center;height:40px;padding:0 20px;border:0;border-radius:980px;background:var(--btn);color:#fff;font:inherit;font-size:15px;font-weight:500;cursor:pointer;transition:background .2s}
-    .pill:hover{background:var(--btnh)}
-    .pill.out{background:#fff;border:1px solid var(--line);color:var(--red)}
-    .pill.out:hover{background:#fff5f5}
-    .pill.following{background:rgba(29,138,58,.12);color:var(--green);border:1px solid transparent}
-    .pill.following:hover{background:rgba(29,138,58,.2)}
-    .follow-count{align-self:center;color:var(--sec);font-size:14px}
+    .namerow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
+    h1{font:700 clamp(30px,5vw,46px)/1.05 var(--font);letter-spacing:-.035em;word-break:break-word}
+    /* small IQ right of the name, with a hover explanation */
+    .iqmini{display:inline-flex;align-items:center;gap:5px;font:600 15px/1 var(--font);color:#fff;background:rgba(0,0,0,.28);padding:7px 12px;border-radius:99px;cursor:help;position:relative}
+    .iqmini b{font-size:17px}
+    .iqmini .tip{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#1d1d1f;color:#fff;font:500 12px/1.3 var(--font);font-weight:500;padding:7px 11px;border-radius:8px;opacity:0;visibility:hidden;transition:opacity .15s,visibility .15s;pointer-events:none;z-index:5}
+    .iqmini .tip::after{content:"";position:absolute;top:100%;left:50%;transform:translateX(-50%);border:5px solid transparent;border-top-color:#1d1d1f}
+    .iqmini:hover .tip,.iqmini:focus .tip{opacity:1;visibility:visible}
+    .handle{margin-top:3px;font-size:16px;color:rgba(255,255,255,.85)}
+    .htags{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+    .tag{display:inline-flex;align-items:center;height:28px;padding:0 13px;border-radius:99px;background:rgba(255,255,255,.16);color:#fff;font-size:13px;font-weight:600;backdrop-filter:blur(6px)}
+    .tag.solid{background:#fff;color:var(--c)}
+    .tag.green{background:rgba(29,138,58,.85);color:#fff}
+    .tag svg{width:13px;height:13px;vertical-align:-2px;margin-right:3px}
+    .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+    .pill{display:inline-flex;align-items:center;height:40px;padding:0 20px;border:0;border-radius:99px;background:#fff;color:var(--text);font:inherit;font-size:15px;font-weight:600;cursor:pointer;transition:background .2s,transform .1s}
+    .pill:hover{background:#f0f0f3}
+    .pill:active{transform:scale(.97)}
+    .pill.primary{background:var(--btn);color:#fff}
+    .pill.primary:hover{background:var(--btnh)}
+    .pill.out{background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff}
+    .pill.out:hover{background:rgba(255,255,255,.12)}
+    .pill.danger{background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff}
+    .pill.danger:hover{background:rgba(227,0,0,.85)}
+    .pill.following{background:rgba(255,255,255,.16);color:#fff;border:1px solid transparent}
+    .pill.following:hover{background:rgba(255,255,255,.24)}
     @keyframes pop{from{opacity:0;transform:scale(.7)}}
-    @keyframes up{from{opacity:0;transform:translateY(26px)}}
-    .rkp{display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:980px;background:color-mix(in srgb,var(--c) 14%,#fff);color:var(--c);font-size:14px;font-weight:600}
-    .tags{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin-top:16px;color:var(--sec);font-size:14px;animation:up .7s .2s var(--ease) both}
-    .iq{margin-top:30px;font:700 clamp(56px,10vw,96px)/1 var(--font);letter-spacing:-.05em;background:linear-gradient(135deg,var(--c),#1d1d1f 140%);-webkit-background-clip:text;background-clip:text;color:transparent;animation:up .7s .35s var(--ease) both}
-    .iq span{font-size:.3em;letter-spacing:0;margin-left:8px;-webkit-text-fill-color:var(--sec);color:var(--sec)}
-    .pend{margin-top:4px;font-size:15px;color:var(--eyebrow);font-weight:500}
-    .pbar{max-width:420px;height:10px;margin-top:18px;border-radius:99px;background:#e8e8ed;overflow:hidden}
-    .pbar i{display:block;height:100%;width:0;border-radius:inherit;background:var(--c);transition:width 1.6s .5s var(--ease)}
-    .cap{margin-top:8px;font-size:14px;color:var(--sec)}
 
-    .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;max-width:760px;margin:0 auto 70px;padding:0 22px}
-    .stat{background:var(--gray);border-radius:24px;padding:26px 10px;text-align:center}
-    .stat b{display:block;font:700 clamp(32px,5vw,48px)/1 var(--font);letter-spacing:-.05em}
-    .stat span{display:block;margin-top:8px;font-size:15px;color:var(--sec)}
-    .ladder{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:90px}
-    .rung{border:1px solid var(--line);border-radius:18px;padding:16px 6px;text-align:center;opacity:.45;transition:opacity .4s}
-    .rung.on{opacity:1;border-color:transparent;box-shadow:0 0 0 2px var(--c)}
-    .rung.reached{opacity:1}
-    .rung i{display:block;width:10px;height:10px;margin:0 auto 8px;border-radius:50%;background:var(--c)}
-    .rung b{display:block;font-size:14px;font-weight:600}.rung span{font-size:12px;color:var(--sec)}
+    /* two-column layout */
+    .layout{max-width:1080px;margin:0 auto;padding:34px 22px 80px;display:grid;grid-template-columns:330px 1fr;gap:26px;align-items:start}
+    .side{display:flex;flex-direction:column;gap:18px;position:sticky;top:80px}
+    .card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:20px}
+    .card h3{font:600 13px/1 var(--font);text-transform:uppercase;letter-spacing:.06em;color:var(--sec);margin-bottom:12px}
+    .side-av{width:72px;height:72px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:linear-gradient(145deg,var(--c),#1d1d1f 135%);color:#fff;font:700 30px var(--font);flex-shrink:0}
+    .side-av img{width:100%;height:100%;object-fit:cover;display:block}
+    .side-name{margin-top:12px;font:700 20px/1.2 var(--font);letter-spacing:-.02em;word-break:break-word}
+    .side-rank{display:inline-flex;align-items:center;height:26px;padding:0 12px;border-radius:99px;background:color-mix(in srgb,var(--c) 14%,#fff);color:var(--c);font-size:13px;font-weight:600;margin-top:6px}
+    .side-stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:14px}
+    .side-stat{text-align:center;background:var(--gray);border-radius:14px;padding:12px 4px}
+    .side-stat b{display:block;font:700 22px/1 var(--font);letter-spacing:-.03em}
+    .side-stat span{display:block;margin-top:4px;font-size:12px;color:var(--sec)}
+    /* inline appearance editing */
+    .editable .field{margin-bottom:12px}
+    .editable label{display:block;font-size:12px;font-weight:600;color:var(--sec);text-transform:uppercase;letter-spacing:.05em;margin-bottom:5px}
+    .editable input[type=text],.editable textarea{width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--text);font:inherit;font-size:14px;outline:0;transition:border-color .2s,box-shadow .2s}
+    .editable textarea{min-height:62px;resize:vertical}
+    .editable input:focus,.editable textarea:focus{border-color:var(--btn);box-shadow:0 0 0 3px rgba(0,113,227,.16)}
+    .readonly{font-size:14px;line-height:1.45;color:var(--text);white-space:pre-line;word-break:break-word}
+    .linkrow{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+    .linkrow .lnk{flex:1}
+    .linkrow .lnk-l{font-size:12px;font-weight:600;color:var(--sec);text-transform:uppercase;letter-spacing:.04em;margin-bottom:3px;display:block}
+    .links-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .saverow{display:flex;gap:8px;margin-top:14px}
+    .btn{border:0;border-radius:99px;font:inherit;font-size:13px;font-weight:600;padding:8px 16px;cursor:pointer}
+    .btn.primary{background:var(--btn);color:#fff}.btn.primary:hover{background:var(--btnh)}
+    .btn.ghost{background:var(--gray);color:var(--text)}.btn.ghost:hover{background:#e8e8ed}
+    .okmsg{font-size:13px;color:var(--green);font-weight:600;margin-top:8px;min-height:16px}
+    .errmsg{font-size:13px;color:var(--red);font-weight:600;margin-top:8px;min-height:16px}
 
-    .sec{background:var(--gray);padding:80px 0 100px}
-    h2{font:700 clamp(30px,5vw,44px)/1.1 var(--font);letter-spacing:-.035em}
-    .card{margin-top:30px;background:#fff;border-radius:28px;padding:6px 26px}
-    .cr{display:flex;align-items:center;gap:14px;padding:16px 0}
+    /* main column */
+    .main{min-width:0}
+    .sec-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+    .sec-head h2{font:700 26px/1.1 var(--font);letter-spacing:-.025em}
+    .contrib-tags{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:16px}
+    .ctag{display:inline-flex;align-items:center;height:26px;padding:0 12px;border-radius:99px;background:var(--gray);color:var(--sec);font-size:12px;font-weight:600}
+    .ctag.on{background:var(--c);color:#fff}
+    .ctag svg{width:12px;height:12px;margin-right:4px}
+    .feed{background:#fff;border:1px solid var(--line);border-radius:20px;overflow:hidden}
+    .cr{display:flex;align-items:center;gap:14px;padding:15px 20px}
     .cr+.cr{border-top:1px solid var(--line)}
-    .kd{flex-shrink:0;width:92px;text-align:center;font-size:12px;font-weight:600;padding:3px 0;border-radius:99px;background:#e8e8ed;color:var(--sec)}
-    .ct{flex:1;min-width:0;line-height:1.3}
+    .kd{flex-shrink:0;width:84px;text-align:center;font-size:11px;font-weight:700;padding:3px 0;border-radius:99px;background:#e8e8ed;color:var(--sec);text-transform:uppercase;letter-spacing:.04em}
+    .ct{flex:1;min-width:0;line-height:1.35}
     .ct a{font-weight:600}.ct a:hover{text-decoration:underline}
-    .ct span{display:block;margin-top:2px;font-size:14px;color:var(--sec);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .ct span{display:block;margin-top:2px;font-size:13px;color:var(--sec);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .rt{text-align:right;flex-shrink:0;font-size:13px;color:var(--sec)}
-    .st{display:inline-block;margin-bottom:2px;font-size:12px;font-weight:600;padding:2px 10px;border-radius:99px}
+    .st{display:inline-block;margin-bottom:2px;font-size:11px;font-weight:700;padding:2px 9px;border-radius:99px}
     .st.pending{background:#fff4e5;color:#b25e00}.st.approved{background:#e7f6ec;color:var(--green)}.st.rejected{background:#fdeaea;color:var(--red)}
-    .empty{padding:60px 0;text-align:center;color:var(--sec);font-size:19px}
-    .empty a{display:inline-block;margin-top:12px;color:var(--link)}.empty a:hover{text-decoration:underline}
-    .foot{background:var(--gray);padding:0 0 34px;font-size:12px;color:var(--sec)}
+    .empty{padding:50px 0;text-align:center;color:var(--sec);font-size:16px}
+    .empty a{display:inline-block;margin-top:10px;color:var(--link)}.empty a:hover{text-decoration:underline}
+    .foot{padding:0 0 40px;font-size:12px;color:var(--sec)}
     .foot .wrap{border-top:1px solid var(--line);padding-top:16px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
     .foot a{color:var(--link)}.foot a:hover{text-decoration:underline}
-    .rv{opacity:0;transform:translateY(36px);transition:opacity .9s var(--ease),transform .9s var(--ease)}
+    .rv{opacity:0;transform:translateY(24px);transition:opacity .7s var(--ease),transform .7s var(--ease)}
     .rv.in{opacity:1;transform:none}
-    @media(max-width:734px){.ladder{grid-template-columns:repeat(3,1fr)}.kd{display:none}.card{padding:2px 18px}}
+    @media(max-width:880px){.layout{grid-template-columns:1fr}.side{position:static}}
+    @media(max-width:560px){.links-grid{grid-template-columns:1fr}.kd{display:none}.cr{padding:14px 16px}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}}
   </style>
 </head>
 <body>
   <nav class="gnav" id="gnav">
     <div class="gin">
-      <div class="part">a part of <a href="/">Vadrifts</a></div>
-      <div class="links"><a href="/drive#projects">Projects</a><a href="/drive#earn">Earn points</a><a href="/drive#board">Top contributors</a></div>
+      <div class="nlinks">
+        <a class="nlink on" href="/drive">Drive</a>
+        <a class="nlink" href="/drive/all">Projects</a>
+      </div>
       <div class="gr">
-        {% if user %}<a class="gb me" style="--c:{{ user.rank.color }}" href="/drive/u/{{ user.username|urlencode }}" aria-label="Your profile">{% if user.avatar_url %}<img src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</a>
+        {% if user %}<a class="gb" style="--c:{{ user.rank.color }}" href="/drive/u/{{ user.username|urlencode }}" aria-label="Your profile">{% if user.avatar_url %}<img src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</a>
         {% else %}<a class="gb" href="/drive" aria-label="Log in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg></a>{% endif %}
       </div>
     </div>
@@ -114,60 +144,121 @@
 
   <header class="hero" style="--c:{{ p.rank.color }}">
     <div class="banner"></div>
-    <a class="back" href="/drive"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg> Back to Drive</a>
     <div class="hero-in">
-    <div class="av">{% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% else %}{{ p.shown_name[:1]|upper }}{% endif %}</div>
-    <h1>{{ p.shown_name }}</h1>
-    {% if p.has_display_name %}<p class="handle">@{{ p.username }}</p>{% endif %}
-    {% if p.bio %}<p class="bio">{{ p.bio }}</p>{% endif %}
-    {% if p.links %}<div class="chips">{% for l in p.links %}<a class="chip" href="{{ l.url }}" target="_blank" rel="noopener noreferrer nofollow ugc">{{ l.label }}</a>{% endfor %}</div>{% endif %}
-    {% if p.is_me or viewer_is_owner %}<div class="acts">
-      {% if p.is_me %}<button type="button" class="pill" id="editBtn">Edit profile</button>{% endif %}
-      {% if viewer_is_owner and not p.is_me and not p.is_owner_account %}<button type="button" class="pill out" id="resetBtn" data-u="{{ p.username }}">Reset profile</button>{% endif %}
-    </div>{% endif %}
-    {% if user and not p.is_me %}<div class="acts">
-      <button type="button" class="pill {% if p.is_following %}following{% endif %}" id="followBtn" data-u="{{ p.username }}" data-on="{{ 1 if p.is_following else 0 }}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.5 3-3.3 3-5.5A4.5 4.5 0 0 0 12 6 4.5 4.5 0 0 0 2 8.5C2 10.7 3.5 12.5 5 14l7 7z"/></svg> <span id="followLabel">{% if p.is_following %}Following{% else %}Follow{% endif %}</span></button>
-      <span class="follow-count" id="followCount" style="align-self:center;color:var(--sec);font-size:14px">{{ p.follow_count }} following</span>
-    </div>{% endif %}
-    <div class="tags">
-      {% if p.is_owner_account %}<span class="own">Owner</span>{% endif %}
-      {% if p.verified_sc %}<span class="own" style="background:rgba(29,138,58,.12);color:var(--green)"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg> SoundCloud verified</span>{% endif %}
-      {% if p.totp_verified %}<span class="own" style="background:rgba(0,113,227,.12);color:var(--btn)"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> 2-step verified</span>{% endif %}
-      <span class="rkp">{{ p.rank.name }}</span>
-      <span>Level {{ p.rank.level }}</span>
-      {% if p.joined %}<span>Member since {{ p.joined }}</span>{% endif %}
-      {% if p.place %}<span>#{{ p.place }} on the leaderboard</span>{% endif %}
-    </div>
-    <div class="iq"><span id="iq" data-n="{{ p.points }}" style="-webkit-text-fill-color:inherit;color:inherit;font-size:1em;margin:0">{{ p.points }}</span><span>IQ</span></div>
-    {% if p.summary.pending_pts %}<p class="pend">+{{ p.summary.pending_pts }} IQ pending review</p>{% endif %}
-    {% if p.rank.next %}
-    <div class="pbar"><i data-pct="{{ p.rank.pct }}"></i></div>
-    <p class="cap">{{ p.rank.to_next }} IQ to {{ p.rank.next }}</p>
-    {% else %}<p class="cap">Top rank reached.</p>{% endif %}
+      <div class="av">{% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% else %}{{ p.shown_name[:1]|upper }}{% endif %}</div>
+      <div class="namerow">
+        <h1>{{ p.shown_name }}</h1>
+        <span class="iqmini" tabindex="0"><b>{{ p.points }}</b> IQ<span class="tip">IQ is your contribution score — earned when name / cover / SoundCloud suggestions get approved.</span></span>
+      </div>
+      {% if p.has_display_name %}<p class="handle">@{{ p.username }}</p>{% endif %}
+      <div class="htags">
+        {% if p.verified %}<span class="tag green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified</span>{% endif %}
+        {% if p.is_owner_account %}<span class="tag solid">Owner</span>{% endif %}
+        {% if p.verified_sc %}<span class="tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>SoundCloud verified</span>{% endif %}
+        {% if p.totp_verified %}<span class="tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>2-step verified</span>{% endif %}
+        <span class="tag solid">{{ p.rank.name }}</span>
+        <span class="tag">Level {{ p.rank.level }}</span>
+        {% if p.joined %}<span class="tag">Joined {{ p.joined }}</span>{% endif %}
+        {% if p.place %}<span class="tag">#{{ p.place }} on the board</span>{% endif %}
+      </div>
+      <div class="acts">
+        {% if p.is_me %}<button type="button" class="pill primary" id="editToggle">Edit appearance</button>{% endif %}
+        {% if p.is_me %}<button type="button" class="pill out" id="settingsBtn">Settings</button>{% endif %}
+        {% if user and not p.is_me %}<button type="button" class="pill {% if p.is_following %}following{% else %}primary{% endif %}" id="followBtn" data-u="{{ p.username }}" data-on="{{ 1 if p.is_following else 0 }}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.5 3-3.3 3-5.5A4.5 4.5 0 0 0 12 6 4.5 4.5 0 0 0 2 8.5C2 10.7 3.5 12.5 5 14l7 7z"/></svg> <span id="followLabel">{% if p.is_following %}Following{% else %}Follow{% endif %}</span></button>
+        <button type="button" class="pill danger" id="reportBtn" data-u="{{ p.username }}">Report</button>{% endif %}
+        {% if viewer_is_owner and not p.is_me and not p.is_owner_account %}<button type="button" class="pill danger" id="resetBtn" data-u="{{ p.username }}">Reset profile</button>{% endif %}
+      </div>
     </div>
   </header>
 
-  <div class="stats rv">
-    <div class="stat"><b>{{ p.summary.approved }}</b><span>Approved</span></div>
-    <div class="stat"><b>{{ p.summary.pending }}</b><span>Pending</span></div>
-    <div class="stat"><b>{{ (p.summary.rate ~ '%') if p.summary.rate is not none else '—' }}</b><span>Accepted</span></div>
-  </div>
+  <div class="layout">
+    <aside class="side">
+      <div class="card rv">
+        <div style="display:flex;gap:14px;align-items:center">
+          <div class="side-av">{% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% else %}{{ p.shown_name[:1]|upper }}{% endif %}</div>
+          <div>
+            <div class="side-name">{{ p.shown_name }}</div>
+            <div class="side-rank">{{ p.rank.name }} · {{ p.points }} IQ</div>
+          </div>
+        </div>
+        <div class="side-stats">
+          <div class="side-stat"><b>{{ p.summary.approved }}</b><span>Approved</span></div>
+          <div class="side-stat"><b>{{ p.summary.pending }}</b><span>Pending</span></div>
+          <div class="side-stat"><b>{{ (p.summary.rate ~ '%') if p.summary.rate is not none else '—' }}</b><span>Accepted</span></div>
+        </div>
+      </div>
 
-  <div class="wrap rv">
-    <div class="ladder">
-      {% for rk in ranks %}<div class="rung{% if p.points >= rk.at %} reached{% endif %}{% if p.rank.name == rk.name %} on{% endif %}" style="--c:{{ rk.color }}"><i></i><b>{{ rk.name }}</b><span>{{ rk.at }}+ IQ</span></div>{% endfor %}
-    </div>
-  </div>
+      {% if p.is_me %}
+      <div class="card editable rv" id="appearanceCard">
+        <h3>Appearance</h3>
+        <div class="field">
+          <label>Display name</label>
+          <input type="text" id="pfName" maxlength="32" value="{{ p.display_name or p.username }}">
+        </div>
+        <div class="field">
+          <label>Bio</label>
+          <textarea id="pfBio" maxlength="200" placeholder="Tell people what you're into.">{{ p.bio or '' }}</textarea>
+        </div>
+        <div class="field">
+          <label>Profile picture</label>
+          <div style="display:flex;gap:10px;align-items:center">
+            <div class="side-av" id="pfAv" style="width:54px;height:54px;font-size:22px">{% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% else %}{{ p.shown_name[:1]|upper }}{% endif %}</div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <button type="button" class="btn primary" id="pfUp">Upload</button>
+              <button type="button" class="btn ghost" id="pfRm" {% if not p.avatar_url %}style="display:none"{% endif %}>Remove</button>
+            </div>
+            <input type="file" id="pfFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          </div>
+        </div>
+        <div class="field">
+          <label>Linked accounts</label>
+          <div class="links-grid" id="pfLinks"></div>
+        </div>
+        <div class="saverow">
+          <button type="button" class="btn primary" id="pfSave">Save changes</button>
+        </div>
+        <div class="okmsg" id="pfOk"></div>
+        <div class="errmsg" id="pfErr"></div>
+      </div>
+      {% else %}
+      <div class="card rv">
+        <h3>Bio</h3>
+        <div class="readonly">{% if p.bio %}{{ p.bio }}{% else %}<span style="color:var(--sec)">No bio yet.</span>{% endif %}</div>
+        {% if p.links %}
+        <div style="margin-top:14px">
+          <h3 style="margin-bottom:8px">Linked accounts</h3>
+          {% for l in p.links %}<a class="linkrow" style="color:var(--link);font-weight:600" href="{{ l.url }}" target="_blank" rel="noopener noreferrer nofollow ugc">{{ l.label }}</a>{% endfor %}
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
 
-  <section class="sec">
-    <div class="wrap rv">
-      <h2>Contributions.</h2>
-      <div class="card">
+      <div class="card rv">
+        <h3>Rank progress</h3>
+        {% if p.rank.next %}
+        <div class="pbar"><i data-pct="{{ p.rank.pct }}"></i></div>
+        <p class="cap" style="margin-top:8px;font-size:13px;color:var(--sec)">{{ p.rank.to_next }} IQ to {{ p.rank.next }}</p>
+        {% else %}<p style="font-size:14px;color:var(--sec)">Top rank reached.</p>{% endif %}
+        {% if p.summary.pending_pts %}<p style="margin-top:10px;font-size:13px;color:var(--eyebrow);font-weight:600">+{{ p.summary.pending_pts }} IQ pending review</p>{% endif %}
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="sec-head rv">
+        <h2>Contributions.</h2>
+      </div>
+      <div class="contrib-tags rv">
+        {% if p.verified %}<span class="ctag on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified account</span>{% endif %}
+        {% if p.verified_sc %}<span class="ctag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>SoundCloud verified</span>{% endif %}
+        <span class="ctag">{{ p.rank.name }}</span>
+        <span class="ctag">{{ p.points }} IQ</span>
+      </div>
+      <div class="feed rv">
         {% if p.contribs %}
           {% for c in p.contribs %}
           <div class="cr">
             <span class="kd">{{ c.kind_label }}</span>
-            <div class="ct"><a href="/drive/{{ c.flp_id }}">{{ c.flp_name }}</a><span>{{ c.value }}</span></div>
+            <div class="ct"><a href="/drive/{{ c.flp_id }}" data-user="{{ p.username }}">{{ c.flp_name }}</a><span>{{ c.value }}</span></div>
             <div class="rt"><em class="st {{ c.status }}" style="font-style:normal">{{ c.status|capitalize }}</em><br>{% if c.status == 'approved' %}+{{ c.points + 10 }} IQ{% else %}{{ c.when }}{% endif %}</div>
           </div>
           {% endfor %}
@@ -175,10 +266,10 @@
           <div class="empty">No contributions yet.{% if p.is_me %}<br><a href="/drive#projects">Find a project to name &rsaquo;</a>{% endif %}</div>
         {% endif %}
       </div>
-    </div>
-  </section>
+    </main>
+  </div>
 
-  <footer class="foot"><div class="wrap"><span>Contributions are reviewed before they go live.</span><span>Wifiskeleton Drive is a part of <a href="/">Vadrifts</a>.</span></div></footer>
+  <footer class="foot"><div class="wrap"><span>Contributions are reviewed before they go live.</span><span>Wifiskeleton Drive is a part of <a href="/">Vadrifts</a> · <a href="/drive/guidelines">Guidelines</a></span></div></footer>
 
   <script>
   (function () {
@@ -186,23 +277,86 @@
     var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     var gnav = $('#gnav');
     window.addEventListener('scroll', function () { gnav.classList.toggle('s', scrollY > 8); }, { passive: true });
-    /* progress bar fills in, IQ counts up */
     setTimeout(function () { $$('.pbar i').forEach(function (i) { i.style.width = i.dataset.pct + '%'; }); }, 50);
-    var el = $('#iq'), n = +el.dataset.n;
-    if (!reduce && n > 0) {
-      var t0 = performance.now(), dur = Math.min(600 + n * 2, 1800);
-      (function tick(t) { var k = Math.min((t - t0) / dur, 1), e = 1 - Math.pow(1 - k, 4); el.textContent = Math.round(n * e); if (k < 1) requestAnimationFrame(tick); })(t0);
-    }
-    if ($('#editBtn')) $('#editBtn').addEventListener('click', function () { if (window.openProfileEditor) window.openProfileEditor(false); });
+
+    if ($('#editToggle')) $('#editToggle').addEventListener('click', function () {
+      var card = $('#appearanceCard');
+      if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#pfName').focus(); }
+    });
+    if ($('#settingsBtn')) $('#settingsBtn').addEventListener('click', function () {
+      if (window.openProfileEditor) window.openProfileEditor(false);
+    });
+
+    // inline appearance editing
+    (function () {
+      var PLATFORMS = [
+        ['soundcloud', 'SoundCloud', 'soundcloud.com/you'], ['youtube', 'YouTube', 'youtube.com/@you'],
+        ['spotify', 'Spotify', 'open.spotify.com/user/you'], ['twitter', 'X', 'x.com/you'],
+        ['instagram', 'Instagram', 'instagram.com/you'], ['tiktok', 'TikTok', 'tiktok.com/@you'],
+        ['twitch', 'Twitch', 'twitch.tv/you'], ['github', 'GitHub', 'github.com/you']
+      ];
+      var grid = $('#pfLinks');
+      if (!grid) return;
+      var cur = {{ p.links|tojson }};
+      PLATFORMS.forEach(function (p) {
+        var d = document.createElement('div');
+        d.innerHTML = '<span class="lnk-l"></span><input type="text" maxlength="200" autocomplete="off">';
+        d.firstChild.textContent = p[1];
+        var inp = d.querySelector('input');
+        inp.placeholder = p[2]; inp.value = (cur && cur[p[0]]) || '';
+        inp.dataset.k = p[0];
+        grid.appendChild(d);
+      });
+      function ok(m) { $('#pfOk').textContent = m; $('#pfErr').textContent = ''; }
+      function err(m) { $('#pfErr').textContent = m; $('#pfOk').textContent = ''; }
+      function post(url, body) {
+        return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+          .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Server error.' }; }); });
+      }
+      var av = {{ p.avatar_url|tojson }};
+      function paintAv() {
+        var el = $('#pfAv'); el.textContent = '';
+        if (av) { var i = document.createElement('img'); i.src = av; el.appendChild(i); }
+        else { el.textContent = (($('#pfName').value.trim() || '?').charAt(0) || '?').toUpperCase(); }
+        $('#pfRm').style.display = av ? '' : 'none';
+      }
+      $('#pfUp').addEventListener('click', function () { $('#pfFile').click(); });
+      $('#pfFile').addEventListener('change', function () {
+        var f = this.files[0]; this.value = ''; if (!f) return;
+        if (f.size > 3 * 1024 * 1024) { err('That image is too big (3 MB max).'); return; }
+        var fd = new FormData(); fd.append('avatar', f);
+        $('#pfUp').disabled = true;
+        fetch('/api/drive/profile/avatar', { method: 'POST', body: fd })
+          .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Server error.' }; }); })
+          .then(function (j) { if (j.ok) { av = j.avatar_url; paintAv(); ok('Picture updated — pending owner approval.'); } else err(j.error || 'Upload failed.'); })
+          .catch(function () { err('Network error, try again.'); })
+          .then(function () { $('#pfUp').disabled = false; });
+      });
+      $('#pfRm').addEventListener('click', function () {
+        var fd = new FormData(); fd.append('remove', '1');
+        fetch('/api/drive/profile/avatar', { method: 'POST', body: fd }).then(function (r) { return r.json(); })
+          .then(function (j) { if (j.ok) { av = ''; paintAv(); } });
+      });
+      $('#pfName').addEventListener('input', function () { if (!av) paintAv(); });
+      $('#pfSave').addEventListener('click', function () {
+        var links = {};
+        $$('#pfLinks input').forEach(function (inp) { if (inp.value.trim()) links[inp.dataset.k] = inp.value.trim(); });
+        var btn = this; btn.disabled = true;
+        post('/api/drive/profile', { display_name: $('#pfName').value, bio: $('#pfBio').value, links: links, done: true })
+          .then(function (j) { if (j.ok) ok('Saved.'); else err(j.error || 'Could not save.'); btn.disabled = false; })
+          .catch(function () { err('Network error, try again.'); btn.disabled = false; });
+      });
+    })();
+
     if ($('#resetBtn')) $('#resetBtn').addEventListener('click', function () {
       if (!confirm('Remove this person\'s display name, bio, links and picture?')) return;
       fetch('/api/drive/admin/profile/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: this.dataset.u }) })
         .then(function (r) { return r.json(); }).then(function (j) { if (j.ok) location.reload(); else alert(j.error || 'Failed.'); });
     });
-    /* follow toggle */
+
+    // follow toggle
     (function () {
-      var fb = document.getElementById('followBtn');
-      if (!fb) return;
+      var fb = document.getElementById('followBtn'); if (!fb) return;
       fb.addEventListener('click', function () {
         var btn = this; btn.disabled = true;
         fetch('/api/drive/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target_type: 'user', target_id: btn.dataset.u }) })
@@ -211,20 +365,34 @@
             if (j.ok) {
               var on = j.following;
               btn.classList.toggle('following', on);
+              btn.classList.toggle('primary', !on);
               btn.setAttribute('data-on', on ? '1' : '0');
               btn.querySelector('#followLabel').textContent = on ? 'Following' : 'Follow';
-              var fc = document.getElementById('followCount');
-              if (fc) fc.textContent = j.count + ' following';
             } else { alert(j.error || 'Failed.'); }
             btn.disabled = false;
           })
           .catch(function () { alert('Network error.'); btn.disabled = false; });
       });
     })();
-    /* scroll reveal */
+
+    // report
+    (function () {
+      var rb = document.getElementById('reportBtn'); if (!rb) return;
+      rb.addEventListener('click', function () {
+        var who = rb.dataset.u;
+        var reason = prompt('Report ' + who + ' for what?', '');
+        if (reason === null) return;
+        if (!reason.trim()) { alert('Add a reason.'); return; }
+        fetch('/api/drive/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target_type: 'user', target_id: who, reason: reason.trim() }) })
+          .then(function (r) { return r.json(); })
+          .then(function (j) { if (j.ok) alert('Reported. Thanks.'); else alert(j.error || 'Could not report.'); });
+      });
+    })();
+
+    // scroll reveal
     var rv = $$('.rv');
     if ('IntersectionObserver' in window && !reduce) {
-      var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }); }, { threshold: .12 });
+      var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }); }, { threshold: .1 });
       rv.forEach(function (r) { io.observe(r); });
     } else rv.forEach(function (r) { r.classList.add('in'); });
   })();
@@ -234,29 +402,13 @@
   (function () {
     var tip = document.createElement('div');
     tip.id = 'userTip';
-    tip.style.cssText = 'position:fixed;z-index:9000;max-width:300px;background:#fff;border:1px solid #d2d2d7;border-radius:14px;padding:14px 16px;box-shadow:0 20px 60px rgba(0,0,0,.22);opacity:0;visibility:hidden;transition:opacity .15s,visibility .15s;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",Arial,sans-serif;color:#1d1d1f';
+    tip.style.cssText = 'position:fixed;z-index:9000;max-width:320px;background:#fff;border:1px solid #d2d2d7;border-radius:14px;padding:14px 16px;box-shadow:0 20px 60px rgba(0,0,0,.22);opacity:0;visibility:hidden;transition:opacity .18s,visibility .18s;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",Arial,sans-serif;color:#1d1d1f';
     tip.innerHTML = '<div id="tipInner"></div>';
     document.body.appendChild(tip);
     var cache = {};
-    var activeEl = null, hideTimer = null;
+    var activeEl = null, hideTimer = null, shown = false;
 
     function esc(s) { return (s || '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-
-    function show(el, username) {
-      var inner = tip.querySelector('#tipInner');
-      if (cache[username]) { render(inner, cache[username]); place(el); return; }
-      clearTimeout(hideTimer);
-      inner.innerHTML = '<div style="text-align:center;color:#6e6e73;font-size:13px">Loading…</div>';
-      tip.style.opacity = '1'; tip.style.visibility = 'visible'; place(el);
-      fetch('/api/drive/usercard/' + encodeURIComponent(username))
-        .then(function (r) { return r.json(); })
-        .then(function (j) {
-          if (!j.ok) { cache[username] = null; hide(); return; }
-          cache[username] = j;
-          render(inner, j); place(el);
-        })
-        .catch(function () { cache[username] = null; hide(); });
-    }
 
     function render(inner, j) {
       var links = (j.links || []).map(function (l) {
@@ -268,6 +420,7 @@
             (j.avatar_url ? '<img src="' + esc(j.avatar_url) + '" style="width:100%;height:100%;object-fit:cover">' : esc(j.shown_name.charAt(0).toUpperCase())) +
           '</div>' +
           '<div style="min-width:0"><div style="font-weight:700;font-size:15px">' + esc(j.shown_name) +
+            (j.verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1d8a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
             (j.verified_sc ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1d8a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
           '</div><div style="font-size:12px;color:#6e6e73">' + esc(j.rank) + ' · ' + j.points + ' IQ</div></div></div>' +
         (j.bio ? '<div style="font-size:13px;line-height:1.4;color:#1d1d1f;margin:4px 0 6px;white-space:pre-line">' + esc(j.bio) + '</div>' : '') +
@@ -285,7 +438,21 @@
       tip.style.top = top + 'px';
     }
 
-    function hide() { tip.style.opacity = '0'; tip.style.visibility = 'hidden'; activeEl = null; }
+    function show(el, username) {
+      var inner = tip.querySelector('#tipInner');
+      if (cache[username]) { render(inner, cache[username]); place(el); tip.style.opacity = '1'; tip.style.visibility = 'visible'; shown = true; return; }
+      clearTimeout(hideTimer);
+      inner.innerHTML = '<div style="text-align:center;color:#6e6e73;font-size:13px">Loading…</div>';
+      tip.style.opacity = '1'; tip.style.visibility = 'visible'; place(el); shown = true;
+      fetch('/api/drive/usercard/' + encodeURIComponent(username))
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j.ok) { cache[username] = null; hide(); return; }
+          cache[username] = j; render(inner, j); place(el);
+        })
+        .catch(function () { cache[username] = null; hide(); });
+    }
+    function hide() { tip.style.opacity = '0'; tip.style.visibility = 'hidden'; shown = false; activeEl = null; }
 
     document.addEventListener('mouseover', function (e) {
       var el = e.target.closest('[data-user]');
@@ -294,15 +461,18 @@
       clearTimeout(hideTimer);
       show(el, el.getAttribute('data-user'));
     });
+    // keep it up longer + drop it only when the pointer leaves the tooltip
     document.addEventListener('mouseout', function (e) {
       var el = e.target.closest('[data-user]');
       if (!el) return;
       var rel = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('[data-user]');
       if (rel === el) return;
-      hideTimer = setTimeout(hide, 120);
+      hideTimer = setTimeout(hide, 400);
     });
+    document.addEventListener('mouseover', function (e) { if (shown && tip.contains(e.target)) clearTimeout(hideTimer); }, true);
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
+    window.addEventListener('resize', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62330e43f07ec20',t:'MTc5NTk3MTg2MQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62330e43f07ec20',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623ec22bf9a9a4d',t:'MTc5NTk3OTUzMA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623ec22bf9a9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
