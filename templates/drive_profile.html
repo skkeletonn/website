@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>{{ p.username }} — Wifiskeleton Drive | Vadrifts</title>
-  <meta name="description" content="{{ p.username }} is a {{ p.rank.name }} on Wifiskeleton Drive with {{ p.points }} IQ.">
+  <title>{{ p.shown_name }} — Wifiskeleton Drive | Vadrifts</title>
+  <meta name="description" content="{{ p.shown_name }} is a {{ p.rank.name }} on Wifiskeleton Drive with {{ p.points }} IQ.{% if p.bio %} {{ p.bio }}{% endif %}">
   <link rel="icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18,20 +18,40 @@
     a{color:inherit;text-decoration:none}
     :focus-visible{outline:2px solid var(--btn);outline-offset:3px}
     .wrap{max-width:1024px;margin:0 auto;padding:0 22px}
-    .gnav{position:fixed;inset:0 0 auto 0;z-index:100;height:48px;background:rgba(255,255,255,.8);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid transparent;transition:border-color .3s}
+    .gnav{position:fixed;inset:0 0 auto 0;z-index:100;height:64px;background:rgba(255,255,255,.8);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid transparent;transition:border-color .3s}
     .gnav.s{border-color:rgba(0,0,0,.12)}
-    .gin{max-width:1024px;height:100%;margin:0 auto;padding:0 22px;display:flex;align-items:center;justify-content:space-between;font-size:12px}
+    .gin{max-width:1024px;height:100%;margin:0 auto;padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:20px;font-size:15px}
     .part{color:var(--sec)}.part a{color:var(--text);font-weight:600}.part a:hover{opacity:.65}
-    .back{color:var(--link);font-size:12px}.back:hover{text-decoration:underline}
+    .links{display:flex;gap:40px}.links a{color:rgba(0,0,0,.8);transition:color .2s}.links a:hover{color:#000}
+    .gr{display:flex;align-items:center;gap:4px}
+    .gb{position:relative;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;overflow:hidden;font-size:16px;font-weight:600;color:rgba(0,0,0,.8);transition:background .2s}
+    .gb:hover{background:rgba(0,0,0,.06)}
+    .gb.me{background:var(--btn);color:#fff;overflow:visible;box-shadow:0 0 0 2px #fff,0 0 0 4px var(--c)}
+    .gb.me:hover{background:var(--btnh)}
+    .gb img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
+    .gb svg{width:20px;height:20px}
+    @media(max-width:900px){.links{display:none}}
 
-    .hero{text-align:center;padding:128px 22px 56px}
-    .av{width:128px;height:128px;margin:0 auto 22px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,var(--c),#1d1d1f 135%);color:#fff;font:700 56px var(--font);letter-spacing:-.03em;box-shadow:0 0 0 4px #fff,0 0 0 7px var(--c),0 30px 60px -20px rgba(0,0,0,.35);animation:pop 1s var(--ease) both}
+    .hero{text-align:center;padding:150px 22px 56px}
+    .av{width:128px;height:128px;margin:0 auto 22px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:linear-gradient(145deg,var(--c),#1d1d1f 135%);color:#fff;font:700 56px var(--font);letter-spacing:-.03em;box-shadow:0 0 0 4px #fff,0 0 0 7px var(--c),0 30px 60px -20px rgba(0,0,0,.35);animation:pop 1s var(--ease) both}
+    .av img{width:100%;height:100%;object-fit:cover;display:block}
+    .handle{margin-top:6px;font-size:19px;color:var(--sec);animation:up 1s .15s var(--ease) both}
+    .bio{max-width:560px;margin:18px auto 0;font-size:19px;line-height:1.4;color:var(--text);white-space:pre-line;word-break:break-word;animation:up 1s .2s var(--ease) both}
+    .chips{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:18px;animation:up 1s .25s var(--ease) both}
+    .chip{display:inline-flex;align-items:center;height:32px;padding:0 14px;border-radius:980px;background:var(--gray);color:var(--link);font-size:14px;font-weight:500;transition:background .2s}
+    .chip:hover{background:#ebebf0}
+    .own{display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:980px;background:#1d1d1f;color:#fff;font-size:13px;font-weight:600}
+    .acts{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:22px;animation:up 1s .3s var(--ease) both}
+    .pill{display:inline-flex;align-items:center;height:40px;padding:0 20px;border:0;border-radius:980px;background:var(--btn);color:#fff;font:inherit;font-size:15px;font-weight:500;cursor:pointer;transition:background .2s}
+    .pill:hover{background:var(--btnh)}
+    .pill.out{background:none;border:1px solid var(--line);color:var(--red)}
+    .pill.out:hover{background:#fff5f5}
     @keyframes pop{from{opacity:0;transform:scale(.7)}}
     @keyframes up{from{opacity:0;transform:translateY(26px)}}
     h1{font:700 clamp(40px,7vw,72px)/1.05 var(--font);letter-spacing:-.045em;word-break:break-word;animation:up 1s .1s var(--ease) both}
     .rkp{display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:980px;background:#f0f0f3;background:color-mix(in srgb,var(--c) 14%,#fff);color:var(--c);font-size:14px;font-weight:600}
     .tags{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px 14px;margin-top:14px;color:var(--sec);font-size:15px;animation:up 1s .2s var(--ease) both}
-    .iq{margin-top:34px;font:700 clamp(72px,14vw,140px)/1 var(--font);letter-spacing:-.06em;background:linear-gradient(135deg,var(--c),#1d1d1f 140%);-webkit-background-clip:text;background-clip:text;color:transparent;animation:up 1s .3s var(--ease) both}
+    .iq{margin-top:38px;font:700 clamp(72px,14vw,140px)/1 var(--font);letter-spacing:-.06em;background:linear-gradient(135deg,var(--c),#1d1d1f 140%);-webkit-background-clip:text;background-clip:text;color:transparent;animation:up 1s .3s var(--ease) both}
     .iq span{font-size:.28em;letter-spacing:-.02em;margin-left:8px;-webkit-text-fill-color:var(--sec);color:var(--sec)}
     .pend{margin-top:4px;font-size:15px;color:var(--eyebrow);font-weight:500}
     .pbar{max-width:420px;height:10px;margin:22px auto 0;border-radius:99px;background:#e8e8ed;overflow:hidden}
@@ -76,14 +96,26 @@
   <nav class="gnav" id="gnav">
     <div class="gin">
       <div class="part">a part of <a href="/">Vadrifts</a></div>
-      <a class="back" href="/drive">&lsaquo; Wifiskeleton Drive</a>
+      <div class="links"><a href="/drive#projects">Projects</a><a href="/drive#earn">Earn points</a><a href="/drive#board">Top contributors</a></div>
+      <div class="gr">
+        {% if user %}<a class="gb me" style="--c:{{ user.rank.color }}" href="/drive/u/{{ user.username|urlencode }}" aria-label="Your profile">{% if user.avatar_url %}<img src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</a>
+        {% else %}<a class="gb" href="/drive" aria-label="Log in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg></a>{% endif %}
+      </div>
     </div>
   </nav>
 
   <header class="hero" style="--c:{{ p.rank.color }}">
-    <div class="av">{{ p.username[:1]|upper }}</div>
-    <h1>{{ p.username }}</h1>
+    <div class="av">{% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% else %}{{ p.shown_name[:1]|upper }}{% endif %}</div>
+    <h1>{{ p.shown_name }}</h1>
+    {% if p.has_display_name %}<p class="handle">@{{ p.username }}</p>{% endif %}
+    {% if p.bio %}<p class="bio">{{ p.bio }}</p>{% endif %}
+    {% if p.links %}<div class="chips">{% for l in p.links %}<a class="chip" href="{{ l.url }}" target="_blank" rel="noopener noreferrer nofollow ugc">{{ l.label }}</a>{% endfor %}</div>{% endif %}
+    {% if p.is_me or viewer_is_owner %}<div class="acts">
+      {% if p.is_me %}<button type="button" class="pill" id="editBtn">Edit profile</button>{% endif %}
+      {% if viewer_is_owner and not p.is_me and not p.is_owner_account %}<button type="button" class="pill out" id="resetBtn" data-u="{{ p.username }}">Reset profile</button>{% endif %}
+    </div>{% endif %}
     <div class="tags">
+      {% if p.is_owner_account %}<span class="own">Owner</span>{% endif %}
       <span class="rkp">{{ p.rank.name }}</span>
       <span>Level {{ p.rank.level }}</span>
       {% if p.joined %}<span>Member since {{ p.joined }}</span>{% endif %}
@@ -143,6 +175,12 @@
       var t0 = performance.now(), dur = Math.min(600 + n * 2, 1800);
       (function tick(t) { var k = Math.min((t - t0) / dur, 1), e = 1 - Math.pow(1 - k, 4); el.textContent = Math.round(n * e); if (k < 1) requestAnimationFrame(tick); })(t0);
     }
+    if ($('#editBtn')) $('#editBtn').addEventListener('click', function () { if (window.openProfileEditor) window.openProfileEditor(false); });
+    if ($('#resetBtn')) $('#resetBtn').addEventListener('click', function () {
+      if (!confirm('Remove this person\'s display name, bio, links and picture?')) return;
+      fetch('/api/drive/admin/profile/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: this.dataset.u }) })
+        .then(function (r) { return r.json(); }).then(function (j) { if (j.ok) location.reload(); else alert(j.error || 'Failed.'); });
+    });
     /* scroll reveal */
     var rv = $$('.rv');
     if ('IntersectionObserver' in window && !reduce) {
@@ -151,5 +189,6 @@
     } else rv.forEach(function (r) { r.classList.add('in'); });
   })();
   </script>
+{% if user %}{% include '_profile_edit.html' %}{% endif %}
 </body>
 </html>

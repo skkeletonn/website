@@ -1,0 +1,171 @@
+{# Wifiskeleton Drive profile editor + first-login setup prompt.
+   Include once on any drive page where `user` is set:
+     {% if user %}{% include '_profile_edit.html' %}{% endif %}
+   Open it from anywhere with window.openProfileEditor(). It opens by itself
+   (once per browser session) while the account hasn't finished profile setup. #}
+<style>
+  .pe-back{position:fixed;inset:0;z-index:400;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
+  .pe-back.open{opacity:1;visibility:visible}
+  .pe{position:relative;width:100%;max-width:480px;max-height:92vh;overflow:auto;background:#fff;color:#1d1d1f;border-radius:22px;padding:30px 28px 24px;box-shadow:0 40px 100px rgba(0,0,0,.35);font:400 15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Helvetica Neue",Arial,sans-serif;letter-spacing:-.01em;transform:translateY(14px) scale(.98);transition:transform .3s cubic-bezier(.28,.11,.32,1)}
+  .pe-back.open .pe{transform:none}
+  .pe h3{font-size:26px;line-height:1.1;font-weight:700;letter-spacing:-.03em;text-align:center}
+  .pe .pe-sub{margin:8px 0 20px;text-align:center;color:#6e6e73;font-size:14px}
+  .pe-x{position:absolute;top:14px;right:14px;width:32px;height:32px;border:0;border-radius:50%;background:#f0f0f3;color:#6e6e73;font-size:18px;line-height:1;cursor:pointer}
+  .pe-x:hover{background:#e4e4e8}
+  .pe-av{display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:20px}
+  .pe-pic{width:104px;height:104px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:linear-gradient(145deg,var(--pe-c,#0071e3),#1d1d1f 135%);color:#fff;font-weight:700;font-size:42px;line-height:1}
+  .pe-pic img{width:100%;height:100%;object-fit:cover;display:block}
+  .pe-row{display:flex;gap:8px}
+  .pe-btn{border:1px solid #d2d2d7;background:#fff;color:#1d1d1f;font:inherit;font-size:13px;font-weight:600;padding:7px 14px;border-radius:980px;cursor:pointer}
+  .pe-btn:hover{background:#f5f5f7}
+  .pe-btn:disabled{opacity:.5;cursor:default}
+  .pe-lbl{display:flex;justify-content:space-between;margin:14px 0 6px;font-size:12px;font-weight:600;color:#6e6e73;text-transform:uppercase;letter-spacing:.05em}
+  .pe-lbl small{font-weight:500;text-transform:none;letter-spacing:0}
+  .pe input[type=text],.pe textarea{display:block;width:100%;padding:11px 14px;border:1px solid #d2d2d7;border-radius:12px;background:#fff;color:#1d1d1f;font:inherit;font-size:15px;outline:0;transition:border-color .2s,box-shadow .2s}
+  .pe textarea{min-height:78px;resize:vertical}
+  .pe input:focus,.pe textarea:focus{border-color:#0071e3;box-shadow:0 0 0 4px rgba(0,113,227,.18)}
+  .pe-links{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .pe-links .pe-lbl{margin:0 0 4px}
+  .pe-err{display:none;margin-top:14px;padding:10px 14px;border-radius:10px;background:#fdeaea;color:#c00;font-size:14px}
+  .pe-err.show{display:block}
+  .pe-go{display:flex;align-items:center;justify-content:center;width:100%;height:46px;margin-top:20px;border:0;border-radius:980px;background:#0071e3;color:#fff;font:inherit;font-size:16px;font-weight:600;cursor:pointer}
+  .pe-go:hover{background:#0077ed}.pe-go:disabled{opacity:.5}
+  .pe-skip{display:flex;justify-content:center;gap:18px;margin-top:12px;font-size:13px}
+  .pe-skip button{border:0;background:none;color:#0066cc;font:inherit;cursor:pointer}
+  .pe-skip button:hover{text-decoration:underline}
+  @media(max-width:520px){.pe-links{grid-template-columns:1fr}.pe{padding:26px 20px 20px}}
+</style>
+
+{% set pe_me = {
+  'name': user.display_name or '',
+  'username': user.username,
+  'bio': user.bio or '',
+  'links': user.links or {},
+  'avatar': user.avatar_url or '',
+  'done': true if user.profile_done else false,
+  'color': (user.rank.color if user.rank else '#0071e3')
+} %}
+
+<div class="pe-back" id="peBack">
+  <div class="pe" role="dialog" aria-modal="true" aria-labelledby="peTitle" style="--pe-c:{{ pe_me.color }}">
+    <button type="button" class="pe-x" id="peX" aria-label="Close">&times;</button>
+    <h3 id="peTitle">Make it yours.</h3>
+    <p class="pe-sub" id="peSub">Add a picture, a display name and a bio. You can change them any time.</p>
+
+    <div class="pe-av">
+      <div class="pe-pic" id="pePic"></div>
+      <div class="pe-row">
+        <button type="button" class="pe-btn" id="peUp">Upload photo</button>
+        <button type="button" class="pe-btn" id="peRm">Remove</button>
+      </div>
+      <input type="file" id="peFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+    </div>
+
+    <div class="pe-lbl"><span>Display name</span><small id="peNameN">0/32</small></div>
+    <input type="text" id="peName" maxlength="32" autocomplete="off" placeholder="{{ user.username }}">
+
+    <div class="pe-lbl"><span>Bio</span><small id="peBioN">0/200</small></div>
+    <textarea id="peBio" maxlength="200" placeholder="Tell people what you're into."></textarea>
+
+    <div class="pe-lbl" style="margin-top:18px"><span>Linked accounts</span><small>optional</small></div>
+    <div class="pe-links" id="peLinks"></div>
+
+    <div class="pe-err" id="peErr"></div>
+    <button type="button" class="pe-go" id="peSave">Save</button>
+    <div class="pe-skip" id="peSkip">
+      <button type="button" id="peLater">Maybe later</button>
+      <button type="button" id="peNever">Don't ask again</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var ME = {{ pe_me|tojson }};
+  var PLATFORMS = [
+    ['soundcloud', 'SoundCloud', 'soundcloud.com/you'], ['youtube', 'YouTube', 'youtube.com/@you'],
+    ['spotify', 'Spotify', 'open.spotify.com/user/you'], ['twitter', 'X', 'x.com/you'],
+    ['instagram', 'Instagram', 'instagram.com/you'], ['tiktok', 'TikTok', 'tiktok.com/@you'],
+    ['twitch', 'Twitch', 'twitch.tv/you'], ['github', 'GitHub', 'github.com/you']
+  ];
+  var $ = function (id) { return document.getElementById(id); };
+  var back = $('peBack'), errBox = $('peErr'), avatar = ME.avatar, onboarding = false;
+
+  // linked-account inputs
+  var grid = $('peLinks');
+  PLATFORMS.forEach(function (p) {
+    var d = document.createElement('div');
+    d.innerHTML = '<div class="pe-lbl"><span></span></div><input type="text" maxlength="200" autocomplete="off">';
+    d.firstChild.firstChild.textContent = p[1];
+    var inp = d.querySelector('input');
+    inp.id = 'peL-' + p[0]; inp.placeholder = p[2]; inp.value = (ME.links && ME.links[p[0]]) || '';
+    grid.appendChild(d);
+  });
+
+  function paintPic() {
+    var pic = $('pePic'); pic.textContent = '';
+    if (avatar) { var i = document.createElement('img'); i.alt = ''; i.src = avatar; pic.appendChild(i); }
+    else { pic.textContent = (($('peName').value.trim() || ME.username).charAt(0) || '?').toUpperCase(); }
+    $('peRm').style.display = avatar ? '' : 'none';
+  }
+  function counters() { $('peNameN').textContent = $('peName').value.length + '/32'; $('peBioN').textContent = $('peBio').value.length + '/200'; }
+  function showErr(m) { errBox.textContent = m; errBox.classList.add('show'); }
+  function post(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Server error.' }; }); });
+  }
+
+  window.openProfileEditor = function (isOnboarding) {
+    onboarding = !!isOnboarding;
+    $('peName').value = ME.name; $('peBio').value = ME.bio; avatar = ME.avatar;
+    errBox.classList.remove('show'); counters(); paintPic();
+    $('peTitle').textContent = onboarding ? 'Make it yours.' : 'Edit profile.';
+    $('peSub').textContent = onboarding ? 'Welcome. Add a picture, a display name and a bio. You can change them any time.' : 'Changes show up on your profile right away.';
+    $('peSkip').style.display = onboarding ? '' : 'none';
+    back.classList.add('open');
+    setTimeout(function () { $('peName').focus(); }, 300);
+  };
+  function closeIt() { back.classList.remove('open'); }
+
+  $('peX').addEventListener('click', function () { if (onboarding) sessionStorage.setItem('pe_skip', '1'); closeIt(); });
+  back.addEventListener('mousedown', function (e) { if (e.target === back) { if (onboarding) sessionStorage.setItem('pe_skip', '1'); closeIt(); } });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && back.classList.contains('open')) closeIt(); });
+  $('peName').addEventListener('input', function () { counters(); if (!avatar) paintPic(); });
+  $('peBio').addEventListener('input', counters);
+  $('peLater').addEventListener('click', function () { sessionStorage.setItem('pe_skip', '1'); closeIt(); });
+  $('peNever').addEventListener('click', function () { post('/api/drive/profile', { done: true }).then(closeIt); });
+
+  // photo
+  $('peUp').addEventListener('click', function () { $('peFile').click(); });
+  $('peFile').addEventListener('change', function () {
+    var f = this.files[0]; this.value = '';
+    if (!f) return;
+    if (f.size > 3 * 1024 * 1024) { showErr('That image is too big (3 MB max).'); return; }
+    var fd = new FormData(); fd.append('avatar', f);
+    $('peUp').disabled = true; errBox.classList.remove('show');
+    fetch('/api/drive/profile/avatar', { method: 'POST', body: fd })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Server error.' }; }); })
+      .then(function (j) { if (j.ok) { avatar = j.avatar_url; ME.avatar = avatar; paintPic(); } else showErr(j.error || 'Upload failed.'); })
+      .catch(function () { showErr('Network error, try again.'); })
+      .then(function () { $('peUp').disabled = false; });
+  });
+  $('peRm').addEventListener('click', function () {
+    var fd = new FormData(); fd.append('remove', '1');
+    fetch('/api/drive/profile/avatar', { method: 'POST', body: fd }).then(function (r) { return r.json(); })
+      .then(function (j) { if (j.ok) { avatar = ''; ME.avatar = ''; paintPic(); } });
+  });
+
+  // save
+  $('peSave').addEventListener('click', function () {
+    var links = {};
+    PLATFORMS.forEach(function (p) { var v = $('peL-' + p[0]).value.trim(); if (v) links[p[0]] = v; });
+    var btn = this; btn.disabled = true; errBox.classList.remove('show');
+    post('/api/drive/profile', { display_name: $('peName').value, bio: $('peBio').value, links: links, done: true })
+      .then(function (j) { if (j.ok) location.reload(); else { showErr(j.error || 'Could not save.'); btn.disabled = false; } })
+      .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
+  });
+
+  // first-login prompt
+  if (!ME.done && !sessionStorage.getItem('pe_skip')) setTimeout(function () { window.openProfileEditor(true); }, 700);
+})();
+</script>

@@ -207,6 +207,10 @@
     .full:hover{background:var(--btnh)}.full:active{transform:scale(.98)}.full:disabled{opacity:.5}
     .full.out{background:none;border:1px solid var(--line);color:var(--red)}
     .full.out:hover{background:#fff5f5}
+    .gbi{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
+    .who .handle{margin-top:2px;font-size:15px;color:var(--sec)}
+    .lav{flex-shrink:0;width:30px;height:30px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:linear-gradient(145deg,var(--c,#0071e3),#1d1d1f 135%);color:#fff;font-size:13px;font-weight:700}
+    .lav img{width:100%;height:100%;object-fit:cover;display:block}
     .who{text-align:center}
     .who .gb{width:72px;height:72px;margin:0 auto 14px;font-size:30px}
     .who .rkp{margin-top:8px}
@@ -315,7 +319,7 @@
           <div class="sgbox" id="nsug" role="listbox" hidden></div>
         </div>
         {% if user %}<button class="gb" id="bellBtn" aria-label="Notifications"><svg class="i"><use href="#i-bell"/></svg><span class="bdg" id="bellN"{% if not user.unread %} hidden{% endif %}>{{ '99+' if user.unread > 99 else user.unread }}</span></button>
-        <button class="gb me ring" style="--c:{{ user.rank.color }}" id="meBtn" aria-label="Account">{{ user.username[:1]|upper }}</button>
+        <button class="gb me ring" style="--c:{{ user.rank.color }}" id="meBtn" aria-label="Account">{% if user.avatar_url %}<img class="gbi" src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</button>
         {% else %}<button class="gb" id="loginBtn" aria-label="Log in"><svg class="i"><use href="#i-user"/></svg></button>{% endif %}
       </div>
     </div>
@@ -347,7 +351,7 @@
             {% if leaderboard %}
               <div class="lbs" id="lbs">
               {% for r in leaderboard %}
-              <a class="lr" href="/drive/u/{{ r.username|urlencode }}"><span class="rk">{{ loop.index }}</span><span class="nm">{{ r.username }}</span><span class="rkp" style="--c:{{ r.rank.color }}">{{ r.rank.name }}</span><span class="pt">{{ r.points }} IQ</span></a>
+              <a class="lr" href="/drive/u/{{ r.username|urlencode }}"><span class="rk">{{ loop.index }}</span><span class="lav" style="--c:{{ r.rank.color }}">{% if r.avatar_url %}<img src="{{ r.avatar_url }}" alt="" loading="lazy">{% else %}{{ r.shown_name[:1]|upper }}{% endif %}</span><span class="nm">{{ r.shown_name }}</span><span class="rkp" style="--c:{{ r.rank.color }}">{{ r.rank.name }}</span><span class="pt">{{ r.points }} IQ</span></a>
               {% endfor %}
               </div>
             {% else %}
@@ -479,7 +483,7 @@
   <div class="back" id="meBack">
     <div class="modal" role="dialog" aria-modal="true" aria-label="Account" style="--c:{{ user.rank.color }}">
       <button class="cl" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
-      <div class="who"><div class="gb me ring">{{ user.username[:1]|upper }}</div><h3>{{ user.username }}</h3><span class="rkp">{{ user.rank.name }}</span></div>
+      <div class="who"><div class="gb me ring">{% if user.avatar_url %}<img class="gbi" src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</div><h3>{{ user.shown_name }}</h3>{% if user.display_name %}<p class="handle">@{{ user.username }}</p>{% endif %}<span class="rkp">{{ user.rank.name }}</span></div>
       <div class="iq">{{ user.points }}<span>IQ</span>{% if user.summary.pending_pts %}<small>+{{ user.summary.pending_pts }} IQ pending review</small>{% endif %}</div>
       {% if user.rank.next %}
       <div class="pbar"><i data-pct="{{ user.rank.pct }}"></i></div>
@@ -496,7 +500,8 @@
       </div>
       {% endif %}
       {% if user.is_owner %}<a class="full" href="/drive/admin">Open admin (owner)</a>{% endif %}
-      <a class="full" href="/drive/u/{{ user.username|urlencode }}">View profile</a>
+      <button type="button" class="full" id="editProfileBtn">Edit profile</button>
+      <a class="full out" style="color:var(--btn)" href="/drive/u/{{ user.username|urlencode }}">View profile</a>
       <button class="full out" id="logoutBtn">Sign out</button>
     </div>
   </div>
@@ -722,6 +727,7 @@
     $$('#authKinds .chip').forEach(function (c) { c.addEventListener('click', function () { setAuth(c.dataset.k); }); });
     if ($('#loginBtn')) $('#loginBtn').addEventListener('click', function () { openAuth('login'); });
     if ($('#meBtn')) $('#meBtn').addEventListener('click', function () { open(meBack); });
+    if ($('#editProfileBtn')) $('#editProfileBtn').addEventListener('click', function () { close(meBack); if (window.openProfileEditor) window.openProfileEditor(false); });
     if ($('#logoutBtn')) $('#logoutBtn').addEventListener('click', function () {
       fetch('/api/drive/account/logout', { method: 'POST' }).then(function () { close(meBack); toast('Signed out'); setTimeout(function () { location.reload(); }, 700); });
     });
@@ -799,5 +805,6 @@
     render();
   })();
   </script>
+{% if user %}{% include '_profile_edit.html' %}{% endif %}
 </body>
 </html>
