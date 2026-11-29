@@ -98,6 +98,12 @@ if psycopg2 and DATABASE_URL:
             )
         """)
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user'")
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS display_name TEXT")
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS bio TEXT")
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS links TEXT")
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS avatar BYTEA")
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS avatar_v BIGINT NOT NULL DEFAULT 0")
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS profile_done BOOLEAN NOT NULL DEFAULT FALSE")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS verified BOOLEAN")
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_notifications (
@@ -263,6 +269,150 @@ def get_user(uid):
     if not user:
         return None
     return {"uid": user["uid"], "username": user["username"], "points": user.get("points", 0), "role": user.get("role", "user")}
+
+
+# --------------------------------------------------------------------------
+# Profiles (display name, bio, links, avatar)
+# --------------------------------------------------------------------------
+
+_UID_SAFE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
+_PROFILE_DEFAULT = {"display_name": "", "bio": "", "links": {}, "avatar_v": 0, "profile_done": False}
+
+
+def _avatar_dir():
+    d = os.path.join(DATA_DIR, "avatars")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def get_profile(uid):
+    """Profile fields for one account (always returns a full dict)."""
+    out = dict(_PROFILE_DEFAULT, links={})
+    if not uid:
+        return out
+    if _pg_available:
+        try:
+            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            cur = conn.cursor()
+            cur.execute("SELECT display_name, bio, links, avatar_v, profile_done FROM drive_users WHERE uid = %s", (uid,))
+            row = cur.fetchone()
+            cur.close()
+            conn.close()
+            if row:
+                try:
+                    links = json.loads(row[2]) if row[2] else {}
+                except Exception:
+                    links = {}
+                out.update(display_name=row[0] or "", bio=row[1] or "", links=links if isinstance(links, dict) else {},
+                           avatar_v=int(row[3] or 0), profile_done=bool(row[4]))
+            return out
+        except Exception as e:
+            logger.error(f"Drive store: get_profile failed: {e}")
+            return out
+    u = _json_load("drive_users.json", {}).get(uid) or {}
+    out.update(display_name=u.get("display_name") or "", bio=u.get("bio") or "",
+               links=u.get("links") if isinstance(u.get("links"), dict) else {},
+               avatar_v=int(u.get("avatar_v") or 0), profile_done=bool(u.get("profile_done")))
+    return out
+
+
+def update_profile(uid, fields):
+    """Save any of display_name, bio, links (dict), profile_done. Unknown keys ignored."""
+    allowed = {k: fields[k] for k in ("display_name", "bio", "links", "profile_done") if k in fields}
+    if not uid or not allowed:
+        return False
+    with _lock:
+        if _pg_available:
+            try:
+                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                cur = conn.cursor()
+                sets, params = [], []
+                for k, v in allowed.items():
+                    if k == "links":
+                        v = json.dumps(v or {})
+                    sets.append(f"{k} = %s")
+                    params.append(v)
+                params.append(uid)
+                cur.execute(f"UPDATE drive_users SET {', '.join(sets)} WHERE uid = %s", params)
+                conn.commit()
+                cur.close()
+                conn.close()
+                return True
+            except Exception as e:
+                logger.error(f"Drive store: update_profile failed: {e}")
+                return False
+        users = _json_load("drive_users.json", {})
+        if uid not in users:
+            return False
+        users[uid].update(allowed)
+        _json_save("drive_users.json", users)
+        return True
+
+
+def set_avatar(uid, data):
+    """Store processed avatar bytes (webp), or clear it with data=None."""
+    if not uid or not _UID_SAFE.match(uid):
+        return False
+    version = int(datetime.utcnow().timestamp()) if data else 0
+    with _lock:
+        if _pg_available:
+            try:
+                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                cur = conn.cursor()
+                cur.execute("UPDATE drive_users SET avatar = %s, avatar_v = %s WHERE uid = %s",
+                            (psycopg2.Binary(data) if data else None, version, uid))
+                conn.commit()
+                cur.close()
+                conn.close()
+                return True
+            except Exception as e:
+                logger.error(f"Drive store: set_avatar failed: {e}")
+                return False
+        users = _json_load("drive_users.json", {})
+        if uid not in users:
+            return False
+        path = os.path.join(_avatar_dir(), uid + ".webp")
+        try:
+            if data:
+                with open(path, "wb") as f:
+                    f.write(data)
+            elif os.path.exists(path):
+                os.remove(path)
+        except OSError as e:
+            logger.error(f"Drive store: avatar file error: {e}")
+            return False
+        users[uid]["avatar_v"] = version
+        _json_save("drive_users.json", users)
+        return True
+
+
+def get_avatar(uid):
+    """Avatar bytes or None."""
+    if not uid or not _UID_SAFE.match(uid):
+        return None
+    if _pg_available:
+        try:
+            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            cur = conn.cursor()
+            cur.execute("SELECT avatar FROM drive_users WHERE uid = %s", (uid,))
+            row = cur.fetchone()
+            cur.close()
+            conn.close()
+            return bytes(row[0]) if row and row[0] else None
+        except Exception as e:
+            logger.error(f"Drive store: get_avatar failed: {e}")
+            return None
+    try:
+        with open(os.path.join(_avatar_dir(), uid + ".webp"), "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def reset_profile(uid):
+    """Owner moderation: wipe display name, bio, links and avatar."""
+    ok = update_profile(uid, {"display_name": "", "bio": "", "links": {}})
+    return set_avatar(uid, None) and ok
 
 
 # --------------------------------------------------------------------------
@@ -581,20 +731,22 @@ def award_points(user_uid, points, username=None):
 
 
 def get_leaderboard(limit=50):
+    """[{username, points, display_name, avatar_v}] best first."""
     if _pg_available:
         try:
             conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
             cur = conn.cursor()
-            cur.execute("SELECT username, points FROM drive_users ORDER BY points DESC, username LIMIT %s", (limit,))
+            cur.execute("SELECT username, points, display_name, avatar_v FROM drive_users ORDER BY points DESC, username LIMIT %s", (limit,))
             rows = cur.fetchall()
             cur.close()
             conn.close()
-            return [{"username": r[0], "points": r[1]} for r in rows]
+            return [{"username": r[0], "points": r[1], "display_name": r[2] or "", "avatar_v": int(r[3] or 0)} for r in rows]
         except Exception as e:
             logger.error(f"Drive store: get_leaderboard failed: {e}")
             return []
     users = _json_load("drive_users.json", {}).values()
-    board = [{"username": u["username"], "points": u.get("points", 0)} for u in users]
+    board = [{"username": u["username"], "points": u.get("points", 0),
+              "display_name": u.get("display_name") or "", "avatar_v": int(u.get("avatar_v") or 0)} for u in users]
     board.sort(key=lambda x: (-x["points"], x["username"].lower()))
     return board[:limit]
 
