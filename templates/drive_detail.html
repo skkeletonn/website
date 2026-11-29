@@ -6,88 +6,178 @@
   <title>{{ flp.display_name }} — Wifiskeleton Drive | Vadrifts</title>
   <link rel="icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
   <link rel="shortcut icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    :root {
-      --bg: #0b0c10; --bg-soft: #111319; --card: #15171d; --card-hover: #1a1d25;
-      --border: #262a33; --border-soft: #1e2129;
-      --text: #eef0f4; --muted: #8b90a0; --muted-2: #646a7a;
-      --accent: #8b5cf6; --accent-2: #a78bfa; --accent-soft: rgba(139,92,246,.14);
-      --green: #34d399; --green-soft: rgba(52,211,153,.12);
-      --amber: #fbbf24; --amber-soft: rgba(251,191,36,.12);
-      --blue: #60a5fa; --blue-soft: rgba(96,165,250,.12);
-      --red: #f87171;
-      --radius: 14px; --shadow: 0 12px 40px rgba(0,0,0,.45);
+    *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+    :root{
+      --bg:#fff;--gray:#f5f5f7;--text:#1d1d1f;--sec:#6e6e73;--line:#d2d2d7;
+      --btn:#0071e3;--btnh:#0077ed;--link:#0066cc;--eyebrow:#bf4800;--red:#e30000;--green:#1d8a3a;--amber:#9a6a00;
+      --font:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Inter","Helvetica Neue",Arial,sans-serif;
+      --ease:cubic-bezier(.28,.11,.32,1);
     }
-    body {
-      background: var(--bg); color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      min-height: 100vh; line-height: 1.5; -webkit-font-smoothing: antialiased;
-    }
-    .wrap { max-width: 860px; margin: 0 auto; padding: 28px 20px 60px; }
-    .back {
-      display: inline-flex; align-items: center; gap: 6px;
-      color: var(--muted); font-size: 14px; font-weight: 600;
-      text-decoration: none; margin-bottom: 18px; transition: color .15s;
-    }
-    .back:hover { color: var(--text); }
-    .back svg { width: 16px; height: 16px; }
+    html{scroll-behavior:smooth}
+    body{background:var(--bg);color:var(--text);font:400 17px/1.47 var(--font);letter-spacing:-.022em;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+    a{color:inherit;text-decoration:none}
+    button,input,select{font:inherit;letter-spacing:inherit;color:inherit}
+    button{cursor:pointer;background:none;border:0}
+    svg.i{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+    :focus-visible{outline:2px solid var(--btn);outline-offset:3px}
 
-    .post { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-    .post-head { padding: 20px 22px 14px; }
-    .post-title { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.3; word-break: break-word; }
-    .post-meta { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
-    .post-meta .fn { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted-2); }
-    .post-meta .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--muted-2); }
-    .badge {
-      font-size: 10px; font-weight: 700; letter-spacing: .04em;
-      padding: 4px 8px; border-radius: 6px; white-space: nowrap;
-      display: inline-flex; align-items: center; gap: 4px;
-    }
-    .badge svg { width: 11px; height: 11px; }
-    .badge-ver { background: rgba(52,211,153,.14); color: #34d399; }
-    .badge-inst { background: var(--accent-soft); color: var(--accent-2); }
-    .badge-name { background: var(--amber-soft); color: var(--amber); }
-    .badge-sc { background: var(--blue-soft); color: var(--blue); }
+    .wrap{max-width:880px;margin:0 auto;padding:84px 22px 90px}
 
-    .preview-big {
-      margin: 0 22px; border-radius: 12px; overflow: hidden;
-      background: linear-gradient(135deg, #1c1a2e, #2a2440);
-      aspect-ratio: 16 / 9; display: grid; place-items: center;
-    }
-    .preview-big img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .preview-ph { color: var(--muted-2); text-align: center; padding: 16px; }
-    .preview-ph .fn { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; word-break: break-all; }
-    .preview-ph .lbl { font-size: 10px; text-transform: uppercase; letter-spacing: .12em; margin-bottom: 8px; }
+    .back{display:inline-flex;align-items:center;gap:6px;color:var(--link);font-size:15px;font-weight:500;margin-bottom:22px;transition:opacity .2s}
+    .back:hover{opacity:.6}
 
-    .sc-embed { margin: 0 22px; border-radius: 12px; overflow: hidden; }
-    .sc-embed iframe { width: 100%; height: 120px; border: 0; display: block; }
+    /* hero card */
+    .post{background:var(--bg);border-radius:28px;overflow:hidden}
+    .post-top{display:grid;grid-template-columns:1fr;gap:0}
+    .preview{width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#eef0f4,#e3e7ee);display:grid;place-items:center;border-radius:28px 28px 0 0;overflow:hidden}
+    .preview img{width:100%;height:100%;object-fit:cover;display:block}
+    .preview-ph{color:var(--sec);text-align:center;padding:20px}
+    .preview-ph .fn{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px}
+    .preview-ph .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.12em;margin-bottom:8px;color:var(--line)}
 
-    .post-foot { padding: 16px 22px; border-top: 1px solid var(--border-soft); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .dl-btn {
-      display: inline-flex; align-items: center; gap: 8px;
-      background: var(--green-soft); color: var(--green);
-      font-size: 14px; font-weight: 700; padding: 11px 22px;
-      border-radius: 9px; text-decoration: none; transition: background .15s;
+    .post-body{padding:26px 30px 24px}
+    .post-title{font:700 38px/1.1 var(--font);letter-spacing:-.035em;word-break:break-word}
+    .post-title.cut{-webkit-mask-image:linear-gradient(#000 50%,transparent 100%);mask-image:linear-gradient(#000 50%,transparent 100%)}
+    .post-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:14px;color:var(--sec)}
+    .post-meta .fn{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#86868b}
+    .post-meta .dot{width:3px;height:3px;border-radius:50%;background:var(--line)}
+    .badge{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 9px;border-radius:99px;font-size:11px;font-weight:600;letter-spacing:.02em}
+    .badge svg{width:12px;height:12px}
+    .badge-ver{background:rgba(29,138,58,.12);color:var(--green)}
+    .badge-inst{background:rgba(137,68,171,.12);color:#8944ab}
+    .badge-name{background:rgba(191,72,0,.12);color:var(--eyebrow)}
+    .badge-sc{background:rgba(0,113,227,.12);color:var(--btn)}
+
+    .sc-embed{margin:0 30px 22px;border-radius:16px;overflow:hidden;border:1px solid var(--line)}
+    .sc-embed iframe{width:100%;height:120px;border:0;display:block}
+
+    .post-foot{padding:18px 30px 24px;border-top:1px solid var(--line);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+    .dl-btn{display:inline-flex;align-items:center;gap:8px;height:46px;padding:0 26px;border-radius:99px;background:var(--btn);color:#fff;font-size:16px;font-weight:500;transition:background .2s,transform .15s}
+    .dl-btn:hover{background:var(--btnh)}
+    .dl-btn:active{transform:scale(.97)}
+    .dl-btn svg{width:18px;height:18px}
+    .drive-link{font-size:14px;color:var(--link);font-weight:500;text-decoration:none}
+    .drive-link:hover{text-decoration:underline}
+
+    /* status strip */
+    .strip{display:flex;align-items:center;gap:10px;margin-top:18px;padding:14px 18px;border-radius:16px;font-size:14px;background:var(--gray)}
+    .strip svg{width:18px;height:18px;flex-shrink:0}
+    .strip.direct{background:rgba(29,138,58,.08);color:#1a6b32}
+    .strip.locked{background:rgba(110,110,115,.1);color:var(--sec)}
+    .strip b{font-weight:700}
+
+    /* section */
+    .section{margin-top:40px}
+    .section-head{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+    .section-head h2{font:700 24px/1.1 var(--font);letter-spacing:-.025em;display:flex;align-items:center;gap:8px}
+    .section-head h2 svg{width:20px;height:20px;color:var(--btn)}
+    .section-head .sub{font-size:14px;color:var(--sec);margin-left:auto}
+
+    /* combined editor */
+    .editor{background:var(--gray);border-radius:20px;padding:24px 26px}
+    .editor label{display:block;font-size:13px;font-weight:600;margin:18px 0 7px;color:var(--text)}
+    .editor label:first-child{margin-top:0}
+    .editor input{display:block;width:100%;padding:13px 15px;background:#fff;border:1px solid var(--line);border-radius:12px;font-size:16px;outline:0;transition:border-color .2s,box-shadow .2s}
+    .editor input:focus{border-color:var(--btn);box-shadow:0 0 0 4px rgba(0,113,227,.18)}
+    .editor .hint{margin-top:7px;font-size:13px;color:var(--sec)}
+    .editor .row2{margin-top:14px}
+    .editor .cover-preview{margin-top:10px;width:120px;height:120px;border-radius:12px;overflow:hidden;background:#fff;border:1px solid var(--line);display:none}
+    .editor .cover-preview.show{display:block}
+    .editor .cover-preview img{width:100%;height:100%;object-fit:cover;display:block}
+    .editor .actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:20px}
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:44px;padding:0 22px;border-radius:99px;font-size:15px;font-weight:600;transition:background .2s,transform .15s}
+    .btn svg{width:16px;height:16px}
+    .btn.primary{background:var(--btn);color:#fff}
+    .btn.primary:hover{background:var(--btnh)}
+    .btn.primary:active{transform:scale(.97)}
+    .btn.ghost{background:#fff;border:1px solid var(--line);color:var(--text)}
+    .btn.ghost:hover{background:var(--gray)}
+    .btn.good{background:rgba(29,138,58,.12);color:var(--green)}
+    .btn.bad{background:rgba(227,0,0,.1);color:var(--red)}
+    .editor .iq{margin-left:auto;font-size:13px;color:var(--sec);font-weight:500}
+
+    /* field rows (read-only display when not editing) */
+    .field{display:flex;align-items:flex-start;gap:14px;padding:16px 0;border-bottom:1px solid var(--line)}
+    .field:last-child{border-bottom:0}
+    .field-label{width:110px;flex-shrink:0;font-size:14px;font-weight:600;color:var(--sec);padding-top:2px}
+    .field-val{flex:1;font-size:16px;word-break:break-word}
+    .field-val.empty{color:var(--sec);font-style:italic}
+    .field-val a{color:var(--link)}
+    .field-val a:hover{text-decoration:underline}
+
+    /* suggestions */
+    .sug{background:var(--gray);border-radius:16px;padding:16px 18px;margin-bottom:12px}
+    .sug:last-child{margin-bottom:0}
+    .sug-top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+    .kind{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:99px;font-size:11px;font-weight:600;background:#e8e8ed;color:var(--sec);text-transform:uppercase;letter-spacing:.04em}
+    .kind.k-cover{background:rgba(0,113,227,.12);color:var(--btn)}
+    .kind.k-soundcloud{background:rgba(191,72,0,.12);color:var(--eyebrow)}
+    .status{font-size:11px;font-weight:600;padding:0 9px;border-radius:99px;background:#e8e8ed;color:var(--sec);text-transform:capitalize}
+    .status.pending{background:rgba(191,72,0,.12);color:var(--eyebrow)}
+    .status.approved{background:rgba(29,138,58,.12);color:var(--green)}
+    .status.rejected{background:rgba(227,0,0,.1);color:var(--red)}
+    .sug-val{font-size:15px;font-weight:500;word-break:break-word}
+    .sug-meta{font-size:13px;color:var(--sec);margin-top:6px}
+    .sug-meta a{color:var(--link);font-weight:500}
+    .sug-meta a:hover{text-decoration:underline}
+    .sug-actions{display:flex;gap:8px;margin-top:12px}
+    .empty-note{padding:24px 0;text-align:center;color:var(--sec);font-size:15px}
+
+    .login-prompt{padding:28px;text-align:center;background:var(--gray);border-radius:20px}
+    .login-prompt p{color:var(--sec);font-size:15px;margin-bottom:16px}
+    .login-prompt .btn{width:100%;margin-bottom:10px}
+    .login-prompt .btn.google{background:#fff;border:1px solid var(--line);color:#1f1f1f}
+    .login-prompt .btn.google:hover{background:#f7f7f8}
+
+    .hist{margin-top:12px}
+    .hist summary{cursor:pointer;font-size:15px;font-weight:600;color:var(--sec);padding:10px 0;list-style:none}
+    .hist summary::-webkit-details-marker{display:none}
+    .hist summary::before{content:"▸ ";color:var(--sec)}
+    .hist[open] summary::before{content:"▾ "}
+
+    .toast{position:fixed;left:50%;bottom:30px;z-index:300;max-width:92vw;padding:14px 22px;border-radius:99px;background:rgba(29,29,31,.92);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);color:#fff;font-size:15px;box-shadow:0 14px 40px rgba(0,0,0,.25);transform:translate(-50%,120px);transition:transform .5s var(--ease);display:flex;align-items:center;gap:10px}
+    .toast.show{transform:translate(-50%,0)}
+    .toast .i{font-size:18px;color:#30d158}
+    .toast.bad .i{color:#ff6961}
+
+    @media(max-width:640px){
+      .post-title{font-size:28px}
+      .wrap{padding:70px 16px 70px}
+      .post-body,.post-foot{padding-left:20px;padding-right:20px}
+      .sc-embed{margin-left:20px;margin-right:20px}
+      .field{flex-direction:column;gap:4px}
+      .field-label{width:auto}
     }
-    .dl-btn:hover { background: rgba(52,211,153,.2); }
-    .dl-btn svg { width: 16px; height: 16px; }
-    .drive-link { font-size: 13px; color: var(--muted); font-weight: 600; text-decoration: none; }
-    .drive-link:hover { color: var(--text); text-decoration: underline; }
-    .btn.google { display: inline-flex; align-items: center; justify-content: center; gap:8px; margin-top:12px; background:#fff; color:#1f1f1f; border:1px solid var(--border); }
-    .btn.google:hover { background:#f7f7f8; }
+  </style>
+</head>
 <body>
   {% include '_navbar.html' %}
 
   <div class="wrap">
     <a class="back" href="/drive">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+      <svg class="i" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
       Back to Wifiskeleton Drive
     </a>
 
     <article class="post">
-      <div class="post-head">
-        <h1 class="post-title">{{ flp.display_name }}</h1>
+      <div class="post-top">
+        <div class="preview">
+          {% if flp.cover %}
+          <img src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">
+          {% else %}
+          <div class="preview-ph">
+            <div class="lbl">FLP preview</div>
+            <div class="fn">{{ flp.filename }}</div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+      <div class="post-body">
+        <h1 class="post-title {% if not flp.name %}cut{% endif %}">{{ flp.display_name }}</h1>
         <div class="post-meta">
           <span class="fn">{{ flp.filename }}</span>
           <span class="dot"></span>
@@ -95,168 +185,96 @@
           <span class="dot"></span>
           <span>FL Studio project</span>
           {% if flp.verified %}
-          <span class="badge badge-ver" title="Checked by the owner">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-            verified
-          </span>
+          <span class="badge badge-ver" title="Checked by the owner"><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>verified</span>
           {% endif %}
           {% if flp.needs_name %}
-          <span class="badge badge-name">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
-            needs name
-          </span>
+          <span class="badge badge-name"><svg class="i" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>needs name</span>
           {% elif flp.has_instrumental %}
-          <span class="badge badge-inst">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-            instrumental
-          </span>
+          <span class="badge badge-inst"><svg class="i" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>instrumental</span>
           {% endif %}
           {% if flp.soundcloud %}
-          <span class="badge badge-sc">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-            soundcloud
-          </span>
+          <span class="badge badge-sc"><svg class="i" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>soundcloud</span>
           {% endif %}
         </div>
-      </div>
-
-      <div class="preview-big">
-        {% if flp.cover %}
-        <img src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">
-        {% else %}
-        <div class="preview-ph">
-          <div class="lbl">FLP preview</div>
-          <div class="fn">{{ flp.filename }}</div>
-        </div>
-        {% endif %}
       </div>
 
       {% if flp.soundcloud %}
       <div class="sc-embed">
-        <iframe src="https://w.soundcloud.com/player/?url={{ flp.soundcloud|urlencode }}&color=%238b5cf6&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true" allow="autoplay" title="SoundCloud player"></iframe>
+        <iframe src="https://w.soundcloud.com/player/?url={{ flp.soundcloud|urlencode }}&color=%230071e3&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true" allow="autoplay" title="SoundCloud player"></iframe>
       </div>
       {% endif %}
 
       <div class="post-foot">
         <a class="dl-btn" href="/drive/download/{{ flp.id }}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
           Download FLP
         </a>
-        <a class="drive-link" href="https://drive.google.com/file/d/{{ flp.drive_id }}/view" target="_blank" rel="noopener">View in Drive</a>
+        <a class="drive-link" href="https://drive.google.com/file/d/{{ flp.drive_id }}/view" target="_blank" rel="noopener noreferrer">View in Drive</a>
       </div>
     </article>
 
-
     {% if is_owner %}
-    <div class="owner-bar">
-      <span class="lbl">Owner tools</span>
-      <button type="button" class="btn {{ 'bad' if flp.verified else 'good' }}" id="verifyBtn" data-verified="{{ 1 if flp.verified else 0 }}">{{ 'Remove verification' if flp.verified else 'Mark as verified' }}</button>
-      <a class="btn" href="/drive/admin">Review queue</a>
+    <div class="strip" style="background:rgba(0,113,227,.08);color:var(--btn);margin-top:18px">
+      <svg class="i" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+      <span>Owner tools — your edits go live instantly.</span>
+      <button type="button" class="btn ghost" id="verifyBtn" data-verified="{{ 1 if flp.verified else 0 }}" style="margin-left:auto;height:38px;padding:0 18px">{{ 'Remove verification' if flp.verified else 'Mark as verified' }}</button>
     </div>
-    {% endif %}
-
-    {% if user %}
+    {% elif user %}
       {% if can_direct %}
-      <div class="strip direct"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg><span>{% if is_owner %}<b>Owner.</b> Your edits go live instantly.{% else %}<b>{{ user.rank.name }} · {{ user.points }} IQ.</b> Your edits go live instantly on unverified FLPs.{% endif %}</span></div>
+      <div class="strip direct"><svg class="i" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg><span><b>{{ user.rank.name }} · {{ user.points }} IQ.</b> Your edits go live instantly on unverified FLPs.</span></div>
       {% elif flp.verified %}
-      <div class="strip locked"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span><b>Verified.</b> Changes to this FLP are always reviewed by the owner first.</span></div>
+      <div class="strip locked"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span><b>Verified.</b> Changes to this FLP are always reviewed by the owner first.</span></div>
       {% else %}
-      <div class="strip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span>Your suggestions are reviewed by the owner. Reach <b>{{ trusted_iq }} IQ</b> to edit unverified FLPs directly — you have <b>{{ user.points }}</b>.</span></div>
+      <div class="strip"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span>Your suggestions are reviewed by the owner. Reach <b>{{ trusted_iq }} IQ</b> to edit unverified FLPs directly — you have <b>{{ user.points }}</b>.</span></div>
       {% endif %}
     {% endif %}
 
+    <!-- Combined editor -->
+    {% if user %}
     <div class="section">
       <div class="section-head">
-        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg> Details</h2>
-        <div class="sub">{% if user %}Click edit on anything that’s wrong or missing.{% else %}Log in to edit or suggest changes.{% endif %}</div>
+        <h2><svg class="i" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg> Edit details</h2>
+        <span class="sub">Fill in whatever needs fixing — save them all together.</span>
       </div>
+      <div class="editor">
+        <label for="ed-name">Name</label>
+        <input type="text" id="ed-name" maxlength="500" placeholder="{{ flp.name or 'The real song name' }}" value="{{ flp.name or '' }}">
+        <div class="hint">Use the song's actual title, no extra tags.</div>
 
-      <div class="field" data-kind="name">
-        <div class="field-top">
-          <div class="field-label">Name</div>
-          <div class="field-val{% if not flp.name %} empty{% endif %}">{% if flp.name %}{{ flp.name }}{% else %}No name yet — this FLP needs one{% endif %}</div>
-          {% if pending_by_kind.get('name') %}<span class="pend">{{ pending_by_kind['name'] }} pending</span>{% endif %}
-          {% if user %}<button type="button" class="btn edit-btn" data-open="name"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span>{{ 'Edit' if can_direct else 'Suggest' }}</span></button>{% endif %}
-        </div>
-        {% if user %}
-        <div class="editor" id="ed-name">
-          <label for="in-name">{{ 'New ' if can_direct else 'Suggested ' }}name</label>
-          <input type="text" id="in-name" maxlength="500" placeholder="The real song name" autocomplete="off">
-          
-          <div class="hint">Use the song’s actual title, no extra tags.</div>
-          <div class="row2">
-            <label for="nt-name">Why? <span style="font-weight:500">(optional)</span></label>
-            <textarea id="nt-name" maxlength="300" placeholder="Where did you find this? It helps whoever reviews it."></textarea>
-          </div>
-          <div class="actions">
-            <button type="button" class="btn primary" data-save="name">{{ 'Save edit' if can_direct else 'Submit suggestion' }}</button>
-            <button type="button" class="btn" data-cancel="name">Cancel</button>
-            <span class="iq">+{{ request_kinds['name'].points }} IQ{{ '' if can_direct else ' if accepted (+10 bonus)' }}</span>
-          </div>
-        </div>
-        {% endif %}
-      </div>
+        <label for="ed-cover">Cover image URL</label>
+        <input type="text" id="ed-cover" maxlength="500" placeholder="https://i.imgur.com/....png" value="{{ flp.cover or '' }}">
+        <div class="cover-preview" id="cp-cover"><img alt="Cover preview" id="cpi-cover"></div>
+        <div class="hint">Direct image link (.png, .jpg, .webp) from imgur, Discord, SoundCloud and similar.</div>
 
-      <div class="field" data-kind="cover">
-        <div class="field-top">
-          <div class="field-label">Cover</div>
-          <div class="field-val{% if not flp.cover %} empty{% endif %}">{% if flp.cover %}<a href="{{ flp.cover }}" target="_blank" rel="noopener noreferrer">{{ flp.cover|truncate(48) }}</a>{% else %}No cover yet{% endif %}</div>
-          {% if pending_by_kind.get('cover') %}<span class="pend">{{ pending_by_kind['cover'] }} pending</span>{% endif %}
-          {% if user %}<button type="button" class="btn edit-btn" data-open="cover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span>{{ 'Edit' if can_direct else 'Suggest' }}</span></button>{% endif %}
-        </div>
-        {% if user %}
-        <div class="editor" id="ed-cover">
-          <label for="in-cover">{{ 'New ' if can_direct else 'Suggested ' }}cover</label>
-          <input type="text" id="in-cover" maxlength="500" placeholder="https://i.imgur.com/....png" autocomplete="off">
-          <div class="cover-preview" id="cp-cover"><img alt="Cover preview" id="cpi-cover"></div>
-          <div class="hint">Direct image link (.png, .jpg, .webp, .gif) from imgur, Discord, SoundCloud and similar.</div>
-          <div class="row2">
-            <label for="nt-cover">Why? <span style="font-weight:500">(optional)</span></label>
-            <textarea id="nt-cover" maxlength="300" placeholder="Where did you find this? It helps whoever reviews it."></textarea>
-          </div>
-          <div class="actions">
-            <button type="button" class="btn primary" data-save="cover">{{ 'Save edit' if can_direct else 'Submit suggestion' }}</button>
-            <button type="button" class="btn" data-cancel="cover">Cancel</button>
-            <span class="iq">+{{ request_kinds['cover'].points }} IQ{{ '' if can_direct else ' if accepted (+10 bonus)' }}</span>
-          </div>
-        </div>
-        {% endif %}
-      </div>
+        <label for="ed-sc">SoundCloud URL</label>
+        <input type="text" id="ed-sc" maxlength="500" placeholder="https://soundcloud.com/artist/track" value="{{ flp.soundcloud or '' }}">
+        <div class="hint">Link the track itself. Its artwork is pulled in automatically as the cover.</div>
 
-      <div class="field" data-kind="soundcloud">
-        <div class="field-top">
-          <div class="field-label">SoundCloud</div>
-          <div class="field-val{% if not flp.soundcloud %} empty{% endif %}">{% if flp.soundcloud %}<a href="{{ flp.soundcloud }}" target="_blank" rel="noopener noreferrer">{{ flp.soundcloud|truncate(48) }}</a>{% else %}Not linked yet{% endif %}</div>
-          {% if pending_by_kind.get('soundcloud') %}<span class="pend">{{ pending_by_kind['soundcloud'] }} pending</span>{% endif %}
-          {% if user %}<button type="button" class="btn edit-btn" data-open="soundcloud"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span>{{ 'Edit' if can_direct else 'Suggest' }}</span></button>{% endif %}
+        <div class="actions">
+          <button type="button" class="btn primary" id="saveEdits">
+            <svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+            {{ 'Save changes' if can_direct else 'Submit suggestions' }}
+          </button>
+          <button type="button" class="btn ghost" id="clearEdits">Clear</button>
+          <span class="iq">{% if can_direct %}Live instantly.{% else %}+IQ if accepted{% endif %}</span>
         </div>
-        {% if user %}
-        <div class="editor" id="ed-soundcloud">
-          <label for="in-soundcloud">{{ 'New ' if can_direct else 'Suggested ' }}soundcloud</label>
-          <input type="text" id="in-soundcloud" maxlength="500" placeholder="https://soundcloud.com/artist/track" autocomplete="off">
-          
-          <div class="hint">Link the track itself. Its artwork is pulled in automatically as the cover.</div>
-          <div class="row2">
-            <label for="nt-soundcloud">Why? <span style="font-weight:500">(optional)</span></label>
-            <textarea id="nt-soundcloud" maxlength="300" placeholder="Where did you find this? It helps whoever reviews it."></textarea>
-          </div>
-          <div class="actions">
-            <button type="button" class="btn primary" data-save="soundcloud">{{ 'Save edit' if can_direct else 'Submit suggestion' }}</button>
-            <button type="button" class="btn" data-cancel="soundcloud">Cancel</button>
-            <span class="iq">+{{ request_kinds['soundcloud'].points }} IQ{{ '' if can_direct else ' if accepted (+10 bonus)' }}</span>
-          </div>
-        </div>
-        {% endif %}
       </div>
-      {% if not user %}
-      <div class="login-prompt">Log in to improve this FLP and earn IQ.<br><a class="btn primary" href="/drive">Log in / Register</a>{% if google_auth_enabled %}<br><a class="btn google" href="/drive/auth/google">Sign in with Google</a>{% endif %}</div>
-      {% endif %}
     </div>
+    {% else %}
+    <div class="section">
+      <div class="login-prompt">
+        <p>Log in to improve this FLP and earn IQ.</p>
+        <a class="btn primary" href="/drive">Log in / Register</a>
+        {% if google_auth_enabled %}<a class="btn google" href="/drive/auth/google">Sign in with Google</a>{% endif %}
+      </div>
+    </div>
+    {% endif %}
 
+    <!-- Suggestions -->
     <div class="section">
       <div class="section-head">
-        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg> Suggestions <span class="count">{{ pending|length }}</span></h2>
-        <div class="sub">Waiting for the owner to accept or reject them.</div>
+        <h2><svg class="i" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/></svg> Suggestions <span class="count" style="font-size:15px;color:var(--sec)">{{ pending|length }}</span></h2>
+        <span class="sub">Waiting for the owner to accept or reject them.</span>
       </div>
       {% for r in pending %}
       <div class="sug" data-rid="{{ r.id }}">
@@ -266,7 +284,7 @@
         </div>
         <div class="sug-val">{{ r.value }}</div>
         {% if r.notes %}<div class="sug-meta">“{{ r.notes }}”</div>{% endif %}
-        <div class="sug-meta">by {% if r.username %}<a href="/drive/u/{{ r.username }}">{{ r.username }}</a>{% else %}anonymous{% endif %} · {{ r.when }}{% if r.status == 'approved' and r.points %} · +{{ r.points }} IQ{% endif %}</div>
+        <div class="sug-meta">by {% if r.username %}<a href="/drive/u/{{ r.username }}" title="{{ r.username }}">{{ r.username }}</a>{% else %}anonymous{% endif %} · {{ r.when }}{% if r.status == 'approved' and r.points %} · +{{ r.points }} IQ{% endif %}</div>
         {% if is_owner and r.status == 'pending' %}
         <div class="sug-actions">
           <button type="button" class="btn good" data-decide="approve" data-id="{{ r.id }}">Accept</button>
@@ -282,25 +300,26 @@
     {% if history %}
     <div class="section">
       <details class="hist">
-        <summary>Edit history <span class="count" style="font-size:11px;color:var(--muted);background:var(--bg-soft);padding:2px 8px;border-radius:999px">{{ history|length }}</span></summary>
+        <summary>Edit history <span style="font-size:12px;color:var(--sec);background:var(--gray);padding:2px 9px;border-radius:99px">{{ history|length }}</span></summary>
+        <div style="margin-top:12px">
         {% for r in history %}
-      <div class="sug" data-rid="{{ r.id }}">
-        <div class="sug-top">
-          <span class="kind {% if r.kind == 'cover' %}k-cover{% elif r.kind == 'soundcloud' %}k-soundcloud{% endif %}">{{ r.kind_label }}</span>
-          <span class="status {{ r.status }}">{{ r.status }}</span>
+        <div class="sug" data-rid="{{ r.id }}">
+          <div class="sug-top">
+            <span class="kind {% if r.kind == 'cover' %}k-cover{% elif r.kind == 'soundcloud' %}k-soundcloud{% endif %}">{{ r.kind_label }}</span>
+            <span class="status {{ r.status }}">{{ r.status }}</span>
+          </div>
+          <div class="sug-val">{{ r.value }}</div>
+          {% if r.notes %}<div class="sug-meta">“{{ r.notes }}”</div>{% endif %}
+          <div class="sug-meta">by {% if r.username %}<a href="/drive/u/{{ r.username }}" title="{{ r.username }}">{{ r.username }}</a>{% else %}anonymous{% endif %} · {{ r.when }}{% if r.status == 'approved' and r.points %} · +{{ r.points }} IQ{% endif %}</div>
         </div>
-        <div class="sug-val">{{ r.value }}</div>
-        {% if r.notes %}<div class="sug-meta">“{{ r.notes }}”</div>{% endif %}
-        <div class="sug-meta">by {% if r.username %}<a href="/drive/u/{{ r.username }}">{{ r.username }}</a>{% else %}anonymous{% endif %} · {{ r.when }}{% if r.status == 'approved' and r.points %} · +{{ r.points }} IQ{% endif %}</div>
-
-      </div>
         {% endfor %}
+        </div>
       </details>
     </div>
     {% endif %}
   </div>
 
-  <div class="drive-toast" id="driveToast"></div>
+  <div class="toast" id="driveToast"><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg><span id="toastMsg"></span></div>
 
   <script>
     (function () {
@@ -309,9 +328,9 @@
       var $ = function (s, r) { return (r || document).querySelector(s); };
       var toastTimer = null;
       function toast(msg, isErr) {
-        var t = $('#driveToast');
-        t.textContent = msg;
-        t.classList.toggle('err', !!isErr);
+        var t = $('#driveToast'), m = $('#toastMsg');
+        m.textContent = msg;
+        t.classList.toggle('bad', !!isErr);
         t.classList.add('show');
         clearTimeout(toastTimer);
         toastTimer = setTimeout(function () { t.classList.remove('show'); }, 3200);
@@ -321,53 +340,47 @@
           .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Server error.' }; }); });
       }
 
-      // open / close editors (one at a time)
-      document.querySelectorAll('[data-open]').forEach(function (b) {
-        b.addEventListener('click', function () {
-          var k = b.getAttribute('data-open');
-          document.querySelectorAll('.editor.open').forEach(function (e) { if (e.id !== 'ed-' + k) e.classList.remove('open'); });
-          var ed = $('#ed-' + k);
-          ed.classList.toggle('open');
-          if (ed.classList.contains('open')) $('#in-' + k).focus();
-        });
-      });
-      document.querySelectorAll('[data-cancel]').forEach(function (b) {
-        b.addEventListener('click', function () { $('#ed-' + b.getAttribute('data-cancel')).classList.remove('open'); });
-      });
-
       // live cover preview
-      var coverIn = $('#in-cover');
+      var coverIn = $('#ed-cover');
       if (coverIn) coverIn.addEventListener('input', function () {
         var v = coverIn.value.trim(), box = $('#cp-cover'), img = $('#cpi-cover');
-        if (/^https:\/\/\S+\.(png|jpe?g|webp|gif)$/i.test(v)) { img.src = v; box.classList.add('show'); }
+        if (/^https:\/\/\S+\.(png|jpe?g|webp)$/i.test(v)) { img.src = v; box.classList.add('show'); }
         else { box.classList.remove('show'); }
       });
 
-      // save / submit
-      document.querySelectorAll('[data-save]').forEach(function (b) {
-        b.addEventListener('click', function () {
-          var k = b.getAttribute('data-save');
-          var value = $('#in-' + k).value.trim();
-          if (!value) { toast('Add something first.', true); return; }
-          b.disabled = true;
-          post('/api/drive/request', { flp_id: FLP_ID, kind: k, value: value, notes: $('#nt-' + k).value.trim() })
-            .then(function (j) {
-              if (j.ok) {
-                toast(j.applied ? 'Saved. It’s live.' : 'Suggestion sent. +' + j.points + ' IQ if it’s accepted.');
-                setTimeout(function () { location.reload(); }, 1000);
-              } else { toast(j.error || 'Something went wrong.', true); b.disabled = false; }
-            })
-            .catch(function () { toast('Network error, try again.', true); b.disabled = false; });
-        });
+      // combined save
+      var saveBtn = $('#saveEdits');
+      if (saveBtn) saveBtn.addEventListener('click', function () {
+        var edits = {};
+        if ($('#ed-name').value.trim()) edits.name = $('#ed-name').value.trim();
+        if ($('#ed-cover').value.trim()) edits.cover = $('#ed-cover').value.trim();
+        if ($('#ed-sc').value.trim()) edits.soundcloud = $('#ed-sc').value.trim();
+        if (!Object.keys(edits).length) { toast('Fill in at least one field.', true); return; }
+        saveBtn.disabled = true;
+        post('/api/drive/edit', { flp_id: FLP_ID, edits: edits })
+          .then(function (j) {
+            if (j.ok) {
+              var msg = DIRECT ? 'Saved. It's live.' : ('Submitted' + (j.applied && j.applied.length ? ' — ' + j.applied.length + ' auto-confirmed' : '') + (j.queued && j.queued.length ? ', ' + j.queued.length + ' pending review' : ''));
+              toast(msg + (j.points ? ' · +' + j.points + ' IQ' : ''));
+              setTimeout(function () { location.reload(); }, 1100);
+            } else { toast(j.error || 'Something went wrong.', true); saveBtn.disabled = false; }
+          })
+          .catch(function () { toast('Network error, try again.', true); saveBtn.disabled = false; });
+      });
+
+      // clear
+      var clearBtn = $('#clearEdits');
+      if (clearBtn) clearBtn.addEventListener('click', function () {
+        $('#ed-name').value = ''; $('#ed-cover').value = ''; $('#ed-sc').value = '';
+        $('#cp-cover').classList.remove('show');
       });
 
       // owner: accept / reject
       document.querySelectorAll('[data-decide]').forEach(function (b) {
         b.addEventListener('click', function () {
-          var decision = b.getAttribute('data-decide'), reason = '';
-          if (decision === 'reject') { reason = window.prompt('Reason for rejecting? (optional, they’ll see it)') || ''; }
+          var decision = b.getAttribute('data-decide');
           b.disabled = true;
-          post('/api/drive/admin/decide', { request_id: parseInt(b.getAttribute('data-id'), 10), decision: decision, reason: reason })
+          post('/api/drive/admin/decide', { request_id: parseInt(b.getAttribute('data-id'), 10), decision: decision })
             .then(function (j) {
               if (j.ok) { toast(decision === 'approve' ? 'Accepted — live now.' : 'Rejected.'); setTimeout(function () { location.reload(); }, 800); }
               else { toast(j.error || 'Something went wrong.', true); b.disabled = false; }
@@ -389,5 +402,5 @@
     })();
   </script>
 {% if user %}{% include '_profile_edit.html' %}{% endif %}
-</body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a622694f6e184eb0',t:'MTc5NTk2MzY4Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a622694f6e184eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
