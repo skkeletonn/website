@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Wifiskeleton Drive — FL Studio Projects | Vadrifts</title>
+  <title>{% if all_page %}All projects — {% endif %}Wifiskeleton Drive — FL Studio Projects | Vadrifts</title>
   <link rel="icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
   <link rel="shortcut icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -40,6 +40,38 @@
     .gb:hover{background:rgba(0,0,0,.06)}
     .gb.me{background:var(--btn);color:#fff;font-size:16px;font-weight:600}
     .gb.me:hover{background:var(--btnh)}
+
+    /* nav search (genius-style: textbox + suggestions dropdown) */
+    .nsearch{position:relative;display:flex;align-items:center}
+    .nsearch>.i{position:absolute;left:10px;font-size:14px;color:var(--sec);pointer-events:none}
+    .nsearch input{width:210px;height:30px;padding:0 32px 0 32px;border:0;border-radius:8px;background:rgba(0,0,0,.06);font-size:13px;outline:0;transition:width .35s var(--ease),background .2s,box-shadow .2s}
+    .nsearch input::placeholder{color:var(--sec)}
+    .nsearch input:focus{width:300px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 0 0 4px rgba(0,113,227,.22)}
+    .nsearch kbd{position:absolute;right:8px;font:500 11px/17px var(--font);color:var(--sec);border:1px solid var(--line);border-radius:5px;padding:0 5px;pointer-events:none;transition:opacity .2s}
+    .nsearch input:focus~kbd{opacity:0}
+    .sgbox{position:absolute;top:calc(100% + 10px);right:0;width:380px;max-height:min(70vh,480px);overflow:auto;padding:6px;background:rgba(255,255,255,.97);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-radius:16px;box-shadow:0 0 0 1px rgba(0,0,0,.06),0 24px 60px -12px rgba(0,0,0,.28);text-align:left;font-size:14px;letter-spacing:-.01em}
+    .sgbox[hidden]{display:none}
+    .sg{display:flex;align-items:center;gap:12px;padding:8px;border-radius:10px}
+    .sg:hover,.sg.on{background:#f0f0f3}
+    .th{position:relative;flex:0 0 42px;width:42px;height:42px;border-radius:8px;overflow:hidden}
+    .th svg,.th img{position:absolute;inset:0;width:100%;height:100%}
+    .th img{object-fit:cover}
+    .sgt{min-width:0;display:flex;flex-direction:column}
+    .sgn{font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .sgn b{font-weight:700}
+    .sgm{font-size:12px;color:var(--sec);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .sg0{padding:16px 10px;color:var(--sec);text-align:center}
+    .sga{display:block;margin-top:4px;padding:10px 12px;border-top:1px solid var(--line);border-radius:0 0 10px 10px;color:var(--link);font-size:13px}
+    .sga:hover{background:#f5f5f7}
+    @media(max-width:900px){.links{display:none}}
+    @media(max-width:734px){
+      .nsearch input{width:150px}
+      .nsearch input:focus{width:100%}
+      .gnav.sf .part{display:none}
+      .gnav.sf .gr,.gnav.sf .nsearch{flex:1}
+      .gnav.sf .nsearch input{width:100%}
+      .sgbox{position:fixed;left:12px;right:12px;top:54px;width:auto}
+    }
 
     /* hero */
     .hero{position:relative;padding:136px 22px 80px;overflow:hidden}
@@ -106,13 +138,13 @@
     .pill:hover{background:var(--btnh)}
     .pill:active{transform:scale(.95)}
     .tile .ln{font-size:15px}
-    .tile .art{position:relative;display:block;margin-top:26px;aspect-ratio:16/10;overflow:hidden}
+    .tile .art{position:relative;display:block;margin:26px 18px 18px;aspect-ratio:1;border-radius:20px;overflow:hidden;box-shadow:0 10px 28px -12px rgba(0,0,0,.35)}
     .tile .art .gen,.tile .art img{position:absolute;inset:0;width:100%;height:100%;transition:transform 1.1s var(--ease)}
     .tile .art img{object-fit:cover}
     .tile:hover .art .gen,.tile:hover .art img{transform:scale(1.06)}
     .empty{display:none;text-align:center;padding:90px 20px;color:var(--sec);font-size:19px}
     .empty b{display:block;color:var(--text);font:600 28px var(--font);letter-spacing:-.02em;margin-bottom:6px}
-    .more{display:block;margin:40px auto 0;height:44px;padding:0 26px;border-radius:980px;border:1px solid var(--btn);color:var(--btn);font-size:17px;transition:background .2s,color .2s}
+    .more{display:flex;align-items:center;justify-content:center;width:max-content;max-width:100%;margin:40px auto 0;height:44px;padding:0 26px;border-radius:980px;border:1px solid var(--btn);color:var(--btn);font-size:17px;transition:background .2s,color .2s}
     .more:hover{background:var(--btn);color:#fff}
     .more[hidden]{display:none}
 
@@ -221,6 +253,21 @@
       .hboard{order:3;margin:46px auto 0;width:100%;text-align:left}
       .hboard h2,.hboard .cnt{text-align:center}
     }
+    /* all-projects page */
+    .compact-hero{padding:112px 22px 44px}
+    .compact-hero h1{font-size:clamp(40px,7vw,72px)}
+    .grid.compact{grid-template-columns:repeat(4,1fr);gap:16px}
+    .compact .tile{border-radius:22px;content-visibility:auto;contain-intrinsic-size:auto 400px}
+    .compact .tx{padding:20px 14px 0}
+    .compact .eb{font-size:11px}
+    .compact .tn{font-size:17px;-webkit-line-clamp:2}
+    .compact .fn{font-size:12px}
+    .compact .acts{margin-top:12px;gap:6px 12px}
+    .compact .pill{height:30px;padding:0 14px;font-size:13px}
+    .compact .tile .ln{font-size:13px}
+    .compact .tile .art{margin:16px 12px 12px;border-radius:14px}
+    @media(max-width:1000px){.grid.compact{grid-template-columns:repeat(3,1fr)}}
+    @media(max-width:734px){.grid.compact{grid-template-columns:repeat(2,1fr);gap:12px}.compact .tn{font-size:15px}.compact .acts{flex-direction:column;gap:8px}.compact-hero{padding-top:92px}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.tile{opacity:1;transform:none}}
   </style>
 </head>
@@ -237,19 +284,34 @@
   {% set unn = flps|selectattr('needs_name')|list|length %}
   {% set inst = flps|selectattr('has_instrumental')|list|length %}
   {% set reqtotal = (request_counts.values()|sum) if request_counts else 0 %}
+  {% set home = '/drive' if all_page else '' %}
 
   <nav class="gnav" id="gnav">
     <div class="gin">
       <div class="part">a part of <a href="/">Vadrifts</a></div>
-      <div class="links"><a href="#projects">Projects</a><a href="#earn">Earn points</a><a href="#board">Top contributors</a></div>
+      <div class="links"><a href="#projects">Projects</a><a href="{{ home }}#earn">Earn points</a><a href="{{ home }}#board">Top contributors</a></div>
       <div class="gr">
-        <button class="gb" id="srchBtn" aria-label="Search"><svg class="i"><use href="#i-search"/></svg></button>
+        <div class="nsearch" id="nsearch" role="search">
+          <svg class="i"><use href="#i-search"/></svg>
+          <input type="text" id="nq" placeholder="Search for something" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="nsug" aria-autocomplete="list" aria-label="Search projects">
+          <kbd>/</kbd>
+          <div class="sgbox" id="nsug" role="listbox" hidden></div>
+        </div>
         {% if user %}<button class="gb me ring" style="--c:{{ user.rank.color }}" id="meBtn" aria-label="Account">{{ user.username[:1]|upper }}</button>
         {% else %}<button class="gb" id="loginBtn" aria-label="Log in"><svg class="i"><use href="#i-user"/></svg></button>{% endif %}
       </div>
     </div>
   </nav>
 
+  {% if all_page %}
+  <header class="hero compact-hero">
+    <div class="in" id="heroIn">
+      <h1>All projects.</h1>
+      <p class="sub">Every FL Studio project in the drive, in one place.</p>
+      <div class="cta"><a class="ln" href="/drive"><svg class="i" style="transform:rotate(180deg)"><use href="#i-chev"/></svg> Back to Drive</a></div>
+    </div>
+  </header>
+  {% else %}
   <header class="hero">
     <div class="in" id="heroIn">
       <div class="hl">
@@ -278,6 +340,7 @@
       <div class="float" aria-hidden="true"><div class="art" data-seed="hero-a"></div><div class="art" data-seed="hero-b"></div><div class="art" data-seed="hero-c"></div></div>
     </div>
   </header>
+  {% endif %}
 
   <section class="sec" id="projects">
     <div class="wrap">
@@ -297,7 +360,7 @@
         </select>
       </div>
 
-      <div class="grid" id="grid">
+      <div class="grid{% if all_page %} compact{% endif %}" id="grid">
         {% for flp in flps %}
         {% set rc = request_counts.get(flp.id, 0) %}
         <article class="tile" data-id="{{ flp.id }}" data-name="{{ (flp.display_name ~ ' ' ~ flp.filename)|lower }}" data-cat="{{ 'instrumental' if flp.has_instrumental else ('unnamed' if flp.needs_name else 'song') }}" data-requests="{{ rc }}">
@@ -310,16 +373,16 @@
               <button type="button" class="ln{% if flp.needs_name %} o{% endif %}" data-edit>{{ 'Name it' if flp.needs_name else 'Suggest an edit' }} <svg class="i"><use href="#i-chev"/></svg></button>
             </div>
           </div>
-          <a class="art" href="/drive/{{ flp.id }}" aria-label="Open {{ flp.display_name }}">{% if flp.cover %}<img src="{{ flp.cover }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</a>
+          <a class="art" href="/drive/{{ flp.id }}" aria-label="Open {{ flp.display_name }}">{% if flp.cover %}<img src="{{ flp.cover }}" alt="" width="500" height="500" loading="lazy" decoding="async" onerror="this.remove()">{% endif %}</a>
         </article>
         {% endfor %}
       </div>
       <div class="empty" id="empty"><b>No results.</b>Try a different search or filter.</div>
-      <button type="button" class="more" id="more">Show more</button>
+      <a class="more" id="more" href="/drive/all" hidden>View all</a>
     </div>
   </section>
 
-  {% if recent %}
+  {% if recent and not all_page %}
   <section class="feedsec">
     <div class="wrap">
       <h2>Latest contributions.</h2>
@@ -337,6 +400,7 @@
   </section>
   {% endif %}
 
+  {% if not all_page %}
   <section class="earn" id="earn">
     <div class="wrap">
       <h2>Earn IQ. Climb the ranks.</h2>
@@ -352,6 +416,8 @@
       <p class="small">Suggestions sit as pending IQ until reviewed. Rejected ones earn nothing, so only send the good stuff.</p>
     </div>
   </section>
+  {% endif %}
+
   <footer class="foot"><div class="wrap"><span>Names, covers and links are reviewed before they go live.</span><span>Wifiskeleton Drive is a part of <a href="/">Vadrifts</a>.</span></div></footer>
 
   <!-- suggestion modal -->
@@ -460,7 +526,9 @@
 
     /* ---------- list, filters, scroll reveal ---------- */
     var grid = $('#grid'), tiles = $$('.tile', grid), more = $('#more'), empty = $('#empty');
-    var PER = 12, shown = PER, cat = 'all', query = '', sort = 'def';
+    var ALL = {{ 'true' if all_page else 'false' }};
+    var PER = ALL ? Infinity : 12, shown = PER, cat = 'all', query = '', sort = 'def';
+    function qs() { var p = new URLSearchParams(), q = query.trim(); if (q) p.set('q', q); if (cat !== 'all') p.set('cat', cat); if (sort !== 'def') p.set('sort', sort); var s = p.toString(); return s ? '?' + s : ''; }
     var CAT = { all: 'all', instrumentals: 'instrumental', unnamed: 'unnamed' };
     tiles.forEach(function (t, i) { t.dataset.i = i; });
     var io = ('IntersectionObserver' in window) ? new IntersectionObserver(function (es) {
@@ -486,8 +554,10 @@
       });
       $('#count').textContent = list.length + (list.length === 1 ? ' project' : ' projects') + (cat !== 'all' || q ? ' found' : ' and counting');
       empty.style.display = list.length ? 'none' : 'block';
-      more.hidden = list.length <= shown;
-      more.textContent = 'Show more (' + (list.length - shown) + ')';
+      if (ALL && history.replaceState) history.replaceState(null, '', location.pathname + qs());
+      more.hidden = ALL || list.length <= shown;
+      more.href = '/drive/all' + qs();
+      more.textContent = 'View all ' + list.length + (cat !== 'all' || q ? ' results' : ' projects');
     }
     function reset() { shown = PER; render(); }
     function setCat(id) { cat = id; $$('#chips .chip').forEach(function (c) { c.classList.toggle('on', c.dataset.cat === id); }); reset(); }
@@ -496,8 +566,71 @@
     $$('[data-go]').forEach(function (b) { b.addEventListener('click', function () { setCat(b.dataset.go); $('#projects').scrollIntoView({ behavior: 'smooth' }); }); });
     $('#q').addEventListener('input', function () { query = this.value; reset(); });
     $('#sort').addEventListener('change', function () { sort = this.value; reset(); });
-    more.addEventListener('click', function () { shown += PER; render(); });
-    $('#srchBtn').addEventListener('click', function () { $('#projects').scrollIntoView({ behavior: 'smooth' }); setTimeout(function () { $('#q').focus(); }, 500); });
+    /* ---------- nav search: suggestions dropdown only, never filters the grid ---------- */
+    var nq = $('#nq'), nsug = $('#nsug'), nbox = $('#nsearch'), idx = null, cur = [], act = -1;
+    function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function buildIdx() {
+      idx = tiles.map(function (t, i) {
+        var img = $('.art img', t);
+        return { i: i, id: t.dataset.id, name: $('.tn', t).textContent.trim(), file: $('.fn', t).textContent.split('\u00a0')[0].trim(), key: t.dataset.name, cover: img ? img.getAttribute('src') : '' };
+      });
+    }
+    function suggest(raw) {
+      var q = raw.trim().toLowerCase(), toks = q.split(/\s+/);
+      if (!q) return [];
+      return idx.map(function (it) {
+        var n = it.name.toLowerCase(), s = 0;
+        if (n === q) s = 100;
+        else if (n.indexOf(q) === 0) s = 90;
+        else if (n.split(/[\s\-_.()]+/).some(function (w) { return w.indexOf(q) === 0; })) s = 80;
+        else if (n.indexOf(q) > -1) s = 70;
+        else if (it.key.indexOf(q) > -1) s = 60;
+        else if (toks.length > 1 && toks.every(function (t) { return it.key.indexOf(t) > -1; })) s = 50;
+        return { it: it, s: s };
+      }).filter(function (x) { return x.s; }).sort(function (a, b) { return (b.s - a.s) || (a.it.i - b.it.i); }).map(function (x) { return x.it; });
+    }
+    function hl(text, q) { var i = text.toLowerCase().indexOf(q); return i < 0 ? esc(text) : esc(text.slice(0, i)) + '<b>' + esc(text.slice(i, i + q.length)) + '</b>' + esc(text.slice(i + q.length)); }
+    function closeSug() { nsug.hidden = true; nq.setAttribute('aria-expanded', 'false'); nq.removeAttribute('aria-activedescendant'); act = -1; gnav.classList.remove('sf'); }
+    function drawSug() {
+      var raw = nq.value.trim(), q = raw.toLowerCase();
+      if (!q) { closeSug(); gnav.classList.add('sf'); return; }
+      if (!idx) buildIdx();
+      var all = suggest(raw), h = '';
+      cur = all.slice(0, 6); act = -1;
+      cur.forEach(function (it, n) {
+        h += '<a class="sg" role="option" id="sg' + n + '" href="/drive/' + encodeURIComponent(it.id) + '"><span class="th" data-id="' + esc(it.id) + '">' + (it.cover ? '<img src="' + esc(it.cover) + '" alt="" onerror="this.remove()">' : '') + '</span><span class="sgt"><span class="sgn">' + hl(it.name, q) + '</span><span class="sgm">' + esc(it.file) + '</span></span></a>';
+      });
+      if (!cur.length) h += '<div class="sg0">No matches for \u201c' + esc(raw) + '\u201d</div>';
+      else h += '<a class="sga" href="/drive/all?q=' + encodeURIComponent(raw) + '">See all ' + all.length + ' result' + (all.length === 1 ? '' : 's') + ' for \u201c' + esc(raw) + '\u201d</a>';
+      nsug.innerHTML = h;
+      $$('.th', nsug).forEach(function (el) { art(el, el.dataset.id); });
+      nsug.hidden = false; nq.setAttribute('aria-expanded', 'true');
+    }
+    function setAct(n) {
+      act = n;
+      $$('.sg', nsug).forEach(function (a, i) {
+        a.classList.toggle('on', i === n);
+        if (i === n) { a.scrollIntoView({ block: 'nearest' }); nq.setAttribute('aria-activedescendant', a.id); }
+      });
+    }
+    nq.addEventListener('input', drawSug);
+    nq.addEventListener('focus', function () { gnav.classList.add('sf'); if (nq.value.trim()) drawSug(); });
+    nq.addEventListener('keydown', function (e) {
+      var n = cur.length && !nsug.hidden ? cur.length : 0;
+      if (e.key === 'ArrowDown' && n) { e.preventDefault(); setAct((act + 1) % n); }
+      else if (e.key === 'ArrowUp' && n) { e.preventDefault(); setAct((act - 1 + n) % n); }
+      else if (e.key === 'Enter') {
+        e.preventDefault();
+        var v = nq.value.trim();
+        if (act > -1 && cur[act]) location.href = '/drive/' + encodeURIComponent(cur[act].id);
+        else if (v && ALL) { $('#q').value = v; query = v; shown = PER; render(); closeSug(); nq.blur(); $('#projects').scrollIntoView({ behavior: 'smooth' }); }
+        else if (v) location.href = '/drive/all?q=' + encodeURIComponent(v);
+      }
+      else if (e.key === 'Escape') { closeSug(); nq.blur(); }
+      else if (e.key === 'Tab') closeSug();
+    });
+    document.addEventListener('click', function (e) { if (!nbox.contains(e.target)) closeSug(); });
+    nbox.addEventListener('click', function () { if (document.activeElement !== nq) nq.focus(); });
 
     /* ---------- modals ---------- */
     var reqBack = $('#reqBack'), authBack = $('#authBack'), meBack = $('#meBack');
@@ -508,7 +641,7 @@
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') { close(reqBack); close(authBack); close(meBack); }
-      if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#srchBtn').click(); }
+      if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#nq').focus(); }
     });
     function pick(box, k) { $$('.chip', box).forEach(function (c) { c.classList.toggle('on', c.dataset.k === k); }); }
     function picked(box) { return $('.chip.on', box).dataset.k; }
@@ -566,6 +699,12 @@
     });
 
     window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
+    if (ALL) {
+      var P = new URLSearchParams(location.search), pq = P.get('q'), pc = P.get('cat'), ps = P.get('sort');
+      if (pq) { query = pq; $('#q').value = pq; }
+      if (ps) $$('#sort option').forEach(function (o) { if (o.value === ps) { sort = ps; $('#sort').value = ps; } });
+      if (pc) $$('#chips .chip').forEach(function (c) { if (c.dataset.cat === pc) { cat = pc; $$('#chips .chip').forEach(function (x) { x.classList.toggle('on', x === c); }); } });
+    }
     render();
   })();
   </script>
