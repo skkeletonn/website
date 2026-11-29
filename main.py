@@ -25,6 +25,7 @@ from scripts_data import scripts_data, process_script_data
 from flps_data import flps_data, FLP_CATEGORIES, process_flp_data, get_flp_by_id, FLP_DRIVE_FILE_ID
 from drive_ranks import DRIVE_RANKS, rank_info
 import flp_store
+import moderation
 import sys as _sys, os as _os
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'templates'))
 from projects_data import projects, project_categories, process_projects_data, get_spotlight_projects
@@ -68,6 +69,18 @@ app.secret_key = os.environ.get(
     "SECRET_KEY",
     os.environ.get("FLP_ADMIN_KEY", "wifiskeleton-drive-dev-secret") + "-drive",
 )
+
+# The owner account lives in env vars (set them in Render). It is created or
+# refreshed on every startup, so changing OWNER_PASSWORD + redeploying resets it.
+OWNER_USERNAME = (os.environ.get("OWNER_USERNAME") or "").strip()
+OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD") or ""
+if OWNER_USERNAME and OWNER_PASSWORD:
+    if len(OWNER_PASSWORD) < 10:
+        logging.getLogger(__name__).warning("OWNER_PASSWORD is short; use at least 10 characters.")
+    if not flp_store.ensure_owner(OWNER_USERNAME, OWNER_PASSWORD):
+        logging.getLogger(__name__).error("Could not create/refresh the owner account.")
+elif OWNER_USERNAME or OWNER_PASSWORD:
+    logging.getLogger(__name__).warning("Set both OWNER_USERNAME and OWNER_PASSWORD to enable the owner account.")
 
 GUILD_ID = os.environ.get("DISCORD_GUILD_ID", "1241797935100989594")
 
@@ -1701,6 +1714,46 @@ def _login_required_api():
     return user, None, None
 
 
+def _is_owner(user):
+    return bool(user and user.get("role") == "owner")
+
+
+def _admin_authorized(key):
+    """The owner (logged in) or anyone holding the legacy FLP_ADMIN_KEY."""
+    if _is_owner(_current_user()):
+        return True
+    if not DRIVE_ADMIN_KEY:
+        return False
+    return secrets.compare_digest((key or "").encode("utf-8"), DRIVE_ADMIN_KEY.encode("utf-8"))
+
+
+def _apply_request(req):
+    """Make an approved request live and pay the requester. Returns (override, bonus)."""
+    flp_id = req["flp_id"]
+    override = {}
+    if req["kind"] == "name":
+        override["name"] = req["value"]
+    elif req["kind"] == "cover":
+        override["cover"] = req["value"]
+    elif req["kind"] == "soundcloud":
+        override["soundcloud"] = req["value"]
+        try:
+            art = _soundcloud_artwork(req["value"])
+            if art:
+                override["cover"] = art
+        except Exception as e:
+            logger.warning(f"SoundCloud artwork fetch failed: {e}")
+    flp_store.save_override(flp_id, override)
+    # Accepted suggestion pays its listed IQ plus a 10 IQ approval bonus. The
+    # owner's own edits earn nothing (no farming your own leaderboard).
+    bonus = 0
+    uid = req.get("user_uid")
+    if uid and not _is_owner(flp_store.get_user(uid)):
+        bonus = int(req.get("points") or 0) + 10
+        flp_store.award_points(uid, bonus)
+    return override, bonus
+
+
 _KIND_LABEL = {"name": "Name", "cover": "Cover", "soundcloud": "SoundCloud"}
 
 
@@ -1745,6 +1798,8 @@ def _user_ctx(names):
         return None
     reqs = flp_store.list_requests(user_uid=u["uid"])
     u["rank"] = rank_info(u["points"])
+    u["is_owner"] = _is_owner(u)
+    u["unread"] = flp_store.count_unread(u["uid"])
     u["summary"] = _contrib_summary(reqs)
     u["activity"] = _decorate_requests(reqs[:5], names)
     return u
@@ -1761,7 +1816,7 @@ def _render_drive(all_page=False):
             counts[req.get("flp_id")] += 1
         names = {f["id"]: f["display_name"] for f in flps}
         recent = _decorate_requests([r for r in all_reqs if r.get("status") == "approved"][:6], names)
-        leaderboard = [dict(r, rank=rank_info(r["points"])) for r in flp_store.get_leaderboard(limit=10)]
+        leaderboard = [dict(r, rank=rank_info(r["points"])) for r in flp_store.get_leaderboard(limit=50)]
         html_content = render_template(
             'drive.html',
             flps=flps,
@@ -1963,12 +2018,12 @@ def _parse_drive_confirm(html):
 
 @app.route('/api/drive/request', methods=['POST'])
 def submit_drive_request():
-    if not SUGGESTION_WEBHOOK_URL:
-        return jsonify({"ok": False, "error": "Requests are not configured on the server."}), 503
-
     user, err_resp, err_status = _login_required_api()
     if err_resp:
         return err_resp, err_status
+
+    if not SUGGESTION_WEBHOOK_URL and not _is_owner(user):
+        return jsonify({"ok": False, "error": "Requests are not configured on the server."}), 503
 
     data = request.get_json(silent=True) or {}
     flp_id = (data.get("flp_id") or "").strip()
@@ -1985,9 +2040,28 @@ def submit_drive_request():
     if len(value) > 500:
         return jsonify({"ok": False, "error": "That value is too long (500 chars max)."}), 400
 
+    # Moderation: slurs, malicious/off-allowlist links, and kind-specific URL checks.
+    value, why = moderation.check_request_value(kind, value)
+    if why:
+        return jsonify({"ok": False, "error": why}), 400
+    if notes:
+        ok, why = moderation.check_free_text(notes, "Your notes")
+        if not ok:
+            return jsonify({"ok": False, "error": why}), 400
+
     flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides())
     if not flp:
         return jsonify({"ok": False, "error": "FLP not found."}), 404
+
+    # The owner does not wait for review: the change goes live immediately.
+    if _is_owner(user):
+        rid = flp_store.add_request(flp_id, kind, value, notes, user["uid"], user["username"], 0)
+        if rid is None:
+            return jsonify({"ok": False, "error": "Could not save the request."}), 500
+        flp_store.set_request_status(rid, "approved")
+        _apply_request({"id": rid, "flp_id": flp_id, "kind": kind, "value": value,
+                        "user_uid": user["uid"], "points": 0})
+        return jsonify({"ok": True, "applied": True, "points": 0, "request_id": rid})
 
     ip = _drive_client_ip()
     now = time.time()
@@ -2016,7 +2090,7 @@ def submit_drive_request():
     try:
         r = requests.post(
             SUGGESTION_WEBHOOK_URL,
-            json={"username": "vadrifts", "embeds": [embed]},
+            json={"username": "vadrifts", "embeds": [embed], "allowed_mentions": {"parse": []}},
             timeout=8,
         )
         if r.status_code >= 300:
@@ -2031,6 +2105,12 @@ def submit_drive_request():
     )
     if rid is None:
         return jsonify({"ok": False, "error": "Could not save the request."}), 500
+
+    # Tell the owner there is something to review.
+    for owner_uid in flp_store.get_owner_uids():
+        flp_store.add_notification(
+            owner_uid, "suggestion", f"New {meta['label'].title()} suggestion",
+            f"{user['username']} on {flp['display_name']}: {value[:140]}", "/drive/admin")
 
     # IQ is earned when an admin approves the suggestion (see drive_admin_decide),
     # so a pending suggestion is worth nothing until it is accepted.
@@ -2061,6 +2141,11 @@ def drive_register():
     data = request.get_json(silent=True) or {}
     username = (data.get("username") or "").strip()
     password = (data.get("password") or "")
+    if OWNER_USERNAME and username.lower() == OWNER_USERNAME.lower():
+        return jsonify({"ok": False, "error": "That username is taken."}), 400
+    ok, why = moderation.check_username(username)
+    if not ok:
+        return jsonify({"ok": False, "error": why}), 400
     user, err = flp_store.register_user(username, password)
     if err:
         return jsonify({"ok": False, "error": err}), 400
@@ -2086,21 +2171,52 @@ def drive_logout():
     return jsonify({"ok": True})
 
 
+@app.route('/api/drive/notifications')
+def drive_notifications_route():
+    user = _current_user()
+    if not user:
+        return jsonify({"ok": True, "logged_in": False, "unread": 0, "items": []})
+    items = [{
+        "id": n["id"], "kind": n["kind"], "title": n["title"], "body": n["body"] or "",
+        "link": n["link"] or "", "read": bool(n["read"]),
+        "when": _fmt_date(n["created_at"], "%b %d, %H:%M"),
+    } for n in flp_store.list_notifications(user["uid"], 30)]
+    return jsonify({"ok": True, "logged_in": True, "unread": flp_store.count_unread(user["uid"]), "items": items})
+
+
+@app.route('/api/drive/notifications/read', methods=['POST'])
+def drive_notifications_read_route():
+    user = _current_user()
+    if not user:
+        return jsonify({"ok": False, "error": "Log in first."}), 401
+    flp_store.mark_notifications_read(user["uid"])
+    return jsonify({"ok": True})
+
+
 DRIVE_ADMIN_KEY = os.environ.get("FLP_ADMIN_KEY", "")
 
 
 @app.route('/drive/admin')
 def drive_admin_page():
-    if not DRIVE_ADMIN_KEY:
+    if not DRIVE_ADMIN_KEY and not _is_owner(_current_user()):
         return jsonify({"error": "Drive admin is not configured."}), 404
-    provided = request.args.get("key", "")
-    if provided != DRIVE_ADMIN_KEY:
+    if not _admin_authorized(request.args.get("key", "")):
         return render_template('drive_admin.html', authorized=False)
     overrides = flp_store.get_overrides()
     drive_ids = flp_store.get_drive_file_ids()
     flps = process_flp_data(flps_data, overrides, drive_ids)
-    pending = flp_store.list_requests(status="pending")
-    approved = flp_store.list_requests(status="approved")
+    by_id = {f["id"]: f for f in flps}
+
+    def _decorate(reqs):
+        out = []
+        for r in reqs:
+            f = by_id.get(r.get("flp_id")) or {}
+            out.append(dict(r, flp_name=f.get("display_name") or r.get("flp_id"),
+                            flp_filename=f.get("filename") or ""))
+        return out
+
+    pending = _decorate(flp_store.list_requests(status="pending"))
+    approved = _decorate(flp_store.list_requests(status="approved"))
     html_content = render_template(
         'drive_admin.html',
         authorized=True,
@@ -2108,20 +2224,20 @@ def drive_admin_page():
         pending=pending,
         approved=approved,
         request_kinds=DRIVE_REQUEST_KINDS,
+        is_owner=_is_owner(_current_user()),
     )
     return inject_meta_tags(html_content, DRIVE_ADMIN_META_TAGS)
 
 
 @app.route('/api/drive/admin/decide', methods=['POST'])
 def drive_admin_decide():
-    if not DRIVE_ADMIN_KEY:
-        return jsonify({"ok": False, "error": "Drive admin is not configured."}), 404
     data = request.get_json(silent=True) or {}
-    if (data.get("key") or "") != DRIVE_ADMIN_KEY:
-        return jsonify({"ok": False, "error": "Invalid admin key."}), 403
+    if not _admin_authorized(data.get("key")):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
 
     rid = data.get("request_id")
     decision = data.get("decision")
+    reason = (data.get("reason") or "").strip()[:300]
     if decision not in ("approve", "reject"):
         return jsonify({"ok": False, "error": "Invalid decision."}), 400
 
@@ -2131,39 +2247,30 @@ def drive_admin_decide():
         return jsonify({"ok": False, "error": "Request not found or already handled."}), 404
 
     flp_store.set_request_status(rid, "approved" if decision == "approve" else "rejected")
+    flp = get_flp_by_id(flps_data, req["flp_id"], flp_store.get_overrides(), flp_store.get_drive_file_ids())
+    flp_name = (flp or {}).get("display_name") or req["flp_id"]
+    label = _KIND_LABEL.get(req["kind"], req["kind"]).lower()
 
     if decision == "approve":
-        flp_id = req["flp_id"]
-        override = {}
-        if req["kind"] == "name":
-            override["name"] = req["value"]
-        elif req["kind"] == "cover":
-            override["cover"] = req["value"]
-        elif req["kind"] == "soundcloud":
-            override["soundcloud"] = req["value"]
-            try:
-                art = _soundcloud_artwork(req["value"])
-                if art:
-                    override["cover"] = art
-            except Exception as e:
-                logger.warning(f"SoundCloud artwork fetch failed: {e}")
-        flp_store.save_override(flp_id, override)
-        # Accepted suggestion pays its listed IQ plus a 10 IQ approval bonus.
-        bonus = int(req.get("points") or 0) + 10
+        override, bonus = _apply_request(req)
         if req.get("user_uid"):
-            flp_store.award_points(req["user_uid"], bonus)
+            flp_store.add_notification(
+                req["user_uid"], "accepted", f"Your {label} suggestion was accepted",
+                f"{flp_name}" + (f" · +{bonus} IQ" if bonus else ""), f"/drive/{req['flp_id']}")
         return jsonify({"ok": True, "applied": override, "bonus": bonus})
 
+    if req.get("user_uid"):
+        flp_store.add_notification(
+            req["user_uid"], "rejected", f"Your {label} suggestion wasn't accepted",
+            f"{flp_name}" + (f" · {reason}" if reason else ""), f"/drive/{req['flp_id']}")
     return jsonify({"ok": True})
 
 
 @app.route('/api/drive/admin/override', methods=['POST'])
 def drive_admin_override():
-    if not DRIVE_ADMIN_KEY:
-        return jsonify({"ok": False, "error": "Drive admin is not configured."}), 404
     data = request.get_json(silent=True) or {}
-    if (data.get("key") or "") != DRIVE_ADMIN_KEY:
-        return jsonify({"ok": False, "error": "Invalid admin key."}), 403
+    if not _admin_authorized(data.get("key")):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
 
     flp_id = (data.get("flp_id") or "").strip()
     flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides())
@@ -2179,6 +2286,8 @@ def drive_admin_override():
         override["soundcloud"] = (data.get("soundcloud") or "").strip() or None
     if "has_instrumental" in data:
         override["has_instrumental"] = bool(data.get("has_instrumental"))
+    if "verified" in data:
+        override["verified"] = bool(data.get("verified"))
     if not override:
         return jsonify({"ok": False, "error": "Nothing to change."}), 400
 
@@ -2188,11 +2297,9 @@ def drive_admin_override():
 
 @app.route('/api/drive/admin/override/delete', methods=['POST'])
 def drive_admin_override_delete():
-    if not DRIVE_ADMIN_KEY:
-        return jsonify({"ok": False, "error": "Drive admin is not configured."}), 404
     data = request.get_json(silent=True) or {}
-    if (data.get("key") or "") != DRIVE_ADMIN_KEY:
-        return jsonify({"ok": False, "error": "Invalid admin key."}), 403
+    if not _admin_authorized(data.get("key")):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
     flp_id = (data.get("flp_id") or "").strip()
     flp_store.delete_override(flp_id)
     return jsonify({"ok": True})
@@ -2212,11 +2319,9 @@ def drive_admin_import_ids():
     Matches filenames case-insensitively against the catalog. Existing mappings
     are replaced. Returns how many were matched vs. skipped.
     """
-    if not DRIVE_ADMIN_KEY:
-        return jsonify({"ok": False, "error": "Drive admin is not configured."}), 404
     data = request.get_json(silent=True) or {}
-    if (data.get("key") or "") != DRIVE_ADMIN_KEY:
-        return jsonify({"ok": False, "error": "Invalid admin key."}), 403
+    if not _admin_authorized(data.get("key")):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
 
     raw = (data.get("text") or "").strip()
     if not raw:
