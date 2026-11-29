@@ -1750,39 +1750,37 @@ def _user_ctx(names):
     return u
 
 
-@app.route('/drive')
-def drive_page():
-    try:
-        overrides = flp_store.get_overrides()
-        drive_ids = flp_store.get_drive_file_ids()
-        flps = process_flp_data(flps_data, overrides, drive_ids)
-        all_reqs = flp_store.list_requests()
-        counts = defaultdict(int)
-        for req in all_reqs:
-            counts[req.get("flp_id")] += 1
-        names = {f["id"]: f["display_name"] for f in flps}
-        recent = _decorate_requests([r for r in all_reqs if r.get("status") == "approved"][:6], names)
-        leaderboard = [dict(r, rank=rank_info(r["points"])) for r in flp_store.get_leaderboard(limit=10)]
-        html_content = render_template(
-            'drive.html',
-            flps=flps,
-            categories=FLP_CATEGORIES,
-            drive_file_id=FLP_DRIVE_FILE_ID,
-            request_counts=dict(counts),
-            leaderboard=leaderboard,
-            recent=recent,
-            ranks=DRIVE_RANKS,
-            user=_user_ctx(names),
-        )
-        return inject_meta_tags(html_content, DRIVE_META_TAGS)
-    except Exception as e:
-        logger.error(f"drive.html render failed: {e}")
-        return jsonify({"error": "Drive not found"}), 404
-
-
-@app.route('/drive/u/<username>')
-def drive_profile_page(username):
-    target = flp_store.get_user_by_username(username)
+-@app.route('/drive')
+-def drive_page():
++def _render_drive(all_page=False):
+     try:
+         overrides = flp_store.get_overrides()
+         drive_ids = flp_store.get_drive_file_ids()
+@@ -1773,6 +1772,7 @@
+             recent=recent,
+             ranks=DRIVE_RANKS,
+             user=_user_ctx(names),
++            all_page=all_page,
+         )
+         return inject_meta_tags(html_content, DRIVE_META_TAGS)
+     except Exception as e:
+@@ -1780,6 +1780,16 @@
+         return jsonify({"error": "Drive not found"}), 404
+ 
+ 
++@app.route('/drive')
++def drive_page():
++    return _render_drive()
++
++
++@app.route('/drive/all')
++def drive_all_page():
++    return _render_drive(all_page=True)
++
++
+ @app.route('/drive/u/<username>')
+ def drive_profile_page(username):
+     target = flp_store.get_user_by_username(username)
     if not target:
         return jsonify({"error": "User not found"}), 404
     flps = process_flp_data(flps_data, flp_store.get_overrides(), flp_store.get_drive_file_ids())
