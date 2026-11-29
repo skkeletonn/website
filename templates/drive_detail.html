@@ -74,6 +74,8 @@
     .dl-btn svg { width: 16px; height: 16px; }
     .drive-link { font-size: 13px; color: var(--muted); font-weight: 600; text-decoration: none; }
     .drive-link:hover { color: var(--text); text-decoration: underline; }
+    .btn.google { display: inline-flex; align-items: center; justify-content: center; gap:8px; margin-top:12px; background:#fff; color:#1f1f1f; border:1px solid var(--border); }
+    .btn.google:hover { background:#f7f7f8; }
 <body>
   {% include '_navbar.html' %}
 
@@ -247,7 +249,7 @@
         {% endif %}
       </div>
       {% if not user %}
-      <div class="login-prompt">Log in to improve this FLP and earn IQ.<br><a class="btn primary" href="/drive">Log in / Register</a></div>
+      <div class="login-prompt">Log in to improve this FLP and earn IQ.<br><a class="btn primary" href="/drive">Log in / Register</a>{% if google_auth_enabled %}<br><a class="btn google" href="/drive/auth/google">Sign in with Google</a>{% endif %}</div>
       {% endif %}
     </div>
 
@@ -386,5 +388,6 @@
       });
     })();
   </script>
+{% if user %}{% include '_profile_edit.html' %}{% endif %}
 </body>
 </html>
