@@ -333,3 +333,80 @@ def check_request_value(kind, value):
     if not ok:
         return None, why
     return value, None
+
+
+# --------------------------------------------------------------------------
+# Profiles: linked accounts and look-alike display names
+# --------------------------------------------------------------------------
+
+# platform -> (label, hostnames that count as that platform)
+PROFILE_PLATFORMS = {
+    "soundcloud": ("SoundCloud", {"soundcloud.com", "m.soundcloud.com", "on.soundcloud.com"}),
+    "youtube":    ("YouTube",    {"youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}),
+    "spotify":    ("Spotify",    {"open.spotify.com"}),
+    "twitter":    ("X",          {"twitter.com", "x.com", "mobile.twitter.com"}),
+    "instagram":  ("Instagram",  {"instagram.com"}),
+    "tiktok":     ("TikTok",     {"tiktok.com", "vm.tiktok.com"}),
+    "twitch":     ("Twitch",     {"twitch.tv", "m.twitch.tv"}),
+    "github":     ("GitHub",     {"github.com"}),
+}
+
+
+def names_clash(a, b):
+    """True if two names are the same once look-alikes are collapsed."""
+    ca, cb = _canon(a), _canon(b)
+    return bool(ca) and ca == cb
+
+
+def check_profile_link(platform, value, is_owner=False):
+    """Validate one linked account. Returns (cleaned_url, error).
+
+    The link has to be on that platform's own domain, and the account name in it
+    can't be a slur or imitate a protected name (so nobody can link themselves to
+    a fake Wifiskeleton / skel archive SoundCloud). The owner is exempt from the
+    impersonation check because the real accounts are theirs.
+    """
+    if platform not in PROFILE_PLATFORMS:
+        return None, "Unknown account type."
+    label, hosts = PROFILE_PLATFORMS[platform]
+    value = (value or "").strip()
+    if not value:
+        return "", None
+    if len(value) > 200:
+        return None, f"That {label} link is too long."
+    try:
+        p = urlparse(value if "://" in value else "https://" + value)
+    except ValueError:
+        return None, f"That isn't a valid {label} link."
+    host = (p.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if p.scheme not in ("http", "https") or p.username or p.port or host not in hosts:
+        return None, f"Use a link to your {label} profile."
+    segs = [x for x in p.path.split("/") if x]
+    if not segs:
+        return None, f"Use a link to your {label} profile, not the {label} homepage."
+    handle = segs[0].lstrip("@")
+    if platform in ("youtube",) and segs[0] in ("channel", "c", "user") and len(segs) > 1:
+        handle = segs[1]
+    if platform == "spotify" and segs[0] in ("user", "artist") and len(segs) > 1:
+        handle = segs[1]
+    if has_slur(handle, strict=True) or has_slur(p.path, strict=True):
+        return None, "That link isn't allowed."
+    if not is_owner and is_impersonation(handle):
+        return None, "That account name is reserved."
+    path = "/" + "/".join(segs)
+    return f"https://{host}{path}", None
+
+
+def check_links_dict(links, is_owner=False):
+    """Validate {platform: url}. Returns (clean_dict, error)."""
+    clean = {}
+    for platform, value in (links or {}).items():
+        url, why = check_profile_link(platform, value, is_owner)
+        if why:
+            return None, why
+        if url:
+            clean[platform] = url
+    return clean, None
+
