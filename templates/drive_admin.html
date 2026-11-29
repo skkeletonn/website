@@ -96,6 +96,10 @@
     .mod-flag.flag:hover{background:rgba(227,0,0,.18)}
     .mod-flag.clear{background:#fff;border:1px solid var(--line);color:var(--text)}
     .mod-flag.clear:hover{background:var(--gray)}
+    .mod-flag.good{background:rgba(29,138,58,.12);color:var(--green)}
+    .mod-flag.good:hover{background:rgba(29,138,58,.2)}
+    .mod-flag.bad{background:rgba(227,0,0,.1);color:var(--red)}
+    .mod-flag.bad:hover{background:rgba(227,0,0,.18)}
     .mod-badge{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:99px;background:rgba(227,0,0,.1);color:var(--red);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 
     .import-area textarea{width:100%;min-height:130px;padding:14px 16px;background:#fff;border:1px solid var(--line);border-radius:12px;font-size:14px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;outline:0;resize:vertical;letter-spacing:-.01em}
@@ -244,16 +248,38 @@
 
     <div class="section">
       <h2><svg class="i" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.7 3.86a2 2 0 0 0-3.4 0z"/></svg> Avatar moderation</h2>
-      <div class="sub">Flag a profile picture to hide it (a neutral placeholder shows instead). Auto-flagged images need a manual check.</div>
+      <div class="sub">New profile pictures are hidden until you approve them. Flag any picture to hide it (a neutral placeholder shows instead).</div>
+      {% set pending = users_mod | selectattr('has_avatar') | selectattr('avatar_approved', 'equalto', false) | list %}
+      {% if pending %}
+      <div class="mod-sub" style="font-size:12px;font-weight:600;color:var(--sec);text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px">Pending approval ({{ pending|length }})</div>
+      {% for u in pending %}
+      <div class="mod-row" data-u="{{ u.username }}">
+        <div class="mod-av">{% if u.avatar_url %}<img src="{{ u.avatar_url }}" alt="">{% else %}{{ u.username[:1]|upper }}{% endif %}</div>
+        <div class="mod-info">
+          <b>{{ u.username }}</b>
+          <span>{{ u.points }} IQ{% if u.flagged %} · <span class="flag-reason">auto-flagged{% if u.reason %} — {{ u.reason }}{% endif %}</span>{% endif %} · waiting to show</span>
+        </div>
+        <button class="mod-flag good" data-approve="{{ u.username }}" data-val="1">
+          <svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+          Approve
+        </button>
+        <button class="mod-flag bad" data-approve="{{ u.username }}" data-val="0">
+          <svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          Reject
+        </button>
+      </div>
+      {% endfor %}
+      {% endif %}
+      <div class="mod-sub" style="font-size:12px;font-weight:600;color:var(--sec);text-transform:uppercase;letter-spacing:.05em;margin:14px 0 10px">All accounts</div>
       <div id="modList">
         {% for u in users_mod %}
         <div class="mod-row" data-u="{{ u.username }}">
           <div class="mod-av">{% if u.avatar_url %}<img src="{{ u.avatar_url }}" alt="">{% else %}{{ u.username[:1]|upper }}{% endif %}</div>
           <div class="mod-info">
             <b>{{ u.username }}{% if u.role == 'owner' %} <span style="color:var(--btn);font-weight:600">· owner</span>{% endif %}</b>
-            <span>{{ u.points }} IQ{% if u.flagged %} · <span class="flag-reason">flagged{% if u.reason %} — {{ u.reason }}{% endif %}</span>{% endif %}</span>
+            <span>{{ u.points }} IQ{% if u.has_avatar %}{% if u.avatar_approved %} · approved{% else %} · pending{% endif %}{% endif %}{% if u.flagged %} · <span class="flag-reason">flagged{% if u.reason %} — {{ u.reason }}{% endif %}</span>{% endif %}</span>
           </div>
-          {% if u.role != 'owner' %}
+          {% if u.role != 'owner' and u.has_avatar %}
           <button class="mod-flag {% if u.flagged %}clear{% else %}flag{% endif %}" data-mod="{{ 1 if u.flagged else 0 }}">
             <svg class="i" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.7 3.86a2 2 0 0 0-3.4 0z"/></svg>
             {{ 'Show picture' if u.flagged else 'Hide picture' }}
@@ -378,6 +404,21 @@
             .catch(function () { toast('Network error.', true); btn.disabled = false; });
         });
       });
+
+      // avatar moderation: approve / reject a pending picture
+      document.querySelectorAll('[data-approve]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var username = btn.dataset.approve;
+          var approved = btn.dataset.val === '1';
+          btn.disabled = true;
+          post('/api/drive/avatar/approve', { username: username, approved: approved })
+            .then(function (res) {
+              if (res.j.ok) { toast(approved ? 'Picture approved.' : 'Picture rejected.'); setTimeout(function () { location.reload(); }, 800); }
+              else { toast(res.j.error || 'Failed.', true); btn.disabled = false; }
+            })
+            .catch(function () { toast('Network error.', true); btn.disabled = false; });
+        });
+      });
     })();
   </script>
 <script>
@@ -454,5 +495,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a622ae54de971bee',t:'MTc5NTk2NjUxMw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a622ae54de971bee',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623068d3bb72a09',t:'MTc5NTk3MDEyNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623068d3bb72a09',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
