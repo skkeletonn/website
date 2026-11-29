@@ -598,6 +598,12 @@
       t.classList.toggle('bad', !!bad); t.classList.add('show');
       clearTimeout(tt); tt = setTimeout(function () { t.classList.remove('show'); }, 3200);
     }
+    // Google sign-in bounced back because the captcha didn't verify - tell
+    // the user instead of looking like a random page refresh.
+    if (/[?&]auth_error=captcha/.test(location.search)) {
+      toast('Captcha verification failed - solve the challenge, then sign in again.', true);
+      history.replaceState(null, '', location.pathname);
+    }
 
     /* ---------- nav + hero scroll ---------- */
     var gnav = $('#gnav'), heroIn = $('#heroIn');
@@ -758,7 +764,17 @@
     function open(el) { el.classList.add('open'); $$('.pbar i', el).forEach(function (i) { i.style.width = '0'; setTimeout(function () { i.style.width = i.dataset.pct + '%'; }, 150); }); }
     function close(el) { if (el) el.classList.remove('open'); }
     $$('.back').forEach(function (b) {
-      b.addEventListener('click', function (e) { if (e.target === b || e.target.closest('[data-close]')) close(b); });
+      // Dismiss on mousedown that STARTS on the backdrop (or the close
+      // button). A click that merely ENDS on the backdrop after dragging a
+      // text selection out of an input started on the input, so it won't
+      // close the modal - accidental background clicks during selection are
+      // no longer fatal.
+      b.addEventListener('mousedown', function (e) {
+        if (e.target !== b && !e.target.closest('[data-close]')) return;
+        var sel = window.getSelection && window.getSelection();
+        if (sel && !sel.isCollapsed && sel.toString().length > 0) return;
+        close(b);
+      });
     });
     function closeMenus() { close(meMenu); close(noteBack); }
     document.addEventListener('click', function (e) {
@@ -1049,5 +1065,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a624bc84ba963bac',t:'MTc5NTk4ODA2Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a624bc84ba963bac',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a624c7894d1e9af0',t:'MTc5NTk4ODUxNw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a624c7894d1e9af0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
