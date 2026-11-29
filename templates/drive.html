@@ -35,7 +35,7 @@
     .links{display:flex;gap:40px}
     .links a{color:rgba(0,0,0,.8);transition:color .2s}
     .links a:hover{color:#000}
-    .gr{display:flex;align-items:center;gap:8px}
+    .gr{display:flex;align-items:center;gap:8px;position:relative}
     .gb{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-size:19px;color:rgba(0,0,0,.8);transition:background .2s}
     .gb:hover{background:rgba(0,0,0,.06)}
     .gb.me{background:var(--btn);color:#fff;font-size:16px;font-weight:600}
@@ -189,6 +189,24 @@
     .back.open{opacity:1;visibility:visible}
     .modal{position:relative;width:100%;max-width:460px;max-height:92vh;overflow:auto;background:#fff;border-radius:22px;padding:38px 32px 28px;box-shadow:0 40px 100px rgba(0,0,0,.3);transform:translateY(30px) scale(.94);transition:transform .6s var(--ease)}
     .back.open .modal{transform:none}
+
+    /* account dropdown menu */
+    .memenu{position:absolute;top:calc(100% + 12px);right:0;z-index:210;width:280px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:8px;box-shadow:0 30px 70px rgba(0,0,0,.22);opacity:0;visibility:hidden;transform:translateY(-8px) scale(.97);transform-origin:top right;transition:opacity .22s,transform .22s,visibility .22s}
+    .memenu.open{opacity:1;visibility:visible;transform:none}
+    .memenu::before{content:"";position:absolute;top:-6px;right:22px;width:12px;height:12px;background:#fff;border-left:1px solid var(--line);border-top:1px solid var(--line);transform:rotate(45deg)}
+    .mm-head{display:flex;align-items:center;gap:11px;padding:10px 10px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+    .mm-head .gb{width:40px;height:40px;font-size:17px;margin:0}
+    .mm-head .gb.me.ring{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--c)}
+    .mm-info{min-width:0}
+    .mm-info b{display:block;font:600 15px var(--font);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .mm-info span{font-size:12px;color:var(--sec)}
+    .mm-item{display:flex;align-items:center;gap:11px;width:100%;padding:10px 12px;border-radius:12px;font-size:15px;color:var(--text);text-align:left;transition:background .15s}
+    .mm-item svg{width:17px;height:17px;color:var(--sec)}
+    .mm-item:hover{background:var(--gray)}
+    .mm-sep{height:1px;background:var(--line);margin:6px 10px}
+    .mm-out{color:var(--red)}
+    .mm-out svg{color:var(--red)}
+    .mm-out:hover{background:#fff5f5}
     .cl{position:absolute;right:14px;top:14px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:#e8e8ed;color:var(--sec);font-size:16px;transition:background .2s}
     .cl:hover{background:#dcdce1}
     .modal h3{font:700 30px/1.1 var(--font);letter-spacing:-.035em;text-align:center}
@@ -493,30 +511,31 @@
   </div>
 
   {% if user %}
-  <div class="back" id="meBack">
-    <div class="modal" role="dialog" aria-modal="true" aria-label="Account" style="--c:{{ user.rank.color }}">
-      <button class="cl" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
-      <div class="who"><div class="gb me ring">{% if user.avatar_url %}<img class="gbi" src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</div><h3>{{ user.shown_name }}</h3>{% if user.display_name %}<p class="handle">@{{ user.username }}</p>{% endif %}<span class="rkp">{{ user.rank.name }}</span></div>
-      <div class="iq">{{ user.points }}<span>IQ</span>{% if user.summary.pending_pts %}<small>+{{ user.summary.pending_pts }} IQ pending review</small>{% endif %}</div>
-      {% if user.rank.next %}
-      <div class="pbar"><i data-pct="{{ user.rank.pct }}"></i></div>
-      <p class="hint">{{ user.rank.to_next }} IQ to {{ user.rank.next }}</p>
-      {% else %}<p class="hint">You reached the top rank.</p>{% endif %}
-      <div class="mini">
-        <div><b>{{ user.summary.approved }}</b><span>Approved</span></div>
-        <div><b>{{ user.summary.pending }}</b><span>Pending</span></div>
-        <div><b>{{ (user.summary.rate ~ '%') if user.summary.rate is not none else '—' }}</b><span>Accepted</span></div>
+  <div class="memenu" id="meMenu" role="menu" aria-label="Account menu">
+    <div class="mm-head">
+      <div class="gb me ring" style="--c:{{ user.rank.color }}">{% if user.avatar_url %}<img class="gbi" src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</div>
+      <div class="mm-info">
+        <b>{{ user.shown_name }}</b>
+        <span>{{ user.points }} IQ · {{ user.rank.name }}</span>
       </div>
-      {% if user.activity %}
-      <div class="act4"><h4>Recent activity</h4>
-        {% for a in user.activity %}<div class="ar"><span><b>{{ a.kind_label }}</b> · {{ a.flp_name }}</span><em class="st {{ a.status }}">{{ a.status|capitalize }}</em></div>{% endfor %}
-      </div>
-      {% endif %}
-      {% if user.is_owner %}<a class="full" href="/drive/admin">Open admin (owner)</a>{% endif %}
-      <button type="button" class="full" id="editProfileBtn">Edit profile</button>
-      <a class="full out" style="color:var(--btn)" href="/drive/u/{{ user.username|urlencode }}">View profile</a>
-      <button class="full out" id="logoutBtn">Sign out</button>
     </div>
+    <a class="mm-item" role="menuitem" href="/drive/u/{{ user.username|urlencode }}" id="mmProfile">
+      <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6"/></svg>
+      Profile
+    </a>
+    <button class="mm-item" role="menuitem" type="button" id="mmSettings">
+      <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>
+      Settings
+    </button>
+    {% if user.is_owner %}<a class="mm-item" role="menuitem" href="/drive/admin" id="mmAdmin">
+      <svg class="i" viewBox="0 0 24 24"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-7l-2-2H5a2 2 0 0 0-2 2z"/></svg>
+      Admin
+    </a>{% endif %}
+    <div class="mm-sep"></div>
+    <button class="mm-item mm-out" role="menuitem" type="button" id="mmLogout">
+      <svg class="i" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+      Sign out
+    </button>
   </div>
   {% endif %}
 
@@ -720,14 +739,18 @@
     }
 
     /* ---------- modals ---------- */
-    var reqBack = $('#reqBack'), authBack = $('#authBack'), meBack = $('#meBack'), noteBack = $('#noteBack');
+    var reqBack = $('#reqBack'), authBack = $('#authBack'), noteBack = $('#noteBack'), meMenu = $('#meMenu');
     function open(el) { el.classList.add('open'); $$('.pbar i', el).forEach(function (i) { i.style.width = '0'; setTimeout(function () { i.style.width = i.dataset.pct + '%'; }, 150); }); }
     function close(el) { if (el) el.classList.remove('open'); }
     $$('.back').forEach(function (b) {
       b.addEventListener('click', function (e) { if (e.target === b || e.target.closest('[data-close]')) close(b); });
     });
+    function closeMenus() { close(meMenu); }
+    document.addEventListener('click', function (e) {
+      if (meMenu && meMenu.classList.contains('open') && !meMenu.contains(e.target) && !$('#meBtn').contains(e.target)) closeMenus();
+    });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { close(reqBack); close(authBack); close(meBack); close(noteBack); }
+      if (e.key === 'Escape') { close(reqBack); close(authBack); close(noteBack); closeMenus(); }
       if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#nq').focus(); }
     });
     function pick(box, k) { $$('.chip', box).forEach(function (c) { c.classList.toggle('on', c.dataset.k === k); }); }
@@ -739,10 +762,14 @@
     function openAuth(m) { setAuth(m || 'login'); open(authBack); setTimeout(function () { $('#authUser').focus(); }, 400); }
     $$('#authKinds .chip').forEach(function (c) { c.addEventListener('click', function () { setAuth(c.dataset.k); }); });
     if ($('#loginBtn')) $('#loginBtn').addEventListener('click', function () { openAuth('login'); });
-    if ($('#meBtn')) $('#meBtn').addEventListener('click', function () { open(meBack); });
-    if ($('#editProfileBtn')) $('#editProfileBtn').addEventListener('click', function () { close(meBack); if (window.openProfileEditor) window.openProfileEditor(false); });
-    if ($('#logoutBtn')) $('#logoutBtn').addEventListener('click', function () {
-      fetch('/api/drive/account/logout', { method: 'POST' }).then(function () { close(meBack); toast('Signed out'); setTimeout(function () { location.reload(); }, 700); });
+    if ($('#meBtn')) $('#meBtn').addEventListener('click', function (e) { e.stopPropagation(); meMenu.classList.toggle('open'); });
+    if ($('#mmSettings')) $('#mmSettings').addEventListener('click', function () { closeMenus(); if (window.openProfileEditor) window.openProfileEditor(false); });
+    ['mmProfile', 'mmAdmin'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('click', closeMenus);
+    });
+    if ($('#mmLogout')) $('#mmLogout').addEventListener('click', function () {
+      fetch('/api/drive/account/logout', { method: 'POST' }).then(function () { closeMenus(); toast('Signed out'); setTimeout(function () { location.reload(); }, 700); });
     });
     $('#authForm').addEventListener('submit', function (e) {
       e.preventDefault();
@@ -819,5 +846,5 @@
   })();
   </script>
 {% if user %}{% include '_profile_edit.html' %}{% endif %}
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62200504daff15e',t:'MTc5NTk1OTM4NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62200504daff15e',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a622690cde964eb0',t:'MTc5NTk2MzY3NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a622690cde964eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
