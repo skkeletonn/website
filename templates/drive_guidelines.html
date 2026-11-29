@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Guidelines — Wifiskeleton Drive | Vadrifts</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+    :root{--bg:#fff;--gray:#f5f5f7;--text:#1d1d1f;--sec:#6e6e73;--line:#d2d2d7;--btn:#0071e3;--btnh:#0077ed;--link:#0066cc;--red:#e30000;--green:#1d8a3a;
+      --font:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Inter","Helvetica Neue",Arial,sans-serif;--ease:cubic-bezier(.28,.11,.32,1)}
+    html{scroll-behavior:smooth}
+    body{background:var(--gray);color:var(--text);font:400 17px/1.55 var(--font);letter-spacing:-.01em;-webkit-font-smoothing:antialiased}
+    a{color:inherit;text-decoration:none}
+    .gnav{position:fixed;inset:0 0 auto 0;z-index:100;height:60px;background:rgba(255,255,255,.82);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid transparent;transition:border-color .3s}
+    .gnav.s{border-color:rgba(0,0,0,.12)}
+    .gin{max-width:1080px;height:100%;margin:0 auto;padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:20px;font-size:15px}
+    .nlinks{display:flex;align-items:center;gap:6px}
+    .nlink{color:rgba(0,0,0,.75);font-weight:500;padding:8px 14px;border-radius:10px;transition:background .2s,color .2s}
+    .nlink:hover{background:rgba(0,0,0,.05);color:#000}
+    .nlink.on{color:var(--btn);font-weight:600}
+    .gr{display:flex;align-items:center;gap:4px}
+    .gb{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;overflow:hidden;font-size:15px;font-weight:600;color:rgba(0,0,0,.8);transition:background .2s}
+    .gb:hover{background:rgba(0,0,0,.06)}
+    .gb svg{width:19px;height:19px}
+    .wrap{max-width:760px;margin:0 auto;padding:96px 22px 80px}
+    .back{display:inline-flex;align-items:center;gap:6px;color:var(--link);font-size:15px;font-weight:500;margin-bottom:20px}
+    .back:hover{opacity:.6}
+    .back svg{width:16px;height:16px}
+    .card{background:#fff;border:1px solid var(--line);border-radius:24px;padding:38px 40px}
+    h1{font:700 clamp(32px,5vw,46px)/1.1 var(--font);letter-spacing:-.035em}
+    .lead{margin-top:12px;font-size:18px;color:var(--sec);line-height:1.5}
+    .rule{margin-top:30px}
+    .rule h2{font:600 19px/1.2 var(--font);letter-spacing:-.01em;display:flex;align-items:center;gap:9px;margin-bottom:8px}
+    .rule h2 svg{width:18px;height:18px;color:var(--btn);flex-shrink:0}
+    .rule p{font-size:15px;color:var(--text);line-height:1.55}
+    .rule ul{margin:6px 0 0 4px;list-style:none}
+    .rule li{font-size:15px;color:var(--text);line-height:1.55;padding-left:18px;position:relative;margin-top:5px}
+    .rule li::before{content:"";position:absolute;left:0;top:11px;width:6px;height:6px;border-radius:50%;background:var(--btn)}
+    .foot{padding:0 0 40px;font-size:12px;color:var(--sec)}
+    .foot .wrap{border-top:1px solid var(--line);padding-top:16px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;max-width:1080px}
+    .foot a{color:var(--link)}.foot a:hover{text-decoration:underline}
+    @media(max-width:640px){.card{padding:26px 22px}.wrap{padding:84px 18px 60px}}
+  </style>
+</head>
+<body>
+  <nav class="gnav" id="gnav">
+    <div class="gin">
+      <div class="nlinks">
+        <a class="nlink on" href="/drive">Drive</a>
+        <a class="nlink" href="/drive/all">Projects</a>
+      </div>
+      <div class="gr">
+        {% if user %}<a class="gb" href="/drive/u/{{ user.username|urlencode }}" aria-label="Your profile">{% if user.avatar_url %}<img src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</a>
+        {% else %}<a class="gb" href="/drive" aria-label="Log in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg></a>{% endif %}
+      </div>
+    </div>
+  </nav>
+
+  <div class="wrap">
+    <a class="back" href="/drive"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg> Back to Drive</a>
+    <div class="card">
+      <h1>Guidelines.</h1>
+      <p class="lead">Wifiskeleton Drive is a community archive of FL Studio projects. These rules keep it usable and fair for everyone. By taking part, you agree to them.</p>
+
+      <div class="rule">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Be genuine</h2>
+        <p>Suggest real song names, real covers and real SoundCloud links. Don't spam, don't fake suggestions, and don't submit the same thing over and over to farm IQ.</p>
+      </div>
+
+      <div class="rule">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.7 3.86a2 2 0 0 0-3.4 0z"/></svg>No bad content</h2>
+        <ul>
+          <li>Profile pictures, bios, display names, comments and links are scanned. Porn, gore, harassment and slurs get hidden or removed.</li>
+          <li>Avatars and posts are reviewed before they go live. Repeated violations get your account flagged.</li>
+        </ul>
+      </div>
+
+      <div class="rule">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>No impersonation</h2>
+        <p>Don't take a name, handle or SoundCloud that imitates Wifiskeleton, the archive accounts, or staff. Verified badges are granted by the owner only — SoundCloud verification just proves a link belongs to you, it doesn't prove identity.</p>
+      </div>
+
+      <div class="rule">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-7l-2-2H5a2 2 0 0 0-2 2z"/></svg>Links &amp; links in bios</h2>
+        <p>Only link to sites we expect (SoundCloud, YouTube, Spotify, imgur, etc.). Shortened links, IP-grabbers and suspicious domains are blocked. Links are checked for unsafe content.</p>
+      </div>
+
+      <div class="rule">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/></svg>Be kind in comments</h2>
+        <p>Comments are for the project, not for attacking people. Reports go straight to the owner. Abuse gets the comment removed.</p>
+      </div>
+
+      <div class="rule">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>Accounts &amp; security</h2>
+        <p>You're responsible for your account. Use 2-step verification to protect it. Bots are challenged at sign-up. Accounts used for spam or abuse may be removed.</p>
+      </div>
+
+      <div class="rule">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 0 0 6.001 0M6 7l3 9m0 0l3-9m-3 9l-3 9"/></svg>Changes at our discretion</h2>
+        <p>Points, ranks and moderation decisions can be adjusted if something looks off. These guidelines can be updated — check back here for changes.</p>
+      </div>
+    </div>
+  </div>
+
+  <footer class="foot"><div class="wrap"><span>Wifiskeleton Drive is a part of <a href="/">Vadrifts</a>.</span><span><a href="/drive/guidelines">Guidelines</a></span></div></footer>
+
+  <script>
+    (function () {
+      var gnav = document.getElementById('gnav');
+      window.addEventListener('scroll', function () { gnav.classList.toggle('s', scrollY > 8); }, { passive: true });
+    })();
+  </script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623ed2c28539a4d',t:'MTc5NTk3OTU3Mw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623ed2c28539a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
