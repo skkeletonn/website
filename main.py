@@ -2528,7 +2528,9 @@ def drive_register():
         if not token:
             return jsonify({"ok": False, "error": "Complete the verification challenge first."}), 400
         if not verify_turnstile(token, _suggestion_client_ip()):
-            return jsonify({"ok": False, "error": "Verification failed - finish the challenge and try again."}), 400
+            # Token was sent but Cloudflare rejected it - almost always a
+            # site/secret key or domain mismatch, not a detection problem.
+            return jsonify({"ok": False, "error": "Verification failed. If it keeps happening, the captcha keys or site domain are misconfigured."}), 400
     if OWNER_USERNAME and username.lower() == OWNER_USERNAME.lower():
         return jsonify({"ok": False, "error": "That username is taken."}), 400
     ok, why = moderation.check_username(username)
@@ -2580,7 +2582,7 @@ def drive_google_auth():
     if turnstile_enforced():
         token = (request.args.get("turnstile") or "").strip()
         if not token or not verify_turnstile(token, _suggestion_client_ip()):
-            return redirect("/drive", 302)
+            return redirect("/drive?auth_error=captcha", 302)
     state = secrets.token_urlsafe(24)
     session["google_oauth_state"] = state
     params = {
