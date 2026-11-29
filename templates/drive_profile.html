@@ -46,6 +46,8 @@
     .pill:hover{background:var(--btnh)}
     .pill.out{background:none;border:1px solid var(--line);color:var(--red)}
     .pill.out:hover{background:#fff5f5}
+    .pill.following{background:rgba(29,138,58,.12);color:var(--green);border:1px solid transparent}
+    .pill.following:hover{background:rgba(29,138,58,.2)}
     @keyframes pop{from{opacity:0;transform:scale(.7)}}
     @keyframes up{from{opacity:0;transform:translateY(26px)}}
     h1{font:700 clamp(40px,7vw,72px)/1.05 var(--font);letter-spacing:-.045em;word-break:break-word;animation:up 1s .1s var(--ease) both}
@@ -114,12 +116,18 @@
       {% if p.is_me %}<button type="button" class="pill" id="editBtn">Edit profile</button>{% endif %}
       {% if viewer_is_owner and not p.is_me and not p.is_owner_account %}<button type="button" class="pill out" id="resetBtn" data-u="{{ p.username }}">Reset profile</button>{% endif %}
     </div>{% endif %}
+    {% if user and not p.is_me %}<div class="acts">
+      <button type="button" class="pill {% if p.is_following %}following{% endif %}" id="followBtn" data-on="{{ 1 if p.is_following else 0 }}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.5 3-3.3 3-5.5A4.5 4.5 0 0 0 12 6 4.5 4.5 0 0 0 2 8.5C2 10.7 3.5 12.5 5 14l7 7z"/></svg> <span id="followLabel">{% if p.is_following %}Following{% else %}Follow{% endif %}</span></button>
+      <span class="follow-count" id="followCount" style="align-self:center;color:var(--sec);font-size:14px">{{ p.follow_count }} following</span>
+    </div>{% endif %}
     <div class="tags">
       {% if p.is_owner_account %}<span class="own">Owner</span>{% endif %}
+      {% if p.verified_sc %}<span class="own" style="background:rgba(29,138,58,.12);color:var(--green)"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg> SoundCloud verified</span>{% endif %}
       <span class="rkp">{{ p.rank.name }}</span>
       <span>Level {{ p.rank.level }}</span>
       {% if p.joined %}<span>Member since {{ p.joined }}</span>{% endif %}
       {% if p.place %}<span>#{{ p.place }} on the leaderboard</span>{% endif %}
+      {% if p.email %}<span>· {{ p.email }}</span>{% endif %}
     </div>
     <div class="iq"><span id="iq" data-n="{{ p.points }}" style="-webkit-text-fill-color:inherit;color:inherit;font-size:1em;margin:0">{{ p.points }}</span><span>IQ</span></div>
     {% if p.summary.pending_pts %}<p class="pend">+{{ p.summary.pending_pts }} IQ pending review</p>{% endif %}
@@ -181,6 +189,28 @@
       fetch('/api/drive/admin/profile/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: this.dataset.u }) })
         .then(function (r) { return r.json(); }).then(function (j) { if (j.ok) location.reload(); else alert(j.error || 'Failed.'); });
     });
+    /* follow toggle */
+    (function () {
+      var fb = document.getElementById('followBtn');
+      if (!fb) return;
+      fb.addEventListener('click', function () {
+        var btn = this; btn.disabled = true;
+        fetch('/api/drive/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target_type: 'user', target_id: window.__PROFILE_USER }) })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            if (j.ok) {
+              var on = j.following;
+              btn.classList.toggle('following', on);
+              btn.setAttribute('data-on', on ? '1' : '0');
+              btn.querySelector('#followLabel').textContent = on ? 'Following' : 'Follow';
+              var fc = document.getElementById('followCount');
+              if (fc) fc.textContent = j.count + ' following';
+            } else { alert(j.error || 'Failed.'); }
+            btn.disabled = false;
+          })
+          .catch(function () { alert('Network error.'); btn.disabled = false; });
+      });
+    })();
     /* scroll reveal */
     var rv = $$('.rv');
     if ('IntersectionObserver' in window && !reduce) {
@@ -190,5 +220,6 @@
   })();
   </script>
 {% if user %}{% include '_profile_edit.html' %}{% endif %}
-</body>
+{% include '_tooltip.html' %}
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6229df83ab0a398',t:'MTc5NTk2NTg0Mw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6229df83ab0a398',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
