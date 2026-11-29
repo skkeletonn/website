@@ -7,7 +7,10 @@ Tables (Postgres):
   drive_users    - registered accounts (username + hashed password + points)
   drive_requests - submitted name/cover/soundcloud requests
   drive_points   - legacy per-client points (kept for migration safety)
-  drive_overrides- approved changes merged over flps_data.py
+  drive_overrides- approved changes merged over flps_data.py (incl. "verified")
+  drive_notifications - per-user inbox (owner gets suggestion alerts)
+
+Users have a role: "user" (default) or "owner" (set from env by ensure_owner).
 """
 
 import os
@@ -94,6 +97,21 @@ if psycopg2 and DATABASE_URL:
                 drive_id TEXT NOT NULL
             )
         """)
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user'")
+        _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS verified BOOLEAN")
+        _cur.execute("""
+            CREATE TABLE IF NOT EXISTS drive_notifications (
+                id         SERIAL PRIMARY KEY,
+                user_uid   TEXT NOT NULL,
+                kind       TEXT NOT NULL,
+                title      TEXT NOT NULL,
+                body       TEXT,
+                link       TEXT,
+                is_read    BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMP NOT NULL
+            )
+        """)
+        _cur.execute("CREATE INDEX IF NOT EXISTS drive_notifications_user ON drive_notifications (user_uid, id DESC)")
         _conn.commit()
         _cur.close()
         _conn.close()
@@ -143,17 +161,17 @@ def get_user_by_username(username):
         try:
             conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
             cur = conn.cursor()
-            cur.execute("SELECT uid, username, points, created_at FROM drive_users WHERE LOWER(username) = LOWER(%s)", (username,))
+            cur.execute("SELECT uid, username, points, created_at, role FROM drive_users WHERE LOWER(username) = LOWER(%s)", (username,))
             row = cur.fetchone()
             cur.close()
             conn.close()
-            return {"uid": row[0], "username": row[1], "points": row[2], "created_at": row[3]} if row else None
+            return {"uid": row[0], "username": row[1], "points": row[2], "created_at": row[3], "role": row[4]} if row else None
         except Exception as e:
             logger.error(f"Drive store: get_user_by_username failed: {e}")
             return None
     for u in _json_load("drive_users.json", {}).values():
         if u["username"].lower() == username.lower():
-            return {"uid": u["uid"], "username": u["username"], "points": u.get("points", 0), "created_at": u.get("created_at")}
+            return {"uid": u["uid"], "username": u["username"], "points": u.get("points", 0), "created_at": u.get("created_at"), "role": u.get("role", "user")}
     return None
 
 
@@ -207,14 +225,14 @@ def verify_user(username, password):
             conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
             cur = conn.cursor()
             cur.execute(
-                "SELECT uid, username, password_hash, points FROM drive_users WHERE username = %s",
+                "SELECT uid, username, password_hash, points, role FROM drive_users WHERE username = %s",
                 (username,),
             )
             row = cur.fetchone()
             cur.close()
             conn.close()
             if row and check_password_hash(row[2], password):
-                return {"uid": row[0], "username": row[1], "points": row[3]}
+                return {"uid": row[0], "username": row[1], "points": row[3], "role": row[4]}
             return None
         except Exception as e:
             logger.error(f"Drive store: verify_user failed: {e}")
@@ -222,7 +240,7 @@ def verify_user(username, password):
     user = next((u for u in _json_load("drive_users.json", {}).values()
                  if u["username"].lower() == username.lower()), None)
     if user and check_password_hash(user["password_hash"], password):
-        return {"uid": user["uid"], "username": user["username"], "points": user.get("points", 0)}
+        return {"uid": user["uid"], "username": user["username"], "points": user.get("points", 0), "role": user.get("role", "user")}
     return None
 
 
@@ -233,18 +251,18 @@ def get_user(uid):
         try:
             conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
             cur = conn.cursor()
-            cur.execute("SELECT uid, username, points FROM drive_users WHERE uid = %s", (uid,))
+            cur.execute("SELECT uid, username, points, role FROM drive_users WHERE uid = %s", (uid,))
             row = cur.fetchone()
             cur.close()
             conn.close()
-            return {"uid": row[0], "username": row[1], "points": row[2]} if row else None
+            return {"uid": row[0], "username": row[1], "points": row[2], "role": row[3]} if row else None
         except Exception as e:
             logger.error(f"Drive store: get_user failed: {e}")
             return None
     user = _json_load("drive_users.json", {}).get(uid)
     if not user:
         return None
-    return {"uid": user["uid"], "username": user["username"], "points": user.get("points", 0)}
+    return {"uid": user["uid"], "username": user["username"], "points": user.get("points", 0), "role": user.get("role", "user")}
 
 
 # --------------------------------------------------------------------------
@@ -257,13 +275,13 @@ def get_overrides():
         try:
             conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
             cur = conn.cursor()
-            cur.execute("SELECT flp_id, name, cover, soundcloud, has_instrumental FROM drive_overrides")
+            cur.execute("SELECT flp_id, name, cover, soundcloud, has_instrumental, verified FROM drive_overrides")
             rows = cur.fetchall()
             cur.close()
             conn.close()
             return {
                 r[0]: {"name": r[1], "cover": r[2], "soundcloud": r[3],
-                       "has_instrumental": r[4]}
+                       "has_instrumental": r[4], "verified": r[5]}
                 for r in rows
             }
         except Exception as e:
@@ -280,18 +298,19 @@ def save_override(flp_id, data):
                 conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
                 cur = conn.cursor()
                 cur.execute("""
-                    INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, has_instrumental, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s)
+                    INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, has_instrumental, verified, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (flp_id) DO UPDATE SET
                         name = COALESCE(EXCLUDED.name, drive_overrides.name),
                         cover = COALESCE(EXCLUDED.cover, drive_overrides.cover),
                         soundcloud = COALESCE(EXCLUDED.soundcloud, drive_overrides.soundcloud),
                         has_instrumental = COALESCE(EXCLUDED.has_instrumental, drive_overrides.has_instrumental),
+                        verified = COALESCE(EXCLUDED.verified, drive_overrides.verified),
                         updated_at = EXCLUDED.updated_at
                 """, (
                     flp_id, data.get("name"), data.get("cover"),
                     data.get("soundcloud"), data.get("has_instrumental"),
-                    datetime.utcnow(),
+                    data.get("verified"), datetime.utcnow(),
                 ))
                 conn.commit()
                 cur.close()
@@ -302,7 +321,7 @@ def save_override(flp_id, data):
                 return False
         overrides = _json_load("drive_overrides.json", {})
         entry = overrides.setdefault(flp_id, {})
-        for key in ("name", "cover", "soundcloud", "has_instrumental"):
+        for key in ("name", "cover", "soundcloud", "has_instrumental", "verified"):
             if key in data and data[key] is not None:
                 entry[key] = data[key]
         _json_save("drive_overrides.json", overrides)
@@ -630,3 +649,174 @@ def get_points_legacy(uid):
             return {"username": "", "points": 0}
     entry = _json_load("drive_points.json", {}).get(uid)
     return entry or {"username": "", "points": 0}
+
+
+# --------------------------------------------------------------------------
+# Owner account (credentials come from env vars, see main.py)
+# --------------------------------------------------------------------------
+
+def ensure_owner(username, password):
+    """Create or refresh the single owner account. Returns its uid or None.
+
+    Called on startup, so changing OWNER_PASSWORD in Render and redeploying
+    changes the password. Any other account that held the owner role is demoted.
+    """
+    username = (username or "").strip()[:40]
+    if not username or not password:
+        return None
+    pw_hash = generate_password_hash(password)
+    with _lock:
+        if _pg_available:
+            try:
+                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                cur = conn.cursor()
+                cur.execute("SELECT uid, password_hash FROM drive_users WHERE LOWER(username) = LOWER(%s)", (username,))
+                row = cur.fetchone()
+                if row:
+                    uid = row[0]
+                    if check_password_hash(row[1], password):
+                        cur.execute("UPDATE drive_users SET role = 'owner' WHERE uid = %s", (uid,))
+                    else:
+                        cur.execute("UPDATE drive_users SET role = 'owner', password_hash = %s WHERE uid = %s", (pw_hash, uid))
+                else:
+                    uid = secrets.token_urlsafe(16)
+                    cur.execute(
+                        "INSERT INTO drive_users (uid, username, password_hash, points, created_at, role) "
+                        "VALUES (%s, %s, %s, 0, %s, 'owner')",
+                        (uid, username, pw_hash, datetime.utcnow()),
+                    )
+                cur.execute("UPDATE drive_users SET role = 'user' WHERE role = 'owner' AND uid <> %s", (uid,))
+                conn.commit()
+                cur.close()
+                conn.close()
+                return uid
+            except Exception as e:
+                logger.error(f"Drive store: ensure_owner failed: {e}")
+                return None
+        users = _json_load("drive_users.json", {})
+        uid = next((u["uid"] for u in users.values() if u["username"].lower() == username.lower()), None)
+        if uid:
+            if not check_password_hash(users[uid]["password_hash"], password):
+                users[uid]["password_hash"] = pw_hash
+        else:
+            uid = secrets.token_urlsafe(16)
+            users[uid] = {"uid": uid, "username": username, "password_hash": pw_hash,
+                          "points": 0, "created_at": datetime.utcnow().isoformat()}
+        for u in users.values():
+            u["role"] = "owner" if u["uid"] == uid else ("user" if u.get("role") == "owner" else u.get("role", "user"))
+        _json_save("drive_users.json", users)
+        return uid
+
+
+def get_owner_uids():
+    if _pg_available:
+        try:
+            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            cur = conn.cursor()
+            cur.execute("SELECT uid FROM drive_users WHERE role = 'owner'")
+            rows = cur.fetchall()
+            cur.close()
+            conn.close()
+            return [r[0] for r in rows]
+        except Exception as e:
+            logger.error(f"Drive store: get_owner_uids failed: {e}")
+            return []
+    return [u["uid"] for u in _json_load("drive_users.json", {}).values() if u.get("role") == "owner"]
+
+
+# --------------------------------------------------------------------------
+# Notifications
+# --------------------------------------------------------------------------
+
+def add_notification(user_uid, kind, title, body="", link=""):
+    """Drop a notification in one user's inbox."""
+    if not user_uid:
+        return None
+    title, body, link = (title or "")[:200], (body or "")[:500], (link or "")[:300]
+    with _lock:
+        if _pg_available:
+            try:
+                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                cur = conn.cursor()
+                cur.execute(
+                    "INSERT INTO drive_notifications (user_uid, kind, title, body, link, created_at) "
+                    "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                    (user_uid, kind, title, body, link, datetime.utcnow()),
+                )
+                nid = cur.fetchone()[0]
+                conn.commit()
+                cur.close()
+                conn.close()
+                return nid
+            except Exception as e:
+                logger.error(f"Drive store: add_notification failed: {e}")
+                return None
+        items = _json_load("drive_notifications.json", [])
+        nid = (items[-1]["id"] + 1) if items else 1
+        items.append({"id": nid, "user_uid": user_uid, "kind": kind, "title": title, "body": body,
+                      "link": link, "read": False, "created_at": datetime.utcnow().isoformat()})
+        _json_save("drive_notifications.json", items[-3000:])
+        return nid
+
+
+def list_notifications(user_uid, limit=30):
+    if not user_uid:
+        return []
+    if _pg_available:
+        try:
+            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT id, kind, title, body, link, is_read, created_at FROM drive_notifications "
+                "WHERE user_uid = %s ORDER BY id DESC LIMIT %s", (user_uid, limit))
+            rows = cur.fetchall()
+            cur.close()
+            conn.close()
+            return [{"id": r[0], "kind": r[1], "title": r[2], "body": r[3], "link": r[4],
+                     "read": r[5], "created_at": r[6]} for r in rows]
+        except Exception as e:
+            logger.error(f"Drive store: list_notifications failed: {e}")
+            return []
+    mine = [n for n in _json_load("drive_notifications.json", []) if n.get("user_uid") == user_uid]
+    return list(reversed(mine))[:limit]
+
+
+def count_unread(user_uid):
+    if not user_uid:
+        return 0
+    if _pg_available:
+        try:
+            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            cur = conn.cursor()
+            cur.execute("SELECT COUNT(*) FROM drive_notifications WHERE user_uid = %s AND NOT is_read", (user_uid,))
+            n = cur.fetchone()[0]
+            cur.close()
+            conn.close()
+            return n
+        except Exception as e:
+            logger.error(f"Drive store: count_unread failed: {e}")
+            return 0
+    return sum(1 for n in _json_load("drive_notifications.json", [])
+               if n.get("user_uid") == user_uid and not n.get("read"))
+
+
+def mark_notifications_read(user_uid):
+    with _lock:
+        if _pg_available:
+            try:
+                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                cur = conn.cursor()
+                cur.execute("UPDATE drive_notifications SET is_read = TRUE WHERE user_uid = %s AND NOT is_read", (user_uid,))
+                conn.commit()
+                cur.close()
+                conn.close()
+                return True
+            except Exception as e:
+                logger.error(f"Drive store: mark_notifications_read failed: {e}")
+                return False
+        items = _json_load("drive_notifications.json", [])
+        for n in items:
+            if n.get("user_uid") == user_uid:
+                n["read"] = True
+        _json_save("drive_notifications.json", items)
+        return True
