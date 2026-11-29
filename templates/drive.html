@@ -42,22 +42,34 @@
     .gb.me:hover{background:var(--btnh)}
 
     /* hero */
-    .hero{position:relative;text-align:center;padding:132px 22px 0;overflow:hidden}
-    .hero .in{will-change:transform,opacity}
-    h1{font:700 clamp(44px,8.4vw,92px)/1.04 var(--font);letter-spacing:-.045em;animation:up 1s var(--ease) both}
-    .sub{margin:14px auto 0;max-width:640px;font:600 clamp(21px,3vw,28px)/1.2 var(--font);letter-spacing:-.02em;color:var(--sec);animation:up 1s .12s var(--ease) both}
-    .cta{display:flex;justify-content:center;flex-wrap:wrap;gap:12px 28px;margin-top:26px;animation:up 1s .24s var(--ease) both}
+    .hero{position:relative;padding:120px 22px 80px;overflow:hidden}
+    .hero .in{max-width:1024px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:clamp(28px,5vw,72px);align-items:center;will-change:transform,opacity}
+    .hl{grid-column:1;grid-row:1;min-width:0}
+    h1{font:700 clamp(44px,6.6vw,80px)/1.04 var(--font);letter-spacing:-.045em;animation:up 1s var(--ease) both}
+    .sub{margin:14px 0 0;max-width:560px;font:600 clamp(21px,2.6vw,28px)/1.2 var(--font);letter-spacing:-.02em;color:var(--sec);animation:up 1s .12s var(--ease) both}
+    .cta{display:flex;flex-wrap:wrap;gap:12px 28px;margin-top:26px;animation:up 1s .24s var(--ease) both}
     .ln{display:inline-flex;align-items:center;gap:2px;color:var(--link);font-size:19px;transition:text-decoration-color .2s}
     .ln:hover{text-decoration:underline}
     .ln .i{font-size:16px;margin-top:2px}
     .ln.o{color:var(--eyebrow)}
     @keyframes up{from{opacity:0;transform:translateY(28px)}}
-    .float{display:flex;justify-content:center;gap:clamp(10px,2.4vw,26px);margin-top:56px;padding-bottom:10px;animation:up 1.2s .36s var(--ease) both}
-    .float .art{width:clamp(96px,22vw,230px);aspect-ratio:1;border-radius:clamp(20px,4vw,44px);box-shadow:0 30px 60px -20px rgba(0,0,0,.3);animation:bob 6s ease-in-out infinite}
-    .float .art:nth-child(1){transform:translateY(34px) rotate(-5deg);animation-delay:-2s}
+
+    /* leaderboard, right under the title */
+    .hboard{margin-top:38px;max-width:520px;animation:up 1s .36s var(--ease) both}
+    .hboard h2{font-size:24px;letter-spacing:-.025em}
+    .hboard .cnt{font-size:15px;margin-top:2px}
+    .hboard .card{max-width:none;margin:14px 0 0;padding:4px 22px;border-radius:22px}
+    .hboard .lr{padding:12px 0;font-size:17px;gap:12px}
+    .hboard .rk{width:24px;font-size:18px}
+    .hboard .none{padding:18px 0}
+
+    /* the three cards, neatly on the right */
+    .float{grid-column:2;grid-row:1;display:flex;flex-direction:column;gap:clamp(14px,2vw,22px);padding:10px 0;animation:up 1.2s .36s var(--ease) both}
+    .float .art{width:clamp(130px,17vw,196px);aspect-ratio:1;border-radius:clamp(20px,3vw,36px);box-shadow:0 26px 50px -22px rgba(0,0,0,.3);animation:bob 6s ease-in-out infinite}
+    .float .art:nth-child(1){transform:rotate(-4deg);animation-delay:-2s}
     .float .art:nth-child(2){animation-delay:-4s}
-    .float .art:nth-child(3){transform:translateY(34px) rotate(5deg)}
-    @keyframes bob{50%{translate:0 -12px}}
+    .float .art:nth-child(3){transform:rotate(4deg)}
+    @keyframes bob{50%{translate:0 -10px}}
 
     /* projects */
     .sec{padding:70px 0 90px;background:var(--gray)}
@@ -194,7 +206,21 @@
     .lr .rkp{margin-right:2px}
     @media(max-width:734px){.ladder{grid-template-columns:repeat(3,1fr)}.kd{display:none}}
     @media(max-width:1000px){.grid{grid-template-columns:repeat(2,1fr)}}
-    @media(max-width:734px){.links{display:none}.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr;gap:34px}.field,.field input,.field input:focus{width:100%}.field{flex:1 1 100%}.hero{padding-top:110px}}
+    @media(max-width:734px){.links{display:none}.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr;gap:34px}.field,.field input,.field input:focus{width:100%}.field{flex:1 1 100%}}
+    @media(max-width:860px){
+      .hero{padding:110px 22px 60px;text-align:center}
+      .hero .in{grid-template-columns:1fr}
+      .hl{display:contents}
+      h1,.sub,.cta{grid-column:1}
+      .sub{margin-left:auto;margin-right:auto}
+      .cta{justify-content:center}
+      .float{grid-column:1;grid-row:auto;order:2;flex-direction:row;justify-content:center;margin-top:34px}
+      .float .art{width:clamp(90px,26vw,170px)}
+      .float .art:nth-child(1){transform:translateY(20px) rotate(-5deg)}
+      .float .art:nth-child(3){transform:translateY(20px) rotate(5deg)}
+      .hboard{order:3;margin:46px auto 0;width:100%;text-align:left}
+      .hboard h2,.hboard .cnt{text-align:center}
+    }
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.tile{opacity:1;transform:none}}
   </style>
 </head>
@@ -226,12 +252,29 @@
 
   <header class="hero">
     <div class="in" id="heroIn">
-      <h1>Wifiskeleton Drive.</h1>
-      <p class="sub">Every FL Studio project. Ready to download.</p>
-      <div class="cta">
-        <a class="ln" href="#projects">Browse {{ flps|length }} projects <svg class="i"><use href="#i-chev"/></svg></a>
-        {% if unn %}<button class="ln o" data-go="unnamed">Help name {{ unn }} of them <svg class="i"><use href="#i-chev"/></svg></button>{% endif %}
+      <div class="hl">
+        <h1>Wifiskeleton Drive.</h1>
+        <p class="sub">Every FL Studio project. Ready to download.</p>
+        <div class="cta">
+          <a class="ln" href="#projects">Browse {{ flps|length }} projects <svg class="i"><use href="#i-chev"/></svg></a>
+          {% if unn %}<button class="ln o" data-go="unnamed">Help name {{ unn }} of them <svg class="i"><use href="#i-chev"/></svg></button>{% endif %}
+        </div>
+
+        <div class="hboard" id="board">
+          <h2>Top contributors.</h2>
+          <p class="cnt">{{ reqtotal }} suggestion{{ '' if reqtotal == 1 else 's' }} sent so far.</p>
+          <div class="card">
+            {% if leaderboard %}
+              {% for r in leaderboard %}
+              <a class="lr" href="/drive/u/{{ r.username|urlencode }}"><span class="rk">{{ loop.index }}</span><span class="nm">{{ r.username }}</span><span class="rkp" style="--c:{{ r.rank.color }}">{{ r.rank.name }}</span><span class="pt">{{ r.points }} IQ</span></a>
+              {% endfor %}
+            {% else %}
+              <div class="none">Nobody yet. Send the first suggestion.</div>
+            {% endif %}
+          </div>
+        </div>
       </div>
+
       <div class="float" aria-hidden="true"><div class="art" data-seed="hero-a"></div><div class="art" data-seed="hero-b"></div><div class="art" data-seed="hero-c"></div></div>
     </div>
   </header>
@@ -309,23 +352,6 @@
       <p class="small">Suggestions sit as pending IQ until reviewed. Rejected ones earn nothing, so only send the good stuff.</p>
     </div>
   </section>
-
-  <section class="board" id="board">
-    <div class="wrap" style="text-align:center">
-      <h2>Top contributors.</h2>
-      <p class="cnt">{{ reqtotal }} suggestion{{ '' if reqtotal == 1 else 's' }} sent so far.</p>
-      <div class="card">
-        {% if leaderboard %}
-          {% for r in leaderboard %}
-          <a class="lr" href="/drive/u/{{ r.username|urlencode }}"><span class="rk">{{ loop.index }}</span><span class="nm">{{ r.username }}</span><span class="rkp" style="--c:{{ r.rank.color }}">{{ r.rank.name }}</span><span class="pt">{{ r.points }} IQ</span></a>
-          {% endfor %}
-        {% else %}
-          <div class="none">Nobody yet. Send the first suggestion.</div>
-        {% endif %}
-      </div>
-    </div>
-  </section>
-
   <footer class="foot"><div class="wrap"><span>Names, covers and links are reviewed before they go live.</span><span>Wifiskeleton Drive is a part of <a href="/">Vadrifts</a>.</span></div></footer>
 
   <!-- suggestion modal -->
