@@ -72,7 +72,15 @@
     <textarea id="peBio" maxlength="200" placeholder="Tell people what you're into."></textarea>
 
     <div class="pe-lbl"><span>Email</span><small>private, never shown</small></div>
-    <input type="text" id="peEmail" maxlength="120" autocomplete="email" placeholder="you@example.com">
+    <div class="pe-row" style="align-items:center">
+      <input type="text" id="peEmail" maxlength="120" autocomplete="email" placeholder="you@example.com" style="flex:1">
+      <button type="button" class="pe-btn" id="peEmailSend">Send code</button>
+    </div>
+    <div class="pe-row" style="align-items:center;margin-top:8px">
+      <input type="text" id="peEmailCode" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" style="flex:1">
+      <button type="button" class="pe-btn" id="peEmailConfirm">Confirm</button>
+    </div>
+    <div id="peEmailStatus" style="margin-top:6px;font-size:13px;color:#6e6e73;min-height:18px"></div>
 
     <div class="pe-lbl" style="margin-top:18px"><span>Verify your SoundCloud</span><small>optional · proof it's you</small></div>
     <div class="pe-row" style="align-items:center">
@@ -158,8 +166,9 @@
     onboarding = !!isOnboarding;
     $('peName').value = ME.name; $('peBio').value = ME.bio; avatar = ME.avatar;
     $('peEmail').value = ME.email || '';
+    $('peEmailCode').value = '';
     $('peSc').value = ME.verified_sc || '';
-    paintSc(); paintTotp();
+    paintSc(); paintEmail(); paintTotp();
     errBox.classList.remove('show'); counters(); paintPic();
     $('peTitle').textContent = onboarding ? 'Make it yours.' : 'Edit profile.';
     $('peSub').textContent = onboarding ? 'Welcome. Add a picture, a display name and a bio. You can change them any time.' : 'Changes show up on your profile right away.';
@@ -170,6 +179,12 @@
   function paintSc() {
     var st = $('peScStatus');
     if (ME.verified_sc) { st.textContent = '✓ Verified — ' + ME.verified_sc; st.style.color = '#1d8a3a'; }
+    else { st.textContent = ''; st.style.color = '#6e6e73'; }
+  }
+  function paintEmail() {
+    var st = $('peEmailStatus');
+    if (ME.email_verified) { st.textContent = '✓ ' + (ME.email || 'verified') + ' — email confirmed'; st.style.color = '#1d8a3a'; }
+    else if (ME.email) { st.textContent = 'Email saved — click Send code to confirm it.'; st.style.color = '#6e6e73'; }
     else { st.textContent = ''; st.style.color = '#6e6e73'; }
   }
   function paintTotp() {
@@ -232,6 +247,35 @@
       .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
   });
   function toastOk(m) { var st = $('peScStatus'); st.textContent = m; st.style.color = '#1d8a3a'; }
+
+  // email verification (2-step)
+  $('peEmailSend').addEventListener('click', function () {
+    var email = $('peEmail').value.trim();
+    if (!email) { showErr('Enter your email first.'); return; }
+    var btn = this; btn.disabled = true; errBox.classList.remove('show');
+    var st = $('peEmailStatus');
+    post('/api/drive/email/send', { email: email })
+      .then(function (j) {
+        if (j.sent) { st.textContent = 'Code sent — check your inbox.'; st.style.color = '#6e6e73'; }
+        else if (j.code) { st.textContent = 'Email sending not configured — your code: ' + j.code; st.style.color = '#b8860b'; $('peEmailCode').value = j.code; }
+        else { showErr(j.error || 'Could not send code.'); }
+        btn.disabled = false;
+      })
+      .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
+  });
+  $('peEmailConfirm').addEventListener('click', function () {
+    var code = $('peEmailCode').value.trim();
+    if (!code) { showErr('Enter the 6-digit code.'); return; }
+    var btn = this; btn.disabled = true; errBox.classList.remove('show');
+    post('/api/drive/email/confirm', { code: code })
+      .then(function (j) {
+        if (j.ok) { ME.email_verified = true; ME.email = j.email; paintEmail(); toastOk2('Email verified.'); }
+        else { showErr(j.error || 'Could not verify.'); }
+        btn.disabled = false;
+      })
+      .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
+  });
+  function toastOk2(m) { var st = $('peEmailStatus'); st.textContent = m; st.style.color = '#1d8a3a'; }
 
   // 2-step (authenticator) verification
   $('peTotpStart').addEventListener('click', function () {
