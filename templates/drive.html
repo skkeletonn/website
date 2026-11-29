@@ -29,15 +29,16 @@
     .gnav{position:fixed;inset:0 0 auto 0;z-index:100;height:64px;background:rgba(255,255,255,.8);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid transparent;transition:border-color .3s}
     .gnav.s{border-color:rgba(0,0,0,.12)}
     .gin{max-width:1024px;height:100%;margin:0 auto;padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:20px;font-size:15px}
-    .part{color:var(--sec)}
+    .part{color:var(--sec);font-size:13px;font-weight:500;display:flex;align-items:center;gap:6px}
     .part a{color:var(--text);font-weight:600;transition:opacity .2s}
     .part a:hover{opacity:.65}
-    .links{display:flex;gap:40px}
+    .part .sep{display:inline-block;width:1px;height:14px;background:var(--line)}
+    .links{display:flex;align-items:center;gap:2px}
     .links a{color:rgba(0,0,0,.8);transition:color .2s}
     .links a:hover{color:#000}
-    .nlink{color:rgba(0,0,0,.75);font-weight:500;padding:8px 14px;border-radius:10px;transition:background .2s,color .2s}
-    .nlink:hover{background:rgba(0,0,0,.05);color:#000}
-    .nlink.on{color:var(--btn);font-weight:600}
+    .nlink{color:rgba(0,0,0,.72);font-weight:500;padding:8px 15px;border-radius:10px;transition:background .18s,color .18s,box-shadow .18s;letter-spacing:-.01em}
+    .nlink:hover{background:rgba(0,0,0,.06);color:#000}
+    .nlink.on{color:var(--btn);font-weight:600;background:rgba(0,113,227,.1);box-shadow:inset 0 0 0 1px rgba(0,113,227,.18)}
     .gr{display:flex;align-items:center;gap:8px;position:relative}
     .gb{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-size:19px;color:rgba(0,0,0,.8);transition:background .2s}
     .gb:hover{background:rgba(0,0,0,.06)}
@@ -343,7 +344,11 @@
 
   <nav class="gnav" id="gnav">
     <div class="gin">
-      <div class="links"><a class="nlink{% if not all_page %} on{% endif %}" href="/drive">Drive</a><a class="nlink{% if all_page %} on{% endif %}" href="/drive/all">Projects</a><span class="part" style="margin-left:10px">a part of <a href="/">Vadrifts</a></span></div>
+      <div class="links">
+        <span class="part">a part of <a href="/">Vadrifts</a><span class="sep"></span></span>
+        <a class="nlink{% if not all_page %} on{% endif %}" href="/drive">Drive</a>
+        <a class="nlink{% if all_page %} on{% endif %}" href="/drive/all">Projects</a>
+      </div>
       <div class="gr">
         <div class="nsearch" id="nsearch" role="search">
           <svg class="i"><use href="#i-search"/></svg>
@@ -805,7 +810,16 @@
       function bad(m) { authErr.textContent = m; authErr.classList.remove('show'); void authErr.offsetWidth; authErr.classList.add('show'); }
       if (!u || !p) { bad('Fill in both fields.'); return; }
       // Cloudflare Turnstile token (only present/needed when configured)
-      var token = (typeof turnstile !== 'undefined' && turnstile.getResponse) ? turnstile.getResponse() : '';
+      function getToken() {
+        if (typeof turnstile === 'undefined' || !turnstile.getResponse) return '';
+        var t = turnstile.getResponse();
+        if (!t && window.__turnstileReady === false && turnstile.reset) {
+          // widget exists but not solved - nudge it
+          try { turnstile.reset(); } catch (e) {}
+        }
+        return t || '';
+      }
+      var token = getToken();
       fetch('/api/drive/account/' + mode, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: p, turnstile: token }) })
         .then(function (r) { return r.json(); })
         .then(function (j) {
@@ -904,22 +918,28 @@
   <script>
     // Cloudflare Turnstile - only loads/renders when a site key is configured.
     (function () {
-      if (!{{ turnstile_site_key|tojson }}) return;
+      var KEY = {{ turnstile_site_key|tojson }};
+      if (!KEY) return;
       var box = document.getElementById('turnstileBox');
       if (!box) return;
       box.style.display = '';
+      window.__turnstileReady = false;
       var s = document.createElement('script');
       s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
       s.async = true; s.defer = true;
       s.onload = function () {
         try {
           window.turnstile.render('#turnstileBox', {
-            sitekey: {{ turnstile_site_key|tojson }},
+            sitekey: KEY,
             theme: 'light',
-            callback: function () {}
+            callback: function () { window.__turnstileReady = true; },
+            'error-callback': function () { window.__turnstileReady = false; },
+            'expired-callback': function () { window.__turnstileReady = false; },
+            'timeout-callback': function () { window.__turnstileReady = false; }
           });
-        } catch (e) {}
+        } catch (e) { window.__turnstileReady = false; }
       };
+      s.onerror = function () { window.__turnstileReady = false; };
       document.head.appendChild(s);
     })();
   </script>
@@ -938,8 +958,13 @@
 
     function show(el, username) {
       var inner = tip.querySelector('#tipInner');
-      if (cache[username]) { render(inner, cache[username]); place(el); return; }
       clearTimeout(hideTimer);
+      if (cache[username]) {
+        render(inner, cache[username]);
+        tip.style.opacity = '1'; tip.style.visibility = 'visible';
+        place(el);
+        return;
+      }
       inner.innerHTML = '<div style="text-align:center;color:#6e6e73;font-size:13px">Loading…</div>';
       tip.style.opacity = '1'; tip.style.visibility = 'visible'; place(el);
       fetch('/api/drive/usercard/' + encodeURIComponent(username))
@@ -998,5 +1023,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623e943b8062259',t:'MTc5NTk3OTQxMw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623e943b8062259',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</body>
 </html>
