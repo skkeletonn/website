@@ -206,6 +206,23 @@ def verify_turnstile(token, ip):
         return False
 
 
+def turnstile_enforced():
+    """Turnstile is enforced only when BOTH keys are configured.
+
+    If the secret is set but the site key is missing, the widget can never
+    render on the page, so demanding a token would deadlock sign-up. Warn and
+    fail open instead so the site stays usable.
+    """
+    if TURNSTILE_SECRET_KEY and TURNSTILE_SITE_KEY:
+        return True
+    if TURNSTILE_SECRET_KEY and not TURNSTILE_SITE_KEY:
+        logger.warning(
+            "TURNSTILE_SECRET_KEY is set but TURNSTILE_SITE_KEY is missing - "
+            "skipping captcha enforcement so sign-up stays usable."
+        )
+    return False
+
+
 def require_api_key(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
@@ -774,14 +791,15 @@ def create_key():
     if not token:
         logger.warning(f"Create attempt without token")
         return "Missing verification token", 403
-    if not captcha:
-        logger.warning(f"Create attempt without captcha")
-        return "Missing captcha token", 403
 
-    client_ip = get_client_ip()
-    if not verify_turnstile(captcha, client_ip):
-        logger.warning(f"Invalid captcha from IP: {client_ip}")
-        return "Captcha verification failed", 403
+    if turnstile_enforced():
+        if not captcha:
+            logger.warning(f"Create attempt without captcha")
+            return "Missing captcha token", 403
+        client_ip = get_client_ip()
+        if not verify_turnstile(captcha, client_ip):
+            logger.warning(f"Invalid captcha from IP: {client_ip}")
+            return "Captcha verification failed", 403
 
     token_data = verification_tokens.get(token)
     if not token_data:
@@ -2499,10 +2517,10 @@ def drive_register():
     data = request.get_json(silent=True) or {}
     username = (data.get("username") or "").strip()
     password = (data.get("password") or "")
-    # Cloudflare Turnstile: only enforced when TURNSTILE_SECRET_KEY is set, so
-    # the site stays usable without it. Bots can only do damage with accounts,
-    # so the challenge runs here (and on login) rather than on every page.
-    if TURNSTILE_SECRET_KEY:
+    # Cloudflare Turnstile: only enforced when BOTH keys are set, so the site
+    # stays usable without it. Bots can only do damage with accounts, so the
+    # challenge runs here (and on login) rather than on every page.
+    if turnstile_enforced():
         token = (data.get("turnstile") or "").strip()
         if not token:
             return jsonify({"ok": False, "error": "Complete the verification challenge first."}), 400
