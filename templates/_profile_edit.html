@@ -44,6 +44,8 @@
   'avatar': user.avatar_url or '',
   'email': user.email or '',
   'verified_sc': user.verified_sc or '',
+  'totp_verified': true if user.totp_verified else false,
+  'totp_secret': user.totp_secret or '',
   'done': true if user.profile_done else false,
   'color': (user.rank.color if user.rank else '#0071e3')
 } %}
@@ -78,6 +80,31 @@
       <button type="button" class="pe-btn" id="peScVerify">Verify</button>
     </div>
     <div id="peScStatus" style="margin-top:6px;font-size:13px;color:#6e6e73;min-height:18px"></div>
+
+    <div class="pe-lbl" style="margin-top:22px"><span>2-step verification</span><small>free · no email or phone needed</small></div>
+    <div id="peTotpBox">
+      <div id="peTotpIdle" style="font-size:13px;color:#6e6e73;line-height:1.5">
+        Add a 6-digit code from a free authenticator app (Google Authenticator, Authy, Bitwarden) to secure your account. No signup, no cost.
+        <div style="margin-top:10px"><button type="button" class="pe-btn" id="peTotpStart">Set up authenticator</button></div>
+      </div>
+      <div id="peTotpSetup" style="display:none">
+        <p style="font-size:13px;color:#6e6e73;margin-bottom:10px">Open your authenticator app, go to "add account", and either scan or <b>enter this key manually</b>:</p>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+          <input type="text" id="peTotpSecret" readonly style="flex:1;font-family:ui-monospace,monospace;font-size:13px">
+          <button type="button" class="pe-btn" id="peTotpCopy">Copy</button>
+        </div>
+        <div class="pe-lbl" style="margin:0 0 6px"><span>Code from your app</span></div>
+        <div class="pe-row" style="align-items:center">
+          <input type="text" id="peTotpCode" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" style="flex:1;font-size:20px;text-align:center;letter-spacing:.4em">
+          <button type="button" class="pe-btn" id="peTotpConfirm">Confirm</button>
+        </div>
+        <div id="peTotpStatus" style="margin-top:8px;font-size:13px;color:#6e6e73;min-height:18px"></div>
+      </div>
+      <div id="peTotpDone" style="display:none;font-size:13px">
+        <span style="color:#1d8a3a;font-weight:600">✓ 2-step verification is on.</span>
+        <div style="margin-top:8px"><button type="button" class="pe-btn" id="peTotpReset">Reset authenticator</button></div>
+      </div>
+    </div>
 
     <div class="pe-lbl" style="margin-top:18px"><span>Linked accounts</span><small>optional</small></div>
     <div class="pe-links" id="peLinks"></div>
@@ -132,7 +159,7 @@
     $('peName').value = ME.name; $('peBio').value = ME.bio; avatar = ME.avatar;
     $('peEmail').value = ME.email || '';
     $('peSc').value = ME.verified_sc || '';
-    paintSc();
+    paintSc(); paintTotp();
     errBox.classList.remove('show'); counters(); paintPic();
     $('peTitle').textContent = onboarding ? 'Make it yours.' : 'Edit profile.';
     $('peSub').textContent = onboarding ? 'Welcome. Add a picture, a display name and a bio. You can change them any time.' : 'Changes show up on your profile right away.';
@@ -144,6 +171,12 @@
     var st = $('peScStatus');
     if (ME.verified_sc) { st.textContent = '✓ Verified — ' + ME.verified_sc; st.style.color = '#1d8a3a'; }
     else { st.textContent = ''; st.style.color = '#6e6e73'; }
+  }
+  function paintTotp() {
+    $('peTotpIdle').style.display = ME.totp_verified ? 'none' : (ME.totp_secret ? 'none' : 'block');
+    $('peTotpSetup').style.display = ME.totp_secret && !ME.totp_verified ? 'block' : 'none';
+    $('peTotpDone').style.display = ME.totp_verified ? 'block' : 'none';
+    if (ME.totp_secret && !ME.totp_verified) $('peTotpSecret').value = ME.totp_secret;
   }
   function closeIt() { back.classList.remove('open'); }
 
@@ -199,6 +232,40 @@
       .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
   });
   function toastOk(m) { var st = $('peScStatus'); st.textContent = m; st.style.color = '#1d8a3a'; }
+
+  // 2-step (authenticator) verification
+  $('peTotpStart').addEventListener('click', function () {
+    var btn = this; btn.disabled = true; errBox.classList.remove('show');
+    post('/api/drive/verify/setup', {})
+      .then(function (j) {
+        if (j.ok) { ME.totp_secret = j.secret; ME.totp_verified = false; $('peTotpSecret').value = j.secret; $('peTotpStatus').textContent = ''; paintTotp(); }
+        else showErr(j.error || 'Could not set up.');
+        btn.disabled = false;
+      })
+      .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
+  });
+  $('peTotpCopy').addEventListener('click', function () {
+    var inp = $('peTotpSecret'); inp.select();
+    try { document.execCommand('copy'); $('peTotpStatus').textContent = 'Key copied — paste it into your app.'; }
+    catch (e) { $('peTotpStatus').textContent = 'Copy failed — select and copy the key manually.'; }
+  });
+  $('peTotpConfirm').addEventListener('click', function () {
+    var code = $('peTotpCode').value.trim();
+    if (!code) { $('peTotpStatus').textContent = 'Enter the 6-digit code from your app.'; $('peTotpStatus').style.color = '#c00'; return; }
+    var btn = this; btn.disabled = true;
+    post('/api/drive/verify/confirm', { code: code })
+      .then(function (j) {
+        if (j.ok) { ME.totp_verified = true; $('peTotpCode').value = ''; $('peTotpStatus').textContent = ''; paintTotp(); }
+        else { $('peTotpStatus').textContent = j.error || "That code didn't work."; $('peTotpStatus').style.color = '#c00'; }
+        btn.disabled = false;
+      })
+      .catch(function () { $('peTotpStatus').textContent = 'Network error, try again.'; $('peTotpStatus').style.color = '#c00'; btn.disabled = false; });
+  });
+  $('peTotpReset').addEventListener('click', function () {
+    if (!confirm("Turn off 2-step verification? You'll need to set it up again.")) return;
+    post('/api/drive/verify/reset', {})
+      .then(function (j) { if (j.ok) { ME.totp_verified = false; ME.totp_secret = ''; paintTotp(); } else showErr(j.error || 'Could not reset.'); });
+  });
 
   // first-login prompt
   if (!ME.done && !sessionStorage.getItem('pe_skip')) setTimeout(function () { window.openProfileEditor(true); }, 700);
