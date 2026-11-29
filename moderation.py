@@ -19,10 +19,16 @@ Environment variables (all optional, comma separated):
   OWNER_USERNAME      the one account that may use protected names
 """
 
+import io
 import os
 import re
 import unicodedata
 from urllib.parse import urlparse
+
+try:
+    import requests
+except ImportError:  # requests is always present in this app, but stay safe
+    requests = None
 
 # --------------------------------------------------------------------------
 # Text normalisation
@@ -311,14 +317,20 @@ def check_bio(text):
         return False, "Bios are 200 characters max."
     if has_slur(text):
         return False, "That bio isn't allowed."
-    return check_links(text, allow_links=True)
+    ok, why = check_links(text, allow_links=True)
+    if not ok:
+        return False, why
+    return check_openai_moderation(text)
 
 
 def check_free_text(text, label="That"):
-    """Notes / names typed into a suggestion."""
+    """Notes / names typed into a suggestion, and comments."""
     if has_slur(text):
         return False, f"{label} contains language that isn't allowed."
-    return check_links(text, allow_links=False)
+    ok, why = check_links(text, allow_links=False)
+    if not ok:
+        return False, why
+    return check_openai_moderation(text)
 
 
 def check_request_value(kind, value):
@@ -410,3 +422,125 @@ def check_links_dict(links, is_owner=False):
             clean[platform] = url
     return clean, None
 
+
+
+# ==========================================================================
+# API-based moderation (optional - activates when env keys are set)
+# ==========================================================================
+# All checks here fail OPEN: if a key is missing or the API errors out, we
+# fall back to the built-in heuristics above rather than blocking the user.
+# This keeps the site working with zero external accounts and just gets
+# stricter once you add keys.
+
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
+SIGHTENGINE_API_KEY = os.environ.get("SIGHTENGINE_API_KEY", "").strip()
+NSFWJS_API_KEY = os.environ.get("NSFWJS_API_KEY", "").strip()
+
+# OpenAI Moderation is free and flags hate / violence / sexual / self-harm etc.
+_OPENAI_CATEGES = {
+    "hate": "hate", "violence": "violence", "sexual": "sexual",
+    "self-harm": "self-harm", "harassment": "harassment",
+}
+
+
+def check_openai_moderation(text):
+    """Return (ok, reason). Uses OpenAI Moderation when OPENAI_API_KEY is set.
+
+    Fails open (ok=True) if the key is absent or the API errors, so the
+    built-in text filters still run.
+    """
+    if not OPENAI_API_KEY or requests is None or not (text or "").strip():
+        return True, None
+    try:
+        r = requests.post(
+            "https://api.openai.com/v1/moderations",
+            headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
+            json={"input": (text or "")[:4000]},
+            timeout=10,
+        )
+        if r.status_code != 200:
+            return True, None
+        result = r.json().get("results", [{}])[0]
+        if not result.get("flagged"):
+            return True, None
+        cats = [label for key, label in _OPENAI_CATEGES.items()
+                if result.get("categories", {}).get(key)]
+        return False, "That content was flagged (" + ", ".join(cats) + ")."
+    except requests.RequestException:
+        return True, None
+
+
+def _sightengine(endpoint, raw):
+    """POST an image to Sightengine. Returns (flagged, reason) or (None, None)
+    if the API isn't configured / failed."""
+    if not SIGHTENGINE_API_KEY or requests is None:
+        return None, None
+    try:
+        r = requests.post(
+            f"https://api.sightengine.com/2.0/{endpoint}/checkimage",
+            files={"image": ("img.jpg", raw, "image/jpeg")},
+            data={"api_key": SIGHTENGINE_API_KEY, "return_verdict": "true"},
+            timeout=15,
+        )
+        if r.status_code != 200:
+            return None, None
+        v = r.json().get("verdicts", {})
+        return v, None
+    except requests.RequestException:
+        return None, None
+
+
+def _nsfwjs(raw):
+    """POST an image to NSFWJS. Returns (nsfw_score, None) or (None, None)."""
+    if not NSFWJS_API_KEY or requests is None:
+        return None, None
+    try:
+        r = requests.post(
+            "https://api.nsfwjs.com/v2/classify",
+            files={"image": ("img.jpg", raw, "image/jpeg")},
+            headers={"X-NSFWJS-API-KEY": NSFWJS_API_KEY},
+            timeout=15,
+        )
+        if r.status_code != 200:
+            return None, None
+        return r.json().get("nsfw"), None
+    except requests.RequestException:
+        return None, None
+
+
+def check_avatar_moderation(raw):
+    """Return (flagged, reason).
+
+    Order: NSFWJS (porn) first - if it can't tell or isn't configured, fall
+    back to Sightengine which covers both porn and gore. If neither is
+    configured (or both error), fall back to the built-in skin-tone heuristic
+    in avatar_tools. Flags anything with a high porn OR gore score.
+    """
+    # 1) NSFWJS - porn
+    nsfw_score, _ = _nsfwjs(raw)
+    if nsfw_score is not None:
+        if nsfw_score >= 0.7:
+            return True, "flagged as NSFW by NSFWJS (auto-hidden for review)"
+        # NSFWJS says it's fine on the porn axis - still check gore via Sightengine
+    else:
+        # NSFWJS not configured - go straight to Sightengine
+        pass
+
+    # 2) Sightengine - porn + gore (covers the gap NSFWJS misses)
+    verdicts, _ = _sightengine("nsfw", raw)
+    if verdicts is not None:
+        nsfw = float(verdicts.get("nsfw") or 0)
+        if nsfw >= 0.7:
+            return True, "flagged as NSFW by Sightengine (auto-hidden for review)"
+    verdicts, _ = _sightengine("gore", raw)
+    if verdicts is not None:
+        gore = float(verdicts.get("gore") or verdicts.get("overall") or 0)
+        if gore >= 0.7:
+            return True, "flagged as gore by Sightengine (auto-hidden for review)"
+
+    # 3) built-in heuristic fallback
+    try:
+        from avatar_tools import check_avatar_content
+        return check_avatar_content(raw)
+    except Exception:
+        return False, ""
