@@ -107,6 +107,8 @@ if psycopg2 and DATABASE_URL:
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS google_id TEXT")
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS email TEXT")
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS verified_sc TEXT")
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS totp_secret TEXT")
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS totp_verified BOOLEAN NOT NULL DEFAULT FALSE")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS verified BOOLEAN")
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_notifications (
@@ -400,7 +402,7 @@ def get_user_by_google_id(google_id):
 
 _UID_SAFE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 _PROFILE_DEFAULT = {"display_name": "", "bio": "", "links": {}, "avatar_v": 0, "profile_done": False,
-                    "email": "", "verified_sc": ""}
+                    "email": "", "verified_sc": "", "totp_secret": "", "totp_verified": False}
 
 
 def _avatar_dir():
@@ -418,7 +420,7 @@ def get_profile(uid):
         try:
             conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
             cur = conn.cursor()
-            cur.execute("SELECT display_name, bio, links, avatar_v, profile_done, email, verified_sc FROM drive_users WHERE uid = %s", (uid,))
+            cur.execute("SELECT display_name, bio, links, avatar_v, profile_done, email, verified_sc, totp_secret, totp_verified FROM drive_users WHERE uid = %s", (uid,))
             row = cur.fetchone()
             cur.close()
             conn.close()
@@ -429,7 +431,8 @@ def get_profile(uid):
                     links = {}
                 out.update(display_name=row[0] or "", bio=row[1] or "", links=links if isinstance(links, dict) else {},
                            avatar_v=int(row[3] or 0), profile_done=bool(row[4]),
-                           email=row[5] or "", verified_sc=row[6] or "")
+                           email=row[5] or "", verified_sc=row[6] or "",
+                           totp_secret=row[7] or "", totp_verified=bool(row[8]))
             return out
         except Exception as e:
             logger.error(f"Drive store: get_profile failed: {e}")
@@ -438,13 +441,14 @@ def get_profile(uid):
     out.update(display_name=u.get("display_name") or "", bio=u.get("bio") or "",
                links=u.get("links") if isinstance(u.get("links"), dict) else {},
                avatar_v=int(u.get("avatar_v") or 0), profile_done=bool(u.get("profile_done")),
-               email=u.get("email") or "", verified_sc=u.get("verified_sc") or "")
+               email=u.get("email") or "", verified_sc=u.get("verified_sc") or "",
+               totp_secret=u.get("totp_secret") or "", totp_verified=bool(u.get("totp_verified")))
     return out
 
 
 def update_profile(uid, fields):
-    """Save any of display_name, bio, links (dict), profile_done, email, verified_sc."""
-    allowed = {k: fields[k] for k in ("display_name", "bio", "links", "profile_done", "email", "verified_sc") if k in fields}
+    """Save any of display_name, bio, links (dict), profile_done, email, verified_sc, totp_secret, totp_verified."""
+    allowed = {k: fields[k] for k in ("display_name", "bio", "links", "profile_done", "email", "verified_sc", "totp_secret", "totp_verified") if k in fields}
     if not uid or not allowed:
         return False
     with _lock:
