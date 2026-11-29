@@ -1735,6 +1735,8 @@ def _with_profile(u):
     u["profile_done"] = prof["profile_done"]
     u["email"] = prof.get("email") or ""
     u["verified_sc"] = prof.get("verified_sc") or ""
+    u["totp_verified"] = bool(prof.get("totp_verified"))
+    u["totp_secret"] = prof.get("totp_secret") or ""
     return u
 
 
@@ -1934,6 +1936,7 @@ def drive_profile_page(username):
         "is_me": bool(viewer and viewer["uid"] == target["uid"]),
         "email": target.get("email") or "",
         "verified_sc": bool(target.get("verified_sc")),
+        "totp_verified": bool(target.get("totp_verified")),
         "follow_count": flp_store.follow_count("user", target["username"]),
         "is_following": bool(viewer) and flp_store.is_following(viewer["uid"], "user", target["username"]),
     }
@@ -1986,6 +1989,46 @@ def _avatar_placeholder():
     except Exception:
         _avatar_placeholder_cache = b""
     return _avatar_placeholder_cache
+
+
+# --------------------------------------------------------------------------
+# TOTP (authenticator app) 2-step verification - pure python, no deps
+# --------------------------------------------------------------------------
+
+def _totp_code(secret_b32, counter):
+    """RFC 6238 TOTP: 6-digit code from a base32 secret and time counter."""
+    import base64, hmac, hashlib, struct
+    key = base64.b32decode(secret_b32 + "=" * (-len(secret_b32) % 8))
+    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    code = (struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7fffffff) % 1000000
+    return str(code).zfill(6)
+
+
+def _totp_verify(secret_b32, code, drift=1):
+    """Verify a 6-digit code, allowing ±drift 30s windows."""
+    import time
+    if not secret_b32:
+        return False
+    try:
+        code = str(int(str(code).strip()))
+    except (ValueError, TypeError):
+        return False
+    counter = int(time.time()) // 30
+    for d in range(-drift, drift + 1):
+        if _totp_code(secret_b32, counter + d) == code:
+            return True
+    return False
+
+
+def _totp_new_secret():
+    import base64, os
+    return base64.b32encode(os.urandom(20)).decode().rstrip("=")
+
+
+def _totp_otpauth_uri(secret, username):
+    return (f"otpauth://totp/Vadrifts:{username}?secret={secret}"
+            f"&issuer=Vadrifts&algorithm=SHA1&digits=6&period=30")
 
 
 @app.route('/drive/<flp_id>')
@@ -2840,6 +2883,7 @@ def drive_usercard(username):
         "points": target["points"],
         "avatar_url": target.get("avatar_url") or "",
         "verified_sc": bool(target.get("verified_sc")),
+        "totp_verified": bool(target.get("totp_verified")),
     })
 
 
@@ -2883,6 +2927,60 @@ def drive_verify_soundcloud():
                         "error": f"The SoundCloud account is '{author}' - it doesn't look like it belongs to you."}), 400
     flp_store.update_profile(user["uid"], {"verified_sc": url})
     return jsonify({"ok": True, "verified_sc": url})
+
+
+# --------------------------------------------------------------------------
+# 2-step verification (authenticator app / TOTP) - free, no external service
+# --------------------------------------------------------------------------
+
+@app.route('/api/drive/verify/status')
+def drive_verify_status():
+    user = _current_user()
+    if not user:
+        return jsonify({"ok": True, "logged_in": False, "verified": False, "has_secret": False})
+    return jsonify({"ok": True, "logged_in": True, "verified": bool(user.get("totp_verified")),
+                    "has_secret": bool(user.get("totp_secret"))})
+
+
+@app.route('/api/drive/verify/setup', methods=['POST'])
+def drive_verify_setup():
+    """Generate a TOTP secret + otpauth URI for the user to enter into their
+    authenticator app. Does not verify yet - they must confirm a code."""
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+    secret = _totp_new_secret()
+    flp_store.update_profile(user["uid"], {"totp_secret": secret, "totp_verified": False})
+    uri = _totp_otpauth_uri(secret, user["username"])
+    return jsonify({"ok": True, "secret": secret, "otpauth_uri": uri})
+
+
+@app.route('/api/drive/verify/confirm', methods=['POST'])
+def drive_verify_confirm():
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+    data = request.get_json(silent=True) or {}
+    code = (data.get("code") or "").strip()
+    if not code:
+        return jsonify({"ok": False, "error": "Enter the 6-digit code."}), 400
+    secret = user.get("totp_secret")
+    if not secret:
+        return jsonify({"ok": False, "error": "Set up authenticator first."}), 400
+    if not _totp_verify(secret, code):
+        return jsonify({"ok": False, "error": "That code didn't work. Check your authenticator and try again."}), 400
+    flp_store.update_profile(user["uid"], {"totp_verified": True})
+    return jsonify({"ok": True, "verified": True})
+
+
+@app.route('/api/drive/verify/reset', methods=['POST'])
+def drive_verify_reset():
+    """Clear the authenticator setup so the user can re-enroll."""
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+    flp_store.update_profile(user["uid"], {"totp_secret": "", "totp_verified": False})
+    return jsonify({"ok": True})
 
 
 # --------------------------------------------------------------------------
