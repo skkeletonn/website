@@ -35,6 +35,9 @@
     .links{display:flex;gap:40px}
     .links a{color:rgba(0,0,0,.8);transition:color .2s}
     .links a:hover{color:#000}
+    .nlink{color:rgba(0,0,0,.75);font-weight:500;padding:8px 14px;border-radius:10px;transition:background .2s,color .2s}
+    .nlink:hover{background:rgba(0,0,0,.05);color:#000}
+    .nlink.on{color:var(--btn);font-weight:600}
     .gr{display:flex;align-items:center;gap:8px;position:relative}
     .gb{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-size:19px;color:rgba(0,0,0,.8);transition:background .2s}
     .gb:hover{background:rgba(0,0,0,.06)}
@@ -194,6 +197,13 @@
     .memenu{position:fixed;top:0;left:0;z-index:210;width:280px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:8px;box-shadow:0 30px 70px rgba(0,0,0,.22);opacity:0;visibility:hidden;transform:translateY(-8px) scale(.97);transform-origin:top right;transition:opacity .22s,transform .22s,visibility .22s}
     .memenu.open{opacity:1;visibility:visible;transform:none}
     .memenu::before{content:"";position:absolute;top:-6px;right:22px;width:12px;height:12px;background:#fff;border-left:1px solid var(--line);border-top:1px solid var(--line);transform:rotate(45deg)}
+    .notif{position:fixed;top:0;left:0;z-index:210;width:340px;max-width:calc(100vw - 24px);background:#fff;border:1px solid var(--line);border-radius:18px;padding:8px;box-shadow:0 30px 70px rgba(0,0,0,.22);opacity:0;visibility:hidden;transform:translateY(-8px) scale(.97);transform-origin:top right;transition:opacity .22s,transform .22s,visibility .22s}
+    .notif.open{opacity:1;visibility:visible;transform:none}
+    .notif::before{content:"";position:absolute;top:-6px;right:22px;width:12px;height:12px;background:#fff;border-left:1px solid var(--line);border-top:1px solid var(--line);transform:rotate(45deg)}
+    .notif-head{display:flex;align-items:center;justify-content:space-between;padding:6px 10px 10px;border-bottom:1px solid var(--line);margin-bottom:4px}
+    .notif-head b{font-size:15px;font-weight:700}
+    .notif-mark{all:unset;font-size:12px;font-weight:600;color:var(--link);cursor:pointer}
+    .notif-mark:hover{text-decoration:underline}
     .mm-head{display:flex;align-items:center;gap:11px;padding:10px 10px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
     .mm-head .gb{width:40px;height:40px;font-size:17px;margin:0}
     .mm-head .gb.me.ring{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--c)}
@@ -333,8 +343,7 @@
 
   <nav class="gnav" id="gnav">
     <div class="gin">
-      <div class="part">a part of <a href="/">Vadrifts</a></div>
-      <div class="links"><a href="#projects">Projects</a><a href="{{ home }}#earn">Earn points</a><a href="{{ home }}#board">Top contributors</a></div>
+      <div class="links"><a class="nlink{% if not all_page %} on{% endif %}" href="/drive">Drive</a><a class="nlink{% if all_page %} on{% endif %}" href="/drive/all">Projects</a><span class="part" style="margin-left:10px">a part of <a href="/">Vadrifts</a></span></div>
       <div class="gr">
         <div class="nsearch" id="nsearch" role="search">
           <svg class="i"><use href="#i-search"/></svg>
@@ -466,7 +475,7 @@
   </section>
   {% endif %}
 
-  <footer class="foot"><div class="wrap"><span>Names, covers and links are reviewed before they go live.</span><span>Wifiskeleton Drive is a part of <a href="/">Vadrifts</a>.</span></div></footer>
+  <footer class="foot"><div class="wrap"><span>Names, covers and links are reviewed before they go live.</span><span>Wifiskeleton Drive is a part of <a href="/">Vadrifts</a> · <a href="/drive/guidelines">Guidelines</a></span></div></footer>
 
   <!-- suggestion modal -->
   <div class="back" id="reqBack">
@@ -497,6 +506,7 @@
       <form id="authForm" autocomplete="off">
         <input type="text" id="authUser" placeholder="Username" autocomplete="username" autocapitalize="none">
         <input type="password" id="authPass" placeholder="Password" autocomplete="current-password">
+        <div id="turnstileBox" {% if not turnstile_site_key %}style="display:none"{% endif %}></div>
         <p class="hint" id="authHint"></p>
         <button type="submit" class="full" id="authSubmit">Log in</button>
       </form>
@@ -540,12 +550,12 @@
   {% endif %}
 
   {% if user %}
-  <div class="back" id="noteBack">
-    <div class="modal" role="dialog" aria-modal="true" aria-label="Notifications">
-      <button class="cl" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
-      <h3>Notifications.</h3>
-      <div class="nlist" id="nlist"><div class="nnone">Loading…</div></div>
+  <div class="notif" id="noteBack" role="dialog" aria-label="Notifications">
+    <div class="notif-head">
+      <b>Notifications</b>
+      <button type="button" class="notif-mark" id="noteMarkAll">Mark all read</button>
     </div>
+    <div class="nlist" id="nlist"><div class="nnone">Loading…</div></div>
   </div>
   {% endif %}
 
@@ -745,9 +755,10 @@
     $$('.back').forEach(function (b) {
       b.addEventListener('click', function (e) { if (e.target === b || e.target.closest('[data-close]')) close(b); });
     });
-    function closeMenus() { close(meMenu); }
+    function closeMenus() { close(meMenu); close(noteBack); }
     document.addEventListener('click', function (e) {
       if (meMenu && meMenu.classList.contains('open') && !meMenu.contains(e.target) && !$('#meBtn').contains(e.target)) closeMenus();
+      if (noteBack && noteBack.classList.contains('open') && !noteBack.contains(e.target) && !$('#bellBtn').contains(e.target)) closeMenus();
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') { close(reqBack); close(authBack); close(noteBack); closeMenus(); }
@@ -793,11 +804,18 @@
       var u = $('#authUser').value.trim(), p = $('#authPass').value, mode = picked($('#authKinds'));
       function bad(m) { authErr.textContent = m; authErr.classList.remove('show'); void authErr.offsetWidth; authErr.classList.add('show'); }
       if (!u || !p) { bad('Fill in both fields.'); return; }
-      fetch('/api/drive/account/' + mode, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: p }) })
+      // Cloudflare Turnstile token (only present/needed when configured)
+      var token = (typeof turnstile !== 'undefined' && turnstile.getResponse) ? turnstile.getResponse() : '';
+      fetch('/api/drive/account/' + mode, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: p, turnstile: token }) })
         .then(function (r) { return r.json(); })
         .then(function (j) {
-          if (j.ok) { toast((mode === 'login' ? 'Welcome back, ' : 'Account created. Welcome, ') + j.username); close(authBack); setTimeout(function () { location.reload(); }, 800); }
-          else bad(j.error || 'Something went wrong.');
+          if (j.ok) {
+            toast((mode === 'login' ? 'Welcome back, ' : 'Account created. Welcome, ') + j.username);
+            close(authBack);
+            // New accounts go straight to their profile to finish setup.
+            if (j.redirect) { setTimeout(function () { location.href = j.redirect; }, 700); }
+            else setTimeout(function () { location.reload(); }, 800);
+          } else bad(j.error || 'Something went wrong.');
         })
         .catch(function () { bad('Network error. Try again.'); });
     });
@@ -819,8 +837,29 @@
         if (j.unread) fetch('/api/drive/notifications/read', { method: 'POST' }).then(function () { setBadge(0); });
       }).catch(function () { if (show) nlist.innerHTML = '<div class="nnone">Could not load notifications.</div>'; });
     }
+    function placeNotif() {
+      var r = bell.getBoundingClientRect();
+      var w = noteBack.offsetWidth || 340, h = noteBack.offsetHeight || 300;
+      var left = r.right - w;
+      var top = r.bottom + 12;
+      if (left < 12) left = 12;
+      if (top + h > window.innerHeight - 12) top = Math.max(12, r.top - h - 12);
+      noteBack.style.left = left + 'px';
+      noteBack.style.top = top + 'px';
+    }
     if (bell) {
-      bell.addEventListener('click', function () { open(noteBack); loadNotes(true); });
+      bell.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var opening = !noteBack.classList.contains('open');
+        if (opening) { placeNotif(); }
+        noteBack.classList.toggle('open');
+        if (opening) loadNotes(true);
+      });
+      window.addEventListener('resize', function () { if (noteBack.classList.contains('open')) placeNotif(); });
+      var markBtn = document.getElementById('noteMarkAll');
+      if (markBtn) markBtn.addEventListener('click', function () {
+        fetch('/api/drive/notifications/read', { method: 'POST' }).then(function () { setBadge(0); loadNotes(true); });
+      });
       setInterval(function () { if (!document.hidden) loadNotes(false); }, 60000);
     }
 
@@ -861,6 +900,28 @@
     }
     render();
   })();
+  </script>
+  <script>
+    // Cloudflare Turnstile - only loads/renders when a site key is configured.
+    (function () {
+      if (!{{ turnstile_site_key|tojson }}) return;
+      var box = document.getElementById('turnstileBox');
+      if (!box) return;
+      box.style.display = '';
+      var s = document.createElement('script');
+      s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      s.async = true; s.defer = true;
+      s.onload = function () {
+        try {
+          window.turnstile.render('#turnstileBox', {
+            sitekey: {{ turnstile_site_key|tojson }},
+            theme: 'light',
+            callback: function () {}
+          });
+        } catch (e) {}
+      };
+      document.head.appendChild(s);
+    })();
   </script>
 {% if user %}{% include '_profile_edit.html' %}{% endif %}
 <script>
@@ -937,5 +998,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623327d7f94ec20',t:'MTc5NTk3MTkyNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623327d7f94ec20',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623e943b8062259',t:'MTc5NTk3OTQxMw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623e943b8062259',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
