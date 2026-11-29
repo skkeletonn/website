@@ -13,27 +13,39 @@
   .pe-top{display:flex;align-items:center;justify-content:space-between;gap:12px;height:58px;padding:0 22px;background:#ffd60a;color:#1d1d1f;flex-shrink:0}
   .pe-top-label{font-size:17px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
   .pe-top-label svg{width:18px;height:18px}
-  .pe-x{width:32px;height:32px;border:0;border-radius:50%;background:rgba(0,0,0,.12);color:#1d1d1f;font-size:18px;line-height:1;cursor:pointer;flex-shrink:0;display:grid;place-items:center}
-  .pe-x:hover{background:rgba(0,0,0,.2)}
-  .pe-form{padding:22px 26px 24px}
-  .pe-sub{margin:0 0 16px;color:#6e6e73;font-size:14px}
+  .pe-x{width:32px;height:32px;border:0;border-radius:50%;background:rgba(0,0,0,.12);color:#1d1d1f;font-size:18px;line-height:1;cursor:pointer;flex-shrink:0;display:grid;place-items:center;transition:background .15s}
+  .pe-x:hover{background:rgba(0,0,0,.22)}
+  .pe-form{padding:22px 26px 26px;display:flex;flex-direction:column;gap:16px}
+  .pe-sub{margin:0;color:#6e6e73;font-size:13px;line-height:1.5}
+  /* section cards */
+  .pe-card{background:#f5f5f7;border:1px solid #e8e8ed;border-radius:14px;padding:16px 18px}
+  .pe-card + .pe-card{margin-top:0}
+  .pe-cardhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+  .pe-lbl{display:flex;justify-content:space-between;align-items:baseline;margin:0;font-size:12px;font-weight:700;color:#1d1d1f;text-transform:uppercase;letter-spacing:.05em}
+  .pe-lbl small{font-weight:500;text-transform:none;letter-spacing:0;color:#86868b}
   .pe-row{display:flex;gap:8px}
-  .pe-btn{border:1px solid #d2d2d7;background:#fff;color:#1d1d1f;font:inherit;font-size:13px;font-weight:600;padding:7px 14px;border-radius:980px;cursor:pointer;white-space:nowrap}
-  .pe-btn:hover{background:#f5f5f7}
+  .pe-btn{border:1px solid #d2d2d7;background:#fff;color:#1d1d1f;font:inherit;font-size:13px;font-weight:600;padding:8px 16px;border-radius:980px;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+  .pe-btn:hover{background:#f0f0f3;border-color:#bcbcc2}
   .pe-btn:disabled{opacity:.5;cursor:default}
-  .pe-lbl{display:flex;justify-content:space-between;margin:16px 0 6px;font-size:12px;font-weight:600;color:#6e6e73;text-transform:uppercase;letter-spacing:.05em}
-  .pe-lbl small{font-weight:500;text-transform:none;letter-spacing:0}
+  .pe-btn.solid{background:#0071e3;border-color:#0071e3;color:#fff}
+  .pe-btn.solid:hover{background:#0077ed}
   .pe input[type=text]{display:block;width:100%;padding:10px 13px;border:1px solid #d2d2d7;border-radius:12px;background:#fff;color:#1d1d1f;font:inherit;font-size:15px;outline:0;transition:border-color .2s,box-shadow .2s}
   .pe input:focus{border-color:#0071e3;box-shadow:0 0 0 4px rgba(0,113,227,.18)}
-  .pe-ok{font-size:13px;color:#1d8a3a;font-weight:600;margin-top:6px;min-height:18px}
-  .pe-err{display:none;margin-top:14px;padding:10px 14px;border-radius:10px;background:#fdeaea;color:#c00;font-size:14px}
-  .pe-err.show{display:block}
+  .pe input[readonly]{background:#f5f5f7;color:#1d1d1f}
+  .pe-status{margin-top:8px;font-size:13px;color:#6e6e73;min-height:18px}
+  .pe-status.ok{color:#1d8a3a;font-weight:600}
+  .pe-status.warn{color:#b8860b;font-weight:600}
   .pe-done{display:flex;align-items:center;gap:8px;padding:11px 14px;border-radius:12px;background:#e7f6ec;color:#1d8a3a;font-size:14px;font-weight:600}
-  .pe-done svg{width:16px;height:16px}
+  .pe-done svg{width:16px;height:16px;flex-shrink:0}
   .pe-done button{margin-left:auto;border:0;background:none;color:#1d8a3a;font:inherit;font-weight:700;cursor:pointer}
-  .pe-go{display:flex;align-items:center;justify-content:center;width:100%;height:46px;margin-top:18px;border:0;border-radius:980px;background:#0071e3;color:#fff;font:inherit;font-size:16px;font-weight:600;cursor:pointer}
-  .pe-go:hover{background:#0077ed}.pe-go:disabled{opacity:.5}
-  @media(max-width:520px){.pe{padding:0}.pe-form{padding:20px 20px 24px}}
+  .pe-err{display:none;margin-top:2px;padding:10px 14px;border-radius:10px;background:#fdeaea;color:#c00;font-size:14px}
+  .pe-err.show{display:block}
+  .pe-totp-idle{font-size:13px;color:#6e6e73;line-height:1.55}
+  .pe-totp-idle .pe-btn{margin-top:12px}
+  .pe-secret{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+  .pe-secret input{flex:1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+  .pe-code{font-size:20px;text-align:center;letter-spacing:.4em;font-weight:600}
+  @media(max-width:520px){.pe-form{padding:18px 18px 22px}.pe-card{padding:14px 16px}}
 </style>
 
 <div class="pe-back" id="peBack">
@@ -50,54 +62,66 @@
       <p class="pe-sub">Manage your email, SoundCloud and 2-step verification. Appearance is edited on your profile page.</p>
 
       <div id="peEmailBox">
-        <div class="pe-lbl"><span>Email</span><small>private, never shown</small></div>
-        {% if user.email_verified %}
-        <div class="pe-done">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-          <span>{{ user.email }} — verified</span>
-        </div>
-        {% else %}
-        <div class="pe-row" style="align-items:center">
-          <input type="text" id="peEmail" maxlength="120" autocomplete="email" placeholder="you@example.com" style="flex:1">
-          <button type="button" class="pe-btn" id="peEmailSend">Send code</button>
-        </div>
-        <div class="pe-row" style="align-items:center;margin-top:8px">
-          <input type="text" id="peEmailCode" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" style="flex:1">
-          <button type="button" class="pe-btn" id="peEmailConfirm">Confirm</button>
-        </div>
-        <div id="peEmailStatus" style="margin-top:6px;font-size:13px;color:#6e6e73;min-height:18px"></div>
-        {% endif %}
-      </div>
-
-      <div class="pe-lbl" style="margin-top:20px"><span>Verify your SoundCloud</span><small>optional · proof it's you</small></div>
-      <div class="pe-row" style="align-items:center">
-        <input type="text" id="peSc" maxlength="200" autocomplete="off" placeholder="https://soundcloud.com/you" style="flex:1">
-        <button type="button" class="pe-btn" id="peScVerify">Verify</button>
-      </div>
-      <div id="peScStatus" style="margin-top:6px;font-size:13px;color:#6e6e73;min-height:18px"></div>
-
-      <div class="pe-lbl" style="margin-top:22px"><span>2-step verification</span><small>free · no email or phone needed</small></div>
-      <div id="peTotpBox">
-        <div id="peTotpIdle" style="font-size:13px;color:#6e6e73;line-height:1.5">
-          Add a 6-digit code from a free authenticator app (Google Authenticator, Authy, Bitwarden) to secure your account. No signup, no cost.
-          <div style="margin-top:10px"><button type="button" class="pe-btn" id="peTotpStart">Set up authenticator</button></div>
-        </div>
-        <div id="peTotpSetup" style="display:none">
-          <p style="font-size:13px;color:#6e6e73;margin-bottom:10px">Open your authenticator app, go to "add account", and either scan or <b>enter this key manually</b>:</p>
-          <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
-            <input type="text" id="peTotpSecret" readonly style="flex:1;font-family:ui-monospace,monospace;font-size:13px">
-            <button type="button" class="pe-btn" id="peTotpCopy">Copy</button>
+        <div class="pe-card">
+          <div class="pe-cardhead">
+            <div class="pe-lbl"><span>Email</span><small>private, never shown</small></div>
           </div>
-          <div class="pe-lbl" style="margin:0 0 6px"><span>Code from your app</span></div>
+          {% if user.email_verified %}
+          <div class="pe-done">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>{{ user.email }} — verified</span>
+          </div>
+          {% else %}
           <div class="pe-row" style="align-items:center">
-            <input type="text" id="peTotpCode" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" style="flex:1;font-size:20px;text-align:center;letter-spacing:.4em">
-            <button type="button" class="pe-btn" id="peTotpConfirm">Confirm</button>
+            <input type="text" id="peEmail" maxlength="120" autocomplete="email" placeholder="you@example.com" style="flex:1">
+            <button type="button" class="pe-btn solid" id="peEmailSend">Send code</button>
           </div>
-          <div id="peTotpStatus" style="margin-top:8px;font-size:13px;color:#6e6e73;min-height:18px"></div>
+          <div class="pe-row" style="align-items:center;margin-top:8px">
+            <input type="text" id="peEmailCode" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" style="flex:1">
+            <button type="button" class="pe-btn" id="peEmailConfirm">Confirm</button>
+          </div>
+          <div id="peEmailStatus" class="pe-status"></div>
+          {% endif %}
         </div>
-        <div id="peTotpDone" style="display:none;font-size:13px">
-          <span style="color:#1d8a3a;font-weight:600">✓ 2-step verification is on.</span>
-          <div style="margin-top:8px"><button type="button" class="pe-btn" id="peTotpReset">Reset authenticator</button></div>
+      </div>
+
+      <div class="pe-card">
+        <div class="pe-cardhead">
+          <div class="pe-lbl"><span>Verify your SoundCloud</span><small>optional · proof it's you</small></div>
+        </div>
+        <div class="pe-row" style="align-items:center">
+          <input type="text" id="peSc" maxlength="200" autocomplete="off" placeholder="https://soundcloud.com/you" style="flex:1">
+          <button type="button" class="pe-btn" id="peScVerify">Verify</button>
+        </div>
+        <div id="peScStatus" class="pe-status"></div>
+      </div>
+
+      <div class="pe-card">
+        <div class="pe-cardhead">
+          <div class="pe-lbl"><span>2-step verification</span><small>free · no email or phone needed</small></div>
+        </div>
+        <div id="peTotpBox">
+          <div id="peTotpIdle" class="pe-totp-idle">
+            Add a 6-digit code from a free authenticator app (Google Authenticator, Authy, Bitwarden) to secure your account. No signup, no cost.
+            <div><button type="button" class="pe-btn solid" id="peTotpStart">Set up authenticator</button></div>
+          </div>
+          <div id="peTotpSetup" style="display:none">
+            <p style="font-size:13px;color:#6e6e73;margin:0 0 10px">Open your authenticator app, go to "add account", and either scan or <b>enter this key manually</b>:</p>
+            <div class="pe-secret">
+              <input type="text" id="peTotpSecret" readonly>
+              <button type="button" class="pe-btn" id="peTotpCopy">Copy</button>
+            </div>
+            <div class="pe-lbl" style="margin:0 0 6px"><span>Code from your app</span></div>
+            <div class="pe-row" style="align-items:center">
+              <input type="text" id="peTotpCode" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" style="flex:1" class="pe-code">
+              <button type="button" class="pe-btn solid" id="peTotpConfirm">Confirm</button>
+            </div>
+            <div id="peTotpStatus" class="pe-status"></div>
+          </div>
+          <div id="peTotpDone" style="display:none;font-size:13px">
+            <span class="pe-status ok" style="display:inline">✓ 2-step verification is on.</span>
+            <div style="margin-top:8px"><button type="button" class="pe-btn" id="peTotpReset">Reset authenticator</button></div>
+          </div>
         </div>
       </div>
 
@@ -129,8 +153,7 @@
     if (ME.email_verified) {
       var box = $('peEmailBox');
       if (box && !$('peEmail')) {
-        box.innerHTML = '<div class="pe-lbl"><span>Email</span><small>private, never shown</small></div>' +
-          '<div class="pe-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>' + ME.email + ' — verified</span></div>';
+        box.innerHTML = '<div class="pe-card"><div class="pe-cardhead"><div class="pe-lbl"><span>Email</span><small>private, never shown</small></div></div><div class="pe-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>' + ME.email + ' — verified</span></div></div>';
       }
     }
     $('peSc').value = ME.verified_sc || '';
@@ -140,15 +163,15 @@
   };
   function paintSc() {
     var st = $('peScStatus');
-    if (ME.verified_sc) { st.textContent = '✓ Verified — ' + ME.verified_sc; st.style.color = '#1d8a3a'; }
-    else { st.textContent = ''; st.style.color = '#6e6e73'; }
+    if (ME.verified_sc) { st.textContent = '✓ Verified — ' + ME.verified_sc; st.className = 'pe-status ok'; }
+    else { st.textContent = ''; st.className = 'pe-status'; }
   }
   function paintEmail() {
     var st = $('peEmailStatus');
     if (!st) return;
-    if (ME.email_verified) { st.textContent = '✓ ' + (ME.email || 'verified') + ' — email confirmed'; st.style.color = '#1d8a3a'; }
-    else if (ME.email) { st.textContent = 'Email saved — click Send code to confirm it.'; st.style.color = '#6e6e73'; }
-    else { st.textContent = ''; st.style.color = '#6e6e73'; }
+    if (ME.email_verified) { st.textContent = '✓ ' + (ME.email || 'verified') + ' — email confirmed'; st.className = 'pe-status ok'; }
+    else if (ME.email) { st.textContent = 'Email saved — click Send code to confirm it.'; st.className = 'pe-status'; }
+    else { st.textContent = ''; st.className = 'pe-status'; }
   }
   function paintTotp() {
     $('peTotpIdle').style.display = ME.totp_verified ? 'none' : (ME.totp_secret ? 'none' : 'block');
@@ -182,8 +205,8 @@
     var st = $('peEmailStatus');
     post('/api/drive/email/send', { email: email })
       .then(function (j) {
-        if (j.sent) { st.textContent = 'Code sent — check your inbox.'; st.style.color = '#6e6e73'; }
-        else if (j.code) { st.textContent = 'Email sending not configured — your code: ' + j.code; st.style.color = '#b8860b'; $('peEmailCode').value = j.code; }
+        if (j.sent) { st.textContent = 'Code sent — check your inbox.'; st.className = 'pe-status'; }
+        else if (j.code) { st.textContent = 'Email sending not configured — your code: ' + j.code; st.className = 'pe-status warn'; $('peEmailCode').value = j.code; }
         else { showErr(j.error || 'Could not send code.'); }
         btn.disabled = false;
       })
@@ -195,7 +218,7 @@
     var btn = this; btn.disabled = true; errBox.classList.remove('show');
     post('/api/drive/email/confirm', { code: code })
       .then(function (j) {
-        if (j.ok) { ME.email_verified = true; ME.email = j.email; $('peEmailBox').innerHTML = '<div class="pe-lbl"><span>Email</span><small>private, never shown</small></div><div class="pe-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>' + j.email + ' — verified</span></div>'; }
+        if (j.ok) { ME.email_verified = true; ME.email = j.email; $('peEmailBox').innerHTML = '<div class="pe-card"><div class="pe-cardhead"><div class="pe-lbl"><span>Email</span><small>private, never shown</small></div></div><div class="pe-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>' + j.email + ' — verified</span></div></div>'; }
         else showErr(j.error || 'Could not verify.');
         btn.disabled = false;
       })
@@ -206,7 +229,7 @@
     var btn = this; btn.disabled = true; errBox.classList.remove('show');
     post('/api/drive/verify/setup', {})
       .then(function (j) {
-        if (j.ok) { ME.totp_secret = j.secret; ME.totp_verified = false; $('peTotpSecret').value = j.secret; $('peTotpStatus').textContent = ''; paintTotp(); }
+        if (j.ok) { ME.totp_secret = j.secret; ME.totp_verified = false; $('peTotpSecret').value = j.secret; $('peTotpStatus').textContent = ''; $('peTotpStatus').className = 'pe-status'; paintTotp(); }
         else showErr(j.error || 'Could not set up.');
         btn.disabled = false;
       })
@@ -214,20 +237,20 @@
   });
   $('peTotpCopy').addEventListener('click', function () {
     var inp = $('peTotpSecret'); inp.select();
-    try { document.execCommand('copy'); $('peTotpStatus').textContent = 'Key copied — paste it into your app.'; }
-    catch (e) { $('peTotpStatus').textContent = 'Copy failed — select and copy the key manually.'; }
+    try { document.execCommand('copy'); $('peTotpStatus').textContent = 'Key copied — paste it into your app.'; $('peTotpStatus').className = 'pe-status ok'; }
+    catch (e) { $('peTotpStatus').textContent = 'Copy failed — select and copy the key manually.'; $('peTotpStatus').className = 'pe-status warn'; }
   });
   $('peTotpConfirm').addEventListener('click', function () {
     var code = $('peTotpCode').value.trim();
-    if (!code) { $('peTotpStatus').textContent = 'Enter the 6-digit code from your app.'; $('peTotpStatus').style.color = '#c00'; return; }
+    if (!code) { $('peTotpStatus').textContent = 'Enter the 6-digit code from your app.'; $('peTotpStatus').className = 'pe-status warn'; $('peTotpStatus').style.color = '#c00'; return; }
     var btn = this; btn.disabled = true;
     post('/api/drive/verify/confirm', { code: code })
       .then(function (j) {
-        if (j.ok) { ME.totp_verified = true; $('peTotpCode').value = ''; $('peTotpStatus').textContent = ''; paintTotp(); }
-        else { $('peTotpStatus').textContent = j.error || "That code didn't work."; $('peTotpStatus').style.color = '#c00'; }
+        if (j.ok) { ME.totp_verified = true; $('peTotpCode').value = ''; $('peTotpStatus').textContent = ''; $('peTotpStatus').className = 'pe-status'; paintTotp(); }
+        else { $('peTotpStatus').textContent = j.error || "That code didn't work."; $('peTotpStatus').className = 'pe-status warn'; $('peTotpStatus').style.color = '#c00'; }
         btn.disabled = false;
       })
-      .catch(function () { $('peTotpStatus').textContent = 'Network error, try again.'; $('peTotpStatus').style.color = '#c00'; btn.disabled = false; });
+      .catch(function () { $('peTotpStatus').textContent = 'Network error, try again.'; $('peTotpStatus').className = 'pe-status warn'; $('peTotpStatus').style.color = '#c00'; btn.disabled = false; });
   });
   $('peTotpReset').addEventListener('click', function () {
     if (!confirm("Turn off 2-step verification? You'll need to set it up again.")) return;
