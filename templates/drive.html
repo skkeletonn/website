@@ -359,7 +359,7 @@
         </div>
         {% if user %}<button class="gb" id="bellBtn" aria-label="Notifications"><svg class="i"><use href="#i-bell"/></svg><span class="bdg" id="bellN"{% if not user.unread %} hidden{% endif %}>{{ '99+' if user.unread > 99 else user.unread }}</span></button>
         <button class="gb me ring" style="--c:{{ user.rank.color }}" id="meBtn" aria-label="Account">{% if user.avatar_url %}<img class="gbi" src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</button>
-        {% else %}<button class="gb" id="loginBtn" aria-label="Log in"><svg class="i"><use href="#i-user"/></svg></button>{% endif %}
+        {% else %}<button class="auth-nav" id="loginBtn" type="button">Log in</button><button class="auth-nav primary" id="signupBtn" type="button">Sign up</button>{% endif %}
       </div>
     </div>
   </nav>
@@ -503,26 +503,40 @@
 
   <!-- auth modal -->
   <div class="back" id="authBack">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="authT">
+    <div class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="authT">
       <button class="cl" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
-      <h3 id="authT">Log in.</h3>
-      <p class="ms">Join to earn IQ, climb the ranks, and get your own profile.</p>
-      <div class="kinds" id="authKinds"><button type="button" class="chip on" data-k="login">Log in</button><button type="button" class="chip" data-k="register">Register</button></div>
-      <div class="err" id="authErr"></div>
-      <form id="authForm" autocomplete="off">
-        <input type="text" id="authUser" placeholder="Username" autocomplete="username" autocapitalize="none">
-        <input type="password" id="authPass" placeholder="Password" autocomplete="current-password">
-        <div id="turnstileBox" {% if not turnstile_site_key %}style="display:none"{% endif %}></div>
-        <p class="hint" id="authHint"></p>
-        <button type="submit" class="full" id="authSubmit">Log in</button>
-      </form>
-      {% if google_auth_enabled %}
-      <div class="gdiv"><span>or</span></div>
-      <a class="full gbtn" id="googleAuthBtn" href="/drive/auth/google">
-        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-        Sign in with Google
-      </a>
-      {% endif %}
+      <div class="auth-layout">
+        <section class="auth-form-panel">
+          <div class="auth-brand"><span class="auth-mark">W</span><span>Wifiskeleton<br><b>DRIVE</b></span></div>
+          <h3 id="authT">Welcome back.</h3>
+          <p class="ms">Sign in to follow projects and help build the archive.</p>
+          <div class="kinds" id="authKinds"><button type="button" class="chip on" data-k="login">Log in</button><button type="button" class="chip" data-k="register">Sign up</button></div>
+          <div class="err" id="authErr"></div>
+          <form id="authForm" autocomplete="off">
+            <label class="auth-label" for="authUser">Username</label>
+            <input type="text" id="authUser" placeholder="Your username" autocomplete="username" autocapitalize="none">
+            <label class="auth-label" for="authPass">Password</label>
+            <input type="password" id="authPass" placeholder="Your password" autocomplete="current-password">
+            <div id="turnstileBox" {% if not turnstile_site_key %}style="display:none"{% endif %}></div>
+            <p class="hint" id="authHint"></p>
+            <button type="submit" class="full" id="authSubmit">Log in</button>
+          </form>
+          {% if google_auth_enabled %}
+          <div class="gdiv"><span>or continue with</span></div>
+          <a class="full gbtn" id="googleAuthBtn" href="/drive/auth/google">
+            <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+            Continue with Google
+          </a>
+          {% endif %}
+        </section>
+        <aside class="auth-story">
+          <span class="auth-eyebrow">THE PROJECT ARCHIVE</span>
+          <h4>Your next favorite project is already here.</h4>
+          <p>Browse FL Studio sessions, listen along, and help fill in missing names, covers, and track links.</p>
+          <div class="auth-perks"><span>01 <b>Discover project files</b></span><span>02 <b>Suggest useful fixes</b></span><span>03 <b>Earn IQ as they’re approved</b></span></div>
+          <a class="auth-explore" href="/drive/all">Explore the archive <svg class="i"><use href="#i-chev"/></svg></a>
+        </aside>
+      </div>
     </div>
   </div>
 
@@ -791,7 +805,7 @@
 
     /* auth */
     var authErr = $('#authErr');
-    function setAuth(m) { pick($('#authKinds'), m); $('#authT').textContent = m === 'login' ? 'Log in.' : 'Create account.'; $('#authSubmit').textContent = m === 'login' ? 'Log in' : 'Register'; authErr.classList.remove('show'); $('#authHint').textContent = m === 'register' ? 'Usernames are 3–24 characters: letters, numbers, . _ -' : ''; }
+    function setAuth(m) { pick($('#authKinds'), m); $('#authT').textContent = m === 'login' ? 'Welcome back.' : 'Create your profile.'; $('#authSubmit').textContent = m === 'login' ? 'Log in' : 'Create account'; $('#authPass').autocomplete = m === 'login' ? 'current-password' : 'new-password'; authBack.dataset.mode = m; authErr.classList.remove('show'); $('#authHint').textContent = m === 'register' ? 'Usernames are 3–24 characters: letters, numbers, . _ -' : ''; }
     function openAuth(m) {
       setAuth(m || 'login');
       if (window.__renderTurnstile) window.__renderTurnstile();
@@ -800,6 +814,7 @@
     }
     $$('#authKinds .chip').forEach(function (c) { c.addEventListener('click', function () { setAuth(c.dataset.k); }); });
     if ($('#loginBtn')) $('#loginBtn').addEventListener('click', function () { openAuth('login'); });
+    if ($('#signupBtn')) $('#signupBtn').addEventListener('click', function () { openAuth('register'); });
     // Google sign-in carries the solved Turnstile token so it can't bypass bot
     // detection; if the widget isn't solved yet, nudge it and block the click.
     if ($('#googleAuthBtn')) $('#googleAuthBtn').addEventListener('click', function (e) {
