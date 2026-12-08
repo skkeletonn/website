@@ -196,10 +196,22 @@
   </style>
 </head>
 <body>
+  <nav class="gnav" id="gnav" aria-label="Drive navigation">
+    <div class="gin">
+      <div class="nlinks">
+        <a class="nlink" href="/drive">Drive</a>
+        <a class="nlink on" href="/drive/all">Projects</a>
+      </div>
+      <div class="gr">
+        {% if user %}<a class="gb" href="/drive/u/{{ user.username|urlencode }}" aria-label="Your profile">{% if user.avatar_url %}<img src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</a>
+        {% else %}<a class="gb" href="/drive" aria-label="Log in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg></a>{% endif %}
+      </div>
+    </div>
+  </nav>
   <div class="wrap">
-    <a class="back" href="/drive">
+    <a class="back" href="/drive/all">
       <svg class="i" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-      Back to Wifiskeleton Drive
+      All projects
     </a>
 
     <article class="post">
@@ -216,6 +228,7 @@
         </div>
       </div>
       <div class="post-body">
+        <p class="page-kicker">WIFISKELETON DRIVE <span> / </span> FL STUDIO PROJECT</p>
         <h1 class="post-title {% if not flp.name %}cut{% endif %}">{{ flp.display_name }}</h1>
         <div class="post-meta">
           <span class="fn">{{ flp.filename }}</span>
@@ -239,7 +252,7 @@
 
       {% if flp.soundcloud %}
       <div class="sc-embed">
-        <iframe src="https://w.soundcloud.com/player/?url={{ flp.soundcloud|urlencode }}&color=%230071e3&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true" allow="autoplay" title="SoundCloud player"></iframe>
+        <iframe src="https://w.soundcloud.com/player/?url={{ flp.soundcloud|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true" allow="autoplay" title="SoundCloud player"></iframe>
       </div>
       {% endif %}
 
@@ -249,6 +262,7 @@
           Download FLP
         </a>
         <a class="drive-link" href="https://drive.google.com/file/d/{{ flp.drive_id }}/view" target="_blank" rel="noopener noreferrer">View in Drive</a>
+        <button type="button" class="drive-link share-link" id="copyTrackLink">Copy link</button>
         {% if user %}
         <button type="button" class="follow-btn {% if is_following %}on{% endif %}" id="followBtn" data-on="{{ 1 if is_following else 0 }}">
           <svg class="i" viewBox="0 0 24 24"><path d="M19 14c1.5-1.5 3-3.3 3-5.5A4.5 4.5 0 0 0 12 6 4.5 4.5 0 0 0 2 8.5C2 10.7 3.5 12.5 5 14l7 7z"/></svg>
@@ -275,6 +289,8 @@
       {% endif %}
     {% endif %}
 
+    <div class="detail-columns">
+      <aside class="detail-side" aria-label="Project editing tools">
     <!-- Combined editor -->
     {% if user %}
     <div class="section">
@@ -316,6 +332,8 @@
     </div>
     {% endif %}
 
+      </aside>
+      <main class="detail-main">
     <!-- Suggestions -->
     <div class="section">
       <div class="section-head">
@@ -420,6 +438,8 @@
       </div>
     </div>
     {% endif %}
+      </main>
+    </div>
   </div>
 
   <div class="toast" id="driveToast"><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg><span id="toastMsg"></span></div>
@@ -442,6 +462,23 @@
         return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
           .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Server error.' }; }); });
       }
+
+      var nav = $('#gnav');
+      window.addEventListener('scroll', function () { if (nav) nav.classList.toggle('s', scrollY > 8); }, { passive: true });
+
+      var copyLink = $('#copyTrackLink');
+      if (copyLink) copyLink.addEventListener('click', function () {
+        var done = function () { toast('Track link copied.'); };
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(window.location.href).then(done).catch(function () { toast('Could not copy the link.', true); });
+          return;
+        }
+        var field = document.createElement('textarea'); field.value = window.location.href; field.style.position = 'fixed'; field.style.opacity = '0';
+        document.body.appendChild(field); field.select();
+        try { if (document.execCommand('copy')) done(); else toast('Could not copy the link.', true); }
+        catch (_) { toast('Could not copy the link.', true); }
+        field.remove();
+      });
 
       // live cover preview
       var coverIn = $('#ed-cover');
