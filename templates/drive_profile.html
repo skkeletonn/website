@@ -33,49 +33,58 @@
     .gb svg{width:19px;height:19px}
     @media(max-width:560px){.nlink{padding:8px 10px;font-size:14px}}
 
-    /* hero + banner */
+    /* hero: decorative banner + white content card. Identity text lives on the
+       white card (never on the banner), so white-on-white is impossible no matter
+       how light the rank color is. */
     .hero{position:relative;padding:96px 22px 0;overflow:hidden}
-    .banner{position:absolute;inset:0 0 auto 0;height:200px;background:linear-gradient(120deg,var(--c),#1d1d1f 165%);opacity:.92;z-index:0}
-    .hero-in{position:relative;z-index:1;max-width:1080px;margin:0 auto;padding-top:40px}
-    .av{width:118px;height:118px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#fff;color:var(--c);font:700 50px var(--font);box-shadow:0 0 0 4px #fff,0 0 0 7px var(--c),0 24px 50px -18px rgba(0,0,0,.35);animation:pop .8s var(--ease) both;position:relative;cursor:pointer}
+    .banner{position:absolute;inset:0 0 auto 0;height:220px;background:linear-gradient(120deg,var(--c),#1d1d1f 175%);z-index:0}
+    .banner::after{content:"";position:absolute;inset:0;background:radial-gradient(120% 90% at 85% -10%,rgba(255,255,255,.22),transparent 55%),radial-gradient(80% 60% at 10% 110%,rgba(0,0,0,.28),transparent 60%);mix-blend-mode:overlay}
+    .hero-in{position:relative;z-index:1;max-width:1080px;margin:0 auto}
+    .hero-card{background:#fff;border:1px solid var(--line);border-radius:24px;padding:0 28px 26px;box-shadow:0 34px 80px -34px rgba(0,0,0,.30);margin-top:-64px;animation:pop .8s var(--ease) both}
+    .hero-top{display:flex;gap:20px;align-items:flex-end}
+    .av{width:124px;height:124px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#fff;color:var(--c);font:700 52px var(--font);box-shadow:0 0 0 4px #fff,0 0 0 7px var(--c),0 24px 50px -18px rgba(0,0,0,.35);animation:pop .8s var(--ease) both;position:relative;cursor:pointer;margin-top:-58px;flex-shrink:0}
     .av img{width:100%;height:100%;object-fit:cover;display:block}
     /* hover edit affordance over the profile picture (SoundCloud-style) */
-    .av .av-edit{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.42);color:#fff;opacity:0;transition:opacity .18s var(--ease);gap:6px;flex-direction:column}
+    .av .av-edit{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.45);color:#fff;opacity:0;transition:opacity .18s var(--ease);gap:6px;flex-direction:column;border-radius:50%}
     .av .av-edit svg{width:26px;height:26px}
     .av .av-edit span{font-size:11px;font-weight:600}
     .av:hover .av-edit,.av:focus-visible .av-edit{opacity:1}
     .av.is-editing{outline:3px solid var(--btn);outline-offset:3px}
-    .namerow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
-    h1{font:700 clamp(30px,5vw,46px)/1.05 var(--font);letter-spacing:-.035em;word-break:break-word}
+    .hero-main{padding-bottom:6px;min-width:0}
+    .namerow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+    h1{font:700 clamp(28px,4.5vw,42px)/1.05 var(--font);letter-spacing:-.035em;word-break:break-word}
     /* small IQ right of the name, with a hover explanation */
-    .iqmini{display:inline-flex;align-items:center;gap:5px;font:600 15px/1 var(--font);color:#fff;background:rgba(0,0,0,.28);padding:7px 12px;border-radius:99px;cursor:help;position:relative}
-    .iqmini b{font-size:17px}
+    .iqmini{display:inline-flex;align-items:center;gap:5px;font:600 14px/1 var(--font);color:var(--c);background:color-mix(in srgb,var(--c) 14%,#fff);padding:7px 12px;border-radius:99px;cursor:help;position:relative}
+    .iqmini b{font-size:16px}
     .iqmini .tip{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#1d1d1f;color:#fff;font:500 12px/1.3 var(--font);font-weight:500;padding:7px 11px;border-radius:8px;opacity:0;visibility:hidden;transition:opacity .15s,visibility .15s;pointer-events:none;z-index:5}
     .iqmini .tip::after{content:"";position:absolute;top:100%;left:50%;transform:translateX(-50%);border:5px solid transparent;border-top-color:#1d1d1f}
     .iqmini:hover .tip,.iqmini:focus .tip{opacity:1;visibility:visible}
-    .handle{margin-top:3px;font-size:16px;color:rgba(255,255,255,.85)}
+    .handle{margin-top:4px;font-size:15px;color:var(--sec)}
     .htags{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-    .tag{display:inline-flex;align-items:center;height:28px;padding:0 13px;border-radius:99px;background:rgba(255,255,255,.16);color:#fff;font-size:13px;font-weight:600;backdrop-filter:blur(6px)}
-    .tag.solid{background:#fff;color:var(--c)}
-    .tag.green{background:rgba(29,138,58,.85);color:#fff}
+    .tag{display:inline-flex;align-items:center;height:28px;padding:0 13px;border-radius:99px;background:var(--gray);color:var(--sec);font-size:13px;font-weight:600}
+    .tag.rank{background:color-mix(in srgb,var(--c) 16%,#fff);color:var(--c);font-weight:700}
+    .tag.solid{background:#1d1d1f;color:#fff}
+    .tag.green{background:#e7f6ec;color:var(--green)}
+    .tag.blue{background:#e8f1fe;color:#0066cc}
     .tag svg{width:13px;height:13px;vertical-align:-2px;margin-right:3px}
-    .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+    .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;padding-top:20px;border-top:1px solid var(--line)}
     .pill{display:inline-flex;align-items:center;height:40px;padding:0 20px;border:0;border-radius:99px;background:#fff;color:var(--text);font:inherit;font-size:15px;font-weight:600;cursor:pointer;transition:background .2s,transform .1s}
     .pill:hover{background:#f0f0f3}
     .pill:active{transform:scale(.97)}
     .pill.primary{background:var(--btn);color:#fff}
     .pill.primary:hover{background:var(--btnh)}
-    .pill.out{background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff}
-    .pill.out:hover{background:rgba(255,255,255,.12)}
-    .pill.danger{background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff}
-    .pill.danger:hover{background:rgba(227,0,0,.85)}
+    .pill.out{background:#fff;border:1px solid var(--line);color:var(--text)}
+    .pill.out:hover{background:#f0f0f3}
+    .pill.danger{background:#fff;border:1px solid #fdeaea;color:var(--red)}
+    .pill.danger:hover{background:#fdeaea}
     .pill.following{background:#ffd60a;color:#1d1d1f;border:1px solid #ffd60a;font-weight:700}
     .pill.following:hover{background:#ffca00}
     .pill.report{background:#fff;color:var(--red);border:1px solid #fdeaea}
     .pill.report:hover{background:#fdeaea}
     .pill.reset{background:#fff;color:#b25e00;border:1px solid #fff4e5}
     .pill.reset:hover{background:#fff4e5}
-    @keyframes pop{from{opacity:0;transform:scale(.7)}}
+    @keyframes pop{from{opacity:0;transform:scale(.9)}}
+    @media(max-width:560px){.hero-top{flex-direction:column;align-items:flex-start;gap:12px}.av{margin-top:-46px}}
 
     /* two-column layout */
     .layout{max-width:1080px;margin:0 auto;padding:34px 22px 80px;display:grid;grid-template-columns:330px 1fr;gap:26px;align-items:start}
@@ -114,6 +123,8 @@
     .sec-head h2{font:700 26px/1.1 var(--font);letter-spacing:-.025em}
     .contrib-tags{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:16px}
     .ctag{display:inline-flex;align-items:center;height:26px;padding:0 12px;border-radius:99px;background:var(--gray);color:var(--sec);font-size:12px;font-weight:600}
+    .ctag.verified{background:#e7f6ec;color:var(--green)}
+    .ctag.rank{background:color-mix(in srgb,var(--c) 16%,#fff);color:var(--c);font-weight:700}
     .ctag.on{background:var(--c);color:#fff}
     .ctag svg{width:12px;height:12px;margin-right:4px}
     .feed{background:#fff;border:1px solid var(--line);border-radius:20px;overflow:hidden}
@@ -155,29 +166,35 @@
   <header class="hero" style="--c:{{ p.rank.color }}">
     <div class="banner"></div>
     <div class="hero-in">
-      <div class="av" id="heroAv" {% if p.is_me %}role="button" tabindex="0" aria-label="Change profile picture"{% endif %}>{% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% else %}{{ p.shown_name[:1]|upper }}{% endif %}
-        {% if p.is_me %}<div class="av-edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span>Edit picture</span></div>{% endif %}
-      </div>
-      <div class="namerow">
-        <h1>{{ p.shown_name }}</h1>
-        <span class="iqmini" tabindex="0"><b>{{ p.points }}</b> IQ<span class="tip">IQ is your contribution score — earned when name / cover / SoundCloud suggestions get approved.</span></span>
-      </div>
-      {% if p.has_display_name %}<p class="handle">@{{ p.username }}</p>{% endif %}
-      <div class="htags">
-        {% if p.verified %}<span class="tag green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified</span>{% endif %}
-        {% if p.is_owner_account %}<span class="tag solid">Owner</span>{% endif %}
-        {% if p.verified_sc %}<span class="tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>SoundCloud verified</span>{% endif %}
-        {% if p.totp_verified %}<span class="tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>2-step verified</span>{% endif %}
-        <span class="tag solid">{{ p.rank.name }}</span>
-        <span class="tag">Level {{ p.rank.level }}</span>
-        {% if p.joined %}<span class="tag">Joined {{ p.joined }}</span>{% endif %}
-        {% if p.place %}<span class="tag">#{{ p.place }} on the board</span>{% endif %}
-      </div>
-      <div class="acts">
-        {% if p.is_me %}<button type="button" class="pill out" id="settingsBtn">Settings</button>{% endif %}
-        {% if user and not p.is_me %}<button type="button" class="pill {% if p.is_following %}following{% else %}primary{% endif %}" id="followBtn" data-u="{{ p.username }}" data-on="{{ 1 if p.is_following else 0 }}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.5 3-3.3 3-5.5A4.5 4.5 0 0 0 12 6 4.5 4.5 0 0 0 2 8.5C2 10.7 3.5 12.5 5 14l7 7z"/></svg> <span id="followLabel">{% if p.is_following %}Following{% else %}Follow{% endif %}</span></button>
-        <button type="button" class="pill report" id="reportBtn" data-u="{{ p.username }}">Report</button>{% endif %}
-        {% if viewer_is_owner and not p.is_me and not p.is_owner_account %}<button type="button" class="pill reset" id="resetBtn" data-u="{{ p.username }}">Reset profile</button>{% endif %}
+      <div class="hero-card">
+        <div class="hero-top">
+          <div class="av" id="heroAv" {% if p.is_me %}role="button" tabindex="0" aria-label="Change profile picture"{% endif %}>{% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% else %}{{ p.shown_name[:1]|upper }}{% endif %}
+            {% if p.is_me %}<div class="av-edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span>Edit picture</span></div>{% endif %}
+          </div>
+          <div class="hero-main">
+            <div class="namerow">
+              <h1>{{ p.shown_name }}</h1>
+              <span class="iqmini" tabindex="0"><b>{{ p.points }}</b> IQ<span class="tip">IQ is your contribution score — earned when name / cover / SoundCloud suggestions get approved.</span></span>
+            </div>
+            {% if p.has_display_name %}<p class="handle">@{{ p.username }}</p>{% endif %}
+            <div class="htags">
+              {% if p.verified %}<span class="tag green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified</span>{% endif %}
+              {% if p.is_owner_account %}<span class="tag solid">Owner</span>{% endif %}
+              {% if p.verified_sc %}<span class="tag blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>SoundCloud verified</span>{% endif %}
+              {% if p.totp_verified %}<span class="tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>2-step verified</span>{% endif %}
+              <span class="tag rank">{{ p.rank.name }}</span>
+              <span class="tag">Level {{ p.rank.level }}</span>
+              {% if p.joined %}<span class="tag">Joined {{ p.joined }}</span>{% endif %}
+              {% if p.place %}<span class="tag">#{{ p.place }} on the board</span>{% endif %}
+            </div>
+          </div>
+        </div>
+        <div class="acts">
+          {% if p.is_me %}<button type="button" class="pill out" id="settingsBtn">Settings</button>{% endif %}
+          {% if user and not p.is_me %}<button type="button" class="pill {% if p.is_following %}following{% else %}primary{% endif %}" id="followBtn" data-u="{{ p.username }}" data-on="{{ 1 if p.is_following else 0 }}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.5 3-3.3 3-5.5A4.5 4.5 0 0 0 12 6 4.5 4.5 0 0 0 2 8.5C2 10.7 3.5 12.5 5 14l7 7z"/></svg> <span id="followLabel">{% if p.is_following %}Following{% else %}Follow{% endif %}</span></button>
+          <button type="button" class="pill report" id="reportBtn" data-u="{{ p.username }}">Report</button>{% endif %}
+          {% if viewer_is_owner and not p.is_me and not p.is_owner_account %}<button type="button" class="pill reset" id="resetBtn" data-u="{{ p.username }}">Reset profile</button>{% endif %}
+        </div>
       </div>
     </div>
   </header>
@@ -256,10 +273,10 @@
 
     <main class="main">
       <div class="contrib-tags rv">
-        {% if p.verified %}<span class="ctag on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified account</span>{% endif %}
+        {% if p.verified %}<span class="ctag verified"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified account</span>{% endif %}
         {% if p.verified_sc %}<span class="ctag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>SoundCloud verified</span>{% endif %}
-        <span class="ctag on" style="background:var(--c);color:#fff">{{ p.rank.name }}</span>
-        <span class="ctag on" style="background:var(--c);color:#fff">{{ p.points }} IQ</span>
+        <span class="ctag rank">{{ p.rank.name }}</span>
+        <span class="ctag rank">{{ p.points }} IQ</span>
       </div>
       <div class="sec-head rv">
         <h2>Contributions.</h2>
@@ -507,5 +524,5 @@
     window.addEventListener('resize', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-</body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a66dfb0bcedf3bac',t:'MTc5Njc1NjA4Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a66dfb0bcedf3bac',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
