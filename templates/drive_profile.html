@@ -167,7 +167,7 @@
   </nav>
 
   <header class="hero" style="--c:{{ p.rank.color }}">
-    <div class="banner"></div>
+    <div class="banner">{% if p.avatar_url %}<img class="banner-art" src="{{ p.avatar_url }}" alt="">{% endif %}</div>
     <div class="hero-in">
       <div class="hero-card">
         <div class="hero-top">
@@ -204,15 +204,16 @@
           {% if viewer_is_owner and not p.is_me and not p.is_owner_account %}<button type="button" class="pill reset" id="resetBtn" data-u="{{ p.username }}">Reset profile</button>{% endif %}
         </div>
       </div>
-      <nav class="profile-tabs" aria-label="Profile sections">
-        <a class="active" href="#overview">Overview</a>
-        <a href="#contributions">Contributions</a>
-        <a href="#about">About</a>
-      </nav>
     </div>
   </header>
 
   <div class="layout" id="overview">
+    <nav class="profile-tabs" aria-label="Profile sections">
+      <a class="active" href="#overview" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z"/></svg>Overview</a>
+      <a href="#contributions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M8 15l3-4 3 2 5-7"/></svg>Contributions</a>
+      <a href="#about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg>About</a>
+      <a href="#rank-progress"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>Rank</a>
+    </nav>
     <aside class="side">
       <div class="card rv">
         <h3>Contribution stats</h3>
@@ -256,8 +257,8 @@
         <div class="errmsg" id="pfErr"></div>
       </div>
       {% else %}
-      <div class="card rv">
-        <h3 id="about">About</h3>
+      <div class="card rv" id="about">
+        <h3>About</h3>
         <div class="readonly">{% if p.bio %}{{ p.bio }}{% else %}<span style="color:var(--sec)">No bio yet.</span>{% endif %}</div>
         {% if p.links %}
         <div style="margin-top:14px">
@@ -269,7 +270,7 @@
       {% endif %}
 
       <div class="card rv">
-        <h3>Rank progress</h3>
+        <h3 id="rank-progress">Rank progress</h3>
         {% if p.rank.next %}
         <div class="pbar"><i data-pct="{{ p.rank.pct }}"></i></div>
         <p class="cap" style="margin-top:8px;font-size:13px;color:var(--sec)">{{ p.rank.to_next }} IQ to {{ p.rank.next }}</p>
