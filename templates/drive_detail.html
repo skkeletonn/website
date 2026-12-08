@@ -199,10 +199,12 @@
   <nav class="gnav" id="gnav" aria-label="Drive navigation">
     <div class="gin">
       <div class="nlinks">
-        <a class="nlink" href="/drive">Drive</a>
-        <a class="nlink on" href="/drive/all">Projects</a>
+        <a class="drive-brand" href="/drive" aria-label="Wifiskeleton Drive home"><span class="drive-brand-mark">W</span><span><b>WIFISKELETON</b><small>DRIVE</small></span></a>
+        <a class="nlink" href="/drive">Home</a>
+        <a class="nlink on" href="/drive/all#projects" aria-current="page">Projects</a>
       </div>
       <div class="gr">
+        <a class="detail-search" href="/drive/all#projects" aria-label="Find a project"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>Find a project</span></a>
         {% if user %}<a class="gb" href="/drive/u/{{ user.username|urlencode }}" aria-label="Your profile">{% if user.avatar_url %}<img src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</a>
         {% else %}<a class="gb" href="/drive" aria-label="Log in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg></a>{% endif %}
       </div>
