@@ -190,6 +190,11 @@
               {% if p.joined %}<span class="tag">Joined {{ p.joined }}</span>{% endif %}
               {% if p.place %}<span class="tag">#{{ p.place }} on the board</span>{% endif %}
             </div>
+            <div class="profile-metrics">
+              <div><b id="profileFollowCount">{{ p.follow_count }}</b><span>Followers</span></div>
+              <div><b>{{ p.summary.approved }}</b><span>Approved edits</span></div>
+              {% if p.place %}<div><b>#{{ p.place }}</b><span>Contributor rank</span></div>{% endif %}
+            </div>
           </div>
         </div>
         <div class="acts">
@@ -199,19 +204,18 @@
           {% if viewer_is_owner and not p.is_me and not p.is_owner_account %}<button type="button" class="pill reset" id="resetBtn" data-u="{{ p.username }}">Reset profile</button>{% endif %}
         </div>
       </div>
+      <nav class="profile-tabs" aria-label="Profile sections">
+        <a class="active" href="#overview">Overview</a>
+        <a href="#contributions">Contributions</a>
+        <a href="#about">About</a>
+      </nav>
     </div>
   </header>
 
-  <div class="layout">
+  <div class="layout" id="overview">
     <aside class="side">
       <div class="card rv">
-        <div style="display:flex;gap:14px;align-items:center">
-          <div class="side-av">{% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% else %}{{ p.shown_name[:1]|upper }}{% endif %}</div>
-          <div>
-            <div class="side-name">{{ p.shown_name }}</div>
-            <div class="side-rank">{{ p.rank.name }} · {{ p.points }} IQ</div>
-          </div>
-        </div>
+        <h3>Contribution stats</h3>
         <div class="side-stats">
           <div class="side-stat"><b>{{ p.summary.approved }}</b><span>Approved</span></div>
           <div class="side-stat"><b>{{ p.summary.pending }}</b><span>Pending</span></div>
@@ -221,7 +225,7 @@
 
       {% if p.is_me %}
       <div class="card editable rv" id="appearanceCard">
-        <h3>Appearance</h3>
+        <h3 id="about">Appearance</h3>
         <div class="field">
           <label>Display name</label>
           <input type="text" id="pfName" maxlength="32" value="{{ p.display_name or p.username }}">
@@ -253,7 +257,7 @@
       </div>
       {% else %}
       <div class="card rv">
-        <h3>Bio</h3>
+        <h3 id="about">About</h3>
         <div class="readonly">{% if p.bio %}{{ p.bio }}{% else %}<span style="color:var(--sec)">No bio yet.</span>{% endif %}</div>
         {% if p.links %}
         <div style="margin-top:14px">
@@ -282,7 +286,8 @@
         <span class="ctag rank">{{ p.points }} IQ</span>
       </div>
       <div class="sec-head rv">
-        <h2>Contributions.</h2>
+        <h2 id="contributions">Contributions</h2>
+        {% if p.is_me %}<span class="section-caption">Your project activity</span>{% else %}<span class="section-caption">Project activity from {{ p.shown_name }}</span>{% endif %}
       </div>
       <div class="feed rv">
         {% if p.contribs %}
@@ -431,6 +436,8 @@
               btn.classList.toggle('primary', !on);
               btn.setAttribute('data-on', on ? '1' : '0');
               btn.querySelector('#followLabel').textContent = on ? 'Following' : 'Follow';
+              var followerCount = document.getElementById('profileFollowCount');
+              if (followerCount && typeof j.count === 'number') followerCount.textContent = j.count;
             } else { alert(j.error || 'Failed.'); }
             btn.disabled = false;
           })
