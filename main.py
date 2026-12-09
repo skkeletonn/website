@@ -6,6 +6,7 @@ import json
 import secrets
 import random
 import time
+import mimetypes
 import requests
 import threading
 from utils import inject_meta_tags, server_pinger
@@ -14,6 +15,7 @@ from flask import Flask, request, jsonify, send_file, redirect, send_from_direct
 from datetime import datetime, timedelta
 from collections import defaultdict
 from urllib.parse import urlparse, urlencode, parse_qs
+from werkzeug.utils import secure_filename
 
 from config import *
 from discord_keys_db import load_discord_keys, save_discord_keys
@@ -93,6 +95,17 @@ GOOGLE_CLIENT_ID = (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
 GOOGLE_CLIENT_SECRET = (os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
 GOOGLE_AUTH_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
 GOOGLE_AUTH_SCOPE = "openid email profile"
+
+# Discord OAuth is used to prove which Discord account a Drive profile controls.
+# Verified identities are an explicit allowlist of immutable Discord user IDs.
+DISCORD_OAUTH_CLIENT_ID = (os.environ.get("DISCORD_OAUTH_CLIENT_ID") or "").strip()
+DISCORD_OAUTH_CLIENT_SECRET = (os.environ.get("DISCORD_OAUTH_CLIENT_SECRET") or "").strip()
+DISCORD_OAUTH_ENABLED = bool(DISCORD_OAUTH_CLIENT_ID and DISCORD_OAUTH_CLIENT_SECRET)
+DISCORD_VERIFIED_USER_IDS = {x.strip() for x in (os.environ.get("DISCORD_VERIFIED_USER_IDS") or "").split(",") if x.strip().isdigit()}
+
+@app.context_processor
+def drive_discord_template_config():
+    return {"discord_oauth_enabled": DISCORD_OAUTH_ENABLED}
 
 youtube_finder = YouTubeChannelFinder()
 key_system = KeySystemManager()
@@ -1718,6 +1731,9 @@ DRIVE_REQUEST_KINDS = {
     "name":       {"label": "NAME CHANGE",  "points": 10, "color": 0xC77DFF, "placeholder": "Proposed real name for this FLP"},
     "cover":      {"label": "COVER IMAGE",  "points": 15, "color": 0x4CC9F0, "placeholder": "Direct image URL (imgur, etc.)"},
     "soundcloud": {"label": "SOUNDCLOUD",   "points": 15, "color": 0xFFD166, "placeholder": "https://soundcloud.com/..."},
+    "about":      {"label": "TRACK BIO",   "points": 10, "color": 0x8DE3A4, "placeholder": "A short note about this project"},
+    "lyrics":     {"label": "LYRICS",      "points": 20, "color": 0xC7F36B, "placeholder": "Paste or edit lyrics"},
+    "instrumental": {"label": "INSTRUMENTAL", "points": 15, "color": 0x8DE3A4, "placeholder": "SoundCloud link or uploaded audio"},
 }
 # IQ at which a contributor may edit UNVERIFIED FLPs directly (no review).
 # Verified FLPs always go through the owner. Override with DRIVE_TRUSTED_IQ.
@@ -1760,6 +1776,10 @@ def _with_profile(u):
     u["email"] = prof.get("email") or ""
     u["email_verified"] = bool(prof.get("email_verified"))
     u["verified_sc"] = prof.get("verified_sc") or ""
+    u["discord_id"] = prof.get("discord_id") or ""
+    u["discord_username"] = prof.get("discord_username") or ""
+    u["discord_review"] = bool(prof.get("discord_review"))
+    u["discord_verified"] = bool(u["discord_id"] and u["discord_id"] in DISCORD_VERIFIED_USER_IDS and not u["discord_review"])
     u["totp_verified"] = bool(prof.get("totp_verified"))
     u["totp_secret"] = prof.get("totp_secret") or ""
     u["avatar_approved"] = bool(prof.get("avatar_approved"))
@@ -1819,6 +1839,11 @@ def _apply_request(req, approval_bonus=10):
                 override["cover"] = art
         except Exception as e:
             logger.warning(f"SoundCloud artwork fetch failed: {e}")
+    elif req["kind"] in ("about", "lyrics"):
+        override[req["kind"]] = req["value"]
+    elif req["kind"] == "instrumental":
+        override["instrumental_url"] = req["value"]
+        override["has_instrumental"] = True
     flp_store.save_override(flp_id, override)
     # Genius-style change log: who changed what on this track.
     actor = req.get("username")
@@ -1837,7 +1862,7 @@ def _apply_request(req, approval_bonus=10):
     return override, bonus
 
 
-_KIND_LABEL = {"name": "Name", "cover": "Cover", "soundcloud": "SoundCloud"}
+_KIND_LABEL = {"name": "Name", "cover": "Cover", "soundcloud": "SoundCloud", "about": "About", "lyrics": "Lyrics", "instrumental": "Instrumental"}
 
 
 def _fmt_date(v, fmt="%b %d, %Y"):
@@ -1963,7 +1988,10 @@ def drive_profile_page(username):
         "contribs": _decorate_requests(reqs[:50], names),
         "is_me": bool(viewer and viewer["uid"] == target["uid"]),
         "email": target.get("email") or "",
-        "verified_sc": bool(target.get("verified_sc")),
+        "discord_username": target.get("discord_username") or "",
+        "discord_linked": bool(target.get("discord_id")),
+        "discord_review": bool(target.get("discord_review")),
+        "discord_verified": bool(target.get("discord_verified")),
         "totp_verified": bool(target.get("totp_verified")),
         "verified": bool(target.get("verified")),
         "follow_count": flp_store.follow_count("user", target["username"]),
@@ -2113,11 +2141,9 @@ def drive_detail_page(flp_id):
     if not flp:
         return jsonify({"error": "FLP not found"}), 404
     try:
-        user = _current_user()
-        if user:
-            user["rank"] = rank_info(user["points"])
-        reqs = flp_store.list_requests(flp_id=flp_id)
         names = {flp["id"]: flp["display_name"]}
+        user = _user_ctx(names)
+        reqs = flp_store.list_requests(flp_id=flp_id)
         decorated = _decorate_requests(reqs, names)
         for d, r in zip(decorated, reqs):
             d["notes"] = r.get("notes") or ""
@@ -2283,6 +2309,60 @@ def _parse_drive_confirm(html):
         return None
     return {"action": action, "params": keep}
 
+_DRIVE_AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".m4a", ".flac"}
+_DRIVE_AUDIO_MAX_BYTES = 25 * 1024 * 1024
+
+
+@app.route('/api/drive/instrumental/upload', methods=['POST'])
+def drive_instrumental_upload():
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+    if request.content_length and request.content_length > _DRIVE_AUDIO_MAX_BYTES + 1024 * 1024:
+        return jsonify({"ok": False, "error": "Audio files must be under 25 MB."}), 413
+    flp_id = (request.form.get("flp_id") or "").strip()
+    upload = request.files.get("audio")
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
+    if not flp:
+        return jsonify({"ok": False, "error": "FLP not found."}), 404
+    if not upload or not upload.filename:
+        return jsonify({"ok": False, "error": "Choose an audio file first."}), 400
+    ext = os.path.splitext(secure_filename(upload.filename))[1].lower()
+    if ext not in _DRIVE_AUDIO_EXTENSIONS:
+        return jsonify({"ok": False, "error": "Use an MP3, WAV, OGG, M4A or FLAC file."}), 400
+    try:
+        stream = upload.stream
+        here = stream.tell()
+        stream.seek(0, os.SEEK_END)
+        size = stream.tell()
+        stream.seek(here)
+    except Exception:
+        size = request.content_length or 0
+    if size <= 0 or size > _DRIVE_AUDIO_MAX_BYTES:
+        return jsonify({"ok": False, "error": "Audio files must be under 25 MB."}), 400
+    safe_id = secure_filename(flp_id)
+    filename = secrets.token_hex(16) + ext
+    directory = os.path.join(flp_store.DATA_DIR, "instrumentals", safe_id)
+    try:
+        os.makedirs(directory, exist_ok=True)
+        upload.save(os.path.join(directory, filename))
+    except OSError as e:
+        logger.error("Drive instrumental upload failed: %s", e)
+        return jsonify({"ok": False, "error": "Could not store that audio file."}), 500
+    return jsonify({"ok": True, "url": f"/drive/media/instrumental/{safe_id}/{filename}"})
+
+
+@app.route('/drive/media/instrumental/<flp_id>/<filename>')
+def drive_instrumental_media(flp_id, filename):
+    safe_id = secure_filename(flp_id)
+    safe_name = secure_filename(filename)
+    if safe_id != flp_id or safe_name != filename or os.path.splitext(filename)[1].lower() not in _DRIVE_AUDIO_EXTENSIONS:
+        return jsonify({"error": "Not found."}), 404
+    directory = os.path.join(flp_store.DATA_DIR, "instrumentals", safe_id)
+    return send_from_directory(directory, filename, mimetype=mimetypes.guess_type(filename)[0] or "application/octet-stream",
+                               as_attachment=False, conditional=True, max_age=31536000)
+
+
 @app.route('/api/drive/request', methods=['POST'])
 def submit_drive_request():
     user, err_resp, err_status = _login_required_api()
@@ -2301,8 +2381,9 @@ def submit_drive_request():
         return jsonify({"ok": False, "error": "Unknown request type."}), 400
     if not value:
         return jsonify({"ok": False, "error": "Add something to the request."}), 400
-    if len(value) > 500:
-        return jsonify({"ok": False, "error": "That value is too long (500 chars max)."}), 400
+    value_limit = 20000 if kind == "lyrics" else 1200 if kind == "about" else 500
+    if len(value) > value_limit:
+        return jsonify({"ok": False, "error": f"That value is too long ({value_limit} chars max)."}), 400
 
     # Moderation: slurs, malicious/off-allowlist links, and kind-specific URL checks.
     value, why = moderation.check_request_value(kind, value)
@@ -2321,7 +2402,9 @@ def submit_drive_request():
     owner = _is_owner(user)
 
     # Nothing to do if it already says that.
-    current = {"name": flp.get("name"), "cover": flp.get("cover"), "soundcloud": flp.get("soundcloud")}.get(kind)
+    current = {"name": flp.get("name"), "cover": flp.get("cover"), "soundcloud": flp.get("soundcloud"),
+               "about": flp.get("about"), "lyrics": flp.get("lyrics"),
+               "instrumental": flp.get("instrumental_url")}.get(kind)
     if (current or "").strip().lower() == value.lower():
         return jsonify({"ok": False, "error": "It already says that."}), 400
 
@@ -2421,10 +2504,12 @@ def submit_drive_edit_batch():
 
     # Normalise: only keep valid kinds with a non-empty value.
     cleaned = {}
-    for kind in ("name", "cover", "soundcloud"):
+    limits = {"name": 500, "cover": 500, "soundcloud": 500, "about": 1200,
+              "lyrics": 20000, "instrumental": 500}
+    for kind, limit in limits.items():
         val = (edits.get(kind) or "").strip()
         if val:
-            cleaned[kind] = val[:500]
+            cleaned[kind] = val[:limit]
     if not cleaned:
         return jsonify({"ok": False, "error": "Nothing to save."}), 400
 
@@ -2437,6 +2522,18 @@ def submit_drive_edit_batch():
     now = time.time()
     history = [t for t in _drive_request_history[ip] if now - t < 3600]
     _drive_request_history[ip] = history
+    if len(history) + len(cleaned) > DRIVE_IP_HOURLY_CAP:
+        return jsonify({"ok": False, "error": "Hourly limit hit. Try again later."}), 429
+    if not can_direct and flp_store.request_count_today(user["uid"]) + len(cleaned) > DRIVE_USER_DAILY_CAP:
+        return jsonify({"ok": False, "error": "Daily request limit hit. Try again tomorrow."}), 429
+    existing_pending = {r.get("kind") for r in flp_store.list_requests(status="pending", flp_id=flp_id, user_uid=user["uid"])}
+    if not can_direct and any(kind in existing_pending for kind in cleaned):
+        return jsonify({"ok": False, "error": "You already have a pending suggestion for one of those fields."}), 400
+    for kind, value in list(cleaned.items()):
+        clean_value, why = moderation.check_request_value(kind, value)
+        if why:
+            return jsonify({"ok": False, "error": why}), 400
+        cleaned[kind] = clean_value
 
     applied = []
     queued = []
@@ -2444,16 +2541,11 @@ def submit_drive_edit_batch():
 
     for kind, value in cleaned.items():
         meta = DRIVE_REQUEST_KINDS[kind]
-        current = {"name": flp.get("name"), "cover": flp.get("cover"), "soundcloud": flp.get("soundcloud")}.get(kind)
+        current = {"name": flp.get("name"), "cover": flp.get("cover"),
+                   "soundcloud": flp.get("soundcloud"), "about": flp.get("about"),
+                   "lyrics": flp.get("lyrics"), "instrumental": flp.get("instrumental_url")}.get(kind)
         if (current or "").strip().lower() == value.lower():
             continue
-
-        value, why = moderation.check_request_value(kind, value)
-        if why:
-            return jsonify({"ok": False, "error": why}), 400
-
-        if len(history) >= DRIVE_IP_HOURLY_CAP:
-            return jsonify({"ok": False, "error": "Hourly limit hit. Try again later."}), 429
 
         if can_direct:
             rid = flp_store.add_request(flp_id, kind, value, "", user["uid"], user["username"],
@@ -2467,9 +2559,6 @@ def submit_drive_edit_batch():
             points_earned += bonus
             applied.append(kind)
         else:
-            has_pending = any(r.get("kind") == kind for r in flp_store.list_requests(status="pending", flp_id=flp_id, user_uid=user["uid"]))
-            if has_pending:
-                return jsonify({"ok": False, "error": f"You already have a pending {kind} suggestion."}), 400
             rid = flp_store.add_request(flp_id, kind, value, "", user["uid"], user["username"], meta["points"])
             if rid is None:
                 return jsonify({"ok": False, "error": "Could not save the request."}), 500
@@ -2985,52 +3074,106 @@ def drive_usercard(username):
         "rank": rank_info(target["points"])["name"],
         "points": target["points"],
         "avatar_url": target.get("avatar_url") or "",
-        "verified_sc": bool(target.get("verified_sc")),
+        "discord_username": target.get("discord_username") or "",
+        "discord_linked": bool(target.get("discord_id")),
+        "discord_review": bool(target.get("discord_review")),
+        "discord_verified": bool(target.get("discord_verified")),
         "totp_verified": bool(target.get("totp_verified")),
         "verified": bool(target.get("verified")),
     })
 
 
 # --------------------------------------------------------------------------
-# Profile verification: prove a SoundCloud belongs to you
+# Discord identity linking and allowlisted verification
 # --------------------------------------------------------------------------
 
-@app.route('/api/drive/verify-sc', methods=['POST'])
-def drive_verify_soundcloud():
-    """Verify a SoundCloud profile URL belongs to the user.
+def _discord_redirect_uri():
+    return request.host_url.rstrip("/") + "/drive/auth/discord/callback"
 
-    SoundCloud has no OAuth, so ownership is checked heuristically: the user
-    submits their SoundCloud profile URL; we fetch its oembed and confirm the
-    author name matches their username/display name. If it matches, the profile
-    is marked verified.
-    """
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-    data = request.get_json(silent=True) or {}
-    url = (data.get("url") or "").strip()
-    if not url:
-        return jsonify({"ok": False, "error": "Paste your SoundCloud URL."}), 400
-    # Lenient check: any soundcloud.com profile or track URL works for
-    # verification (we're proving ownership, not submitting a track).
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
-    if parsed.scheme not in ("http", "https") or host not in moderation.SOUNDCLOUD_HOSTS:
-        return jsonify({"ok": False, "error": "Use a soundcloud.com link."}), 400
-    url = f"https://{host}{parsed.path}"
-    author = _soundcloud_author(url)
-    if not author:
-        return jsonify({"ok": False, "error": "Couldn't read that SoundCloud profile. Make sure the link is public."}), 400
-    author_l = author.lower()
-    checks = [user["username"].lower(), (user.get("display_name") or "").lower()]
-    checks = [c for c in checks if c]
-    matched = any(c and c in author_l for c in checks) or _name_matches(
-        {"name": user.get("display_name") or user["username"]}, author)
-    if not matched:
-        return jsonify({"ok": False,
-                        "error": f"The SoundCloud account is '{author}' - it doesn't look like it belongs to you."}), 400
-    flp_store.update_profile(user["uid"], {"verified_sc": url})
-    return jsonify({"ok": True, "verified_sc": url})
+
+@app.route('/drive/auth/discord')
+def drive_discord_auth():
+    user = _current_user()
+    if not user:
+        return redirect("/drive?auth=login", 302)
+    if not DISCORD_OAUTH_ENABLED:
+        return redirect(f"/drive/u/{user['username']}?discord=unconfigured", 302)
+    state = secrets.token_urlsafe(32)
+    session["discord_oauth_state"] = state
+    session["discord_oauth_uid"] = user["uid"]
+    params = {"client_id": DISCORD_OAUTH_CLIENT_ID, "redirect_uri": _discord_redirect_uri(),
+              "response_type": "code", "scope": "identify", "state": state, "prompt": "consent"}
+    return redirect("https://discord.com/oauth2/authorize?" + urlencode(params), 302)
+
+
+@app.route('/drive/auth/discord/callback')
+def drive_discord_auth_callback():
+    state = request.args.get("state", "")
+    expected = session.pop("discord_oauth_state", None)
+    uid = session.pop("discord_oauth_uid", None)
+    if request.args.get("error"):
+        return redirect("/drive?auth_error=discord_cancelled", 302)
+    if not DISCORD_OAUTH_ENABLED or not uid or not state or state != expected or not request.args.get("code"):
+        return redirect("/drive?auth_error=discord_state", 302)
+    user = flp_store.get_user(uid)
+    if not user:
+        return redirect("/drive?auth_error=discord_account", 302)
+    try:
+        token_r = requests.post("https://discord.com/api/oauth2/token", data={
+            "client_id": DISCORD_OAUTH_CLIENT_ID, "client_secret": DISCORD_OAUTH_CLIENT_SECRET,
+            "grant_type": "authorization_code", "code": request.args["code"],
+            "redirect_uri": _discord_redirect_uri(),
+        }, headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=10)
+        if token_r.status_code != 200:
+            raise ValueError("Discord token exchange failed")
+        access_token = token_r.json().get("access_token")
+        profile_r = requests.get("https://discord.com/api/users/@me",
+                                headers={"Authorization": f"Bearer {access_token}"}, timeout=10)
+        if profile_r.status_code != 200:
+            raise ValueError("Could not read Discord identity")
+        discord_profile = profile_r.json()
+    except (requests.RequestException, ValueError, TypeError):
+        return redirect(f"/drive/u/{user['username']}?discord=failed", 302)
+
+    discord_id = str(discord_profile.get("id") or "")
+    discord_name = str(discord_profile.get("global_name") or discord_profile.get("username") or "").strip()[:100]
+    if not discord_id.isdigit() or not discord_name:
+        return redirect(f"/drive/u/{user['username']}?discord=failed", 302)
+    previous = flp_store.get_profile(uid)
+    old_id, old_name = previous.get("discord_id") or "", previous.get("discord_username") or ""
+    other_user = flp_store.get_user_by_discord_id(discord_id)
+    collision = other_user and other_user["uid"] != uid
+    changed_id = bool(old_id and old_id != discord_id)
+    changed_name = bool(old_id == discord_id and old_name and old_name.casefold() != discord_name.casefold())
+    if collision or changed_id:
+        # Do not transfer a badge or overwrite the established identity. Keep
+        # the old link and ask the owner to review this claim.
+        flp_store.update_profile(uid, {"discord_review": True})
+        why = "Discord account already linked to another Drive profile" if collision else "Previously linked Discord account changed"
+        if collision:
+            flp_store.update_profile(other_user["uid"], {"discord_review": True})
+            flp_store.add_notification(other_user["uid"], "verification", "Discord claim needs review",
+                                       f"Another Drive account tried to claim your linked Discord identity ({discord_name}). Your badge is paused while the owner checks it.",
+                                       f"/drive/u/{other_user['username']}")
+        for owner_uid in flp_store.get_owner_uids():
+            flp_store.add_notification(owner_uid, "verification", "Discord identity needs review",
+                                       f"{user.get('username')} attempted to link {discord_name} ({discord_id}): {why}.",
+                                       f"/drive/u/{user.get('username')}")
+        _notify_discord_moderation("Discord identity needs review",
+                                   f"**{user.get('username')}** attempted to link `{discord_name}` (`{discord_id}`): {why}.")
+        return redirect(f"/drive/u/{user['username']}?discord=review", 302)
+
+    review = bool(previous.get("discord_review") or changed_name)
+    flp_store.update_profile(uid, {"discord_id": discord_id, "discord_username": discord_name,
+                                   "discord_review": review})
+    if changed_name:
+        for owner_uid in flp_store.get_owner_uids():
+            flp_store.add_notification(owner_uid, "verification", "Discord username changed",
+                                       f"{user.get('username')}'s linked Discord display name changed from {old_name} to {discord_name}; badge paused pending review.",
+                                       f"/drive/u/{user.get('username')}")
+        _notify_discord_moderation("Discord username changed",
+                                   f"**{user.get('username')}**: `{old_name}` → `{discord_name}` (`{discord_id}`). Review before restoring verification.")
+    return redirect(f"/drive/u/{user['username']}?discord={'review' if review else 'linked'}", 302)
 
 
 # --------------------------------------------------------------------------
@@ -3189,9 +3332,7 @@ def drive_avatar_approve():
 
 @app.route('/api/drive/user/verify', methods=['POST'])
 def drive_user_verify():
-    """Owner: mark a user as a verified/official account (e.g. the real
-    archivers). This is the real identity check - SoundCloud can't prove
-    someone is an archiver, so only the owner grants the verified badge."""
+    """Owner: manually grant or revoke an official account badge."""
     if not _is_owner(_current_user()):
         return jsonify({"ok": False, "error": "Not authorized."}), 403
     data = request.get_json(silent=True) or {}
@@ -3210,6 +3351,43 @@ def drive_user_verify():
         f"User verification {'granted' if verified else 'revoked'}",
         f"**{target['username']}** {'is now a verified account' if verified else 'is no longer verified'}.")
     return jsonify({"ok": True, "verified": verified})
+
+
+@app.route('/api/drive/user/discord-review', methods=['POST'])
+def drive_discord_review_clear():
+    """Owner confirms a flagged Discord identity after checking the claim."""
+    if not _is_owner(_current_user()):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
+    data = request.get_json(silent=True) or {}
+    target = flp_store.get_user_by_username(data.get("username") or "")
+    if not target:
+        return jsonify({"ok": False, "error": "User not found."}), 404
+    profile = flp_store.get_profile(target["uid"])
+    if not profile.get("discord_id"):
+        return jsonify({"ok": False, "error": "This profile has no linked Discord identity."}), 400
+    flp_store.update_profile(target["uid"], {"discord_review": False})
+    flp_store.add_notification(target["uid"], "verification", "Discord identity reviewed",
+                               "The owner reviewed your linked Discord identity. If its ID is on the approved list, your badge is active again.",
+                               f"/drive/u/{target['username']}")
+    return jsonify({"ok": True})
+
+
+@app.route('/api/drive/user/discord-reset', methods=['POST'])
+def drive_discord_link_reset():
+    """Owner removes a disputed Discord link so it can be safely relinked."""
+    if not _is_owner(_current_user()):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
+    data = request.get_json(silent=True) or {}
+    target = flp_store.get_user_by_username(data.get("username") or "")
+    if not target:
+        return jsonify({"ok": False, "error": "User not found."}), 404
+    if target.get("role") == "owner":
+        return jsonify({"ok": False, "error": "The owner identity cannot be reset here."}), 400
+    flp_store.update_profile(target["uid"], {"discord_id": None, "discord_username": "", "discord_review": False})
+    flp_store.add_notification(target["uid"], "verification", "Discord link removed",
+                               "The owner removed the disputed Discord link. You can connect the correct account from Settings.",
+                               f"/drive/u/{target['username']}")
+    return jsonify({"ok": True})
 
 
 @app.route('/api/drive/report', methods=['POST'])
@@ -3281,7 +3459,7 @@ DRIVE_ADMIN_KEY = os.environ.get("FLP_ADMIN_KEY", "")
 @app.route('/drive/guidelines')
 def drive_guidelines_page():
     """Community guidelines / terms page for Wifiskeleton Drive."""
-    return render_template('drive_guidelines.html', user=_current_user())
+    return render_template('drive_guidelines.html', user=_user_ctx({}))
 
 
 @app.route('/drive/admin')
@@ -3289,7 +3467,7 @@ def drive_admin_page():
     if not DRIVE_ADMIN_KEY and not _is_owner(_current_user()):
         return jsonify({"error": "Drive admin is not configured."}), 404
     if not _admin_authorized(request.args.get("key", "")):
-        return render_template('drive_admin.html', authorized=False)
+        return render_template('drive_admin.html', authorized=False, user=_user_ctx({}))
     overrides = flp_store.get_overrides()
     drive_ids = flp_store.get_drive_file_ids()
     flps = process_flp_data(flps_data, overrides, drive_ids)
@@ -3314,6 +3492,7 @@ def drive_admin_page():
         request_kinds=DRIVE_REQUEST_KINDS,
         is_owner=_is_owner(_current_user()),
         users_mod=flp_store.list_users_moderation(),
+        user=_user_ctx({}),
     )
     return inject_meta_tags(html_content, DRIVE_ADMIN_META_TAGS)
 
