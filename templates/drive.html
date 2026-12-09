@@ -443,7 +443,7 @@
             </div>
             <div class="inline-player" hidden></div>
           </div>
-          <a class="art" href="/drive/{{ flp.id }}" aria-label="Open {{ flp.display_name }}">{% if flp.cover %}<img src="{{ flp.cover }}" alt="" width="500" height="500" loading="lazy" decoding="async" onerror="this.remove()">{% endif %}</a>
+          <a class="art" href="/drive/{{ flp.id }}" data-seed="{{ flp.id }}" aria-label="Open {{ flp.display_name }}">{% if flp.cover %}<img src="{{ flp.cover }}" alt="" width="500" height="500" loading="lazy" decoding="async">{% endif %}</a>
         </article>
         {% endfor %}
       </div>
@@ -611,7 +611,19 @@
       el.style.background = 'linear-gradient(145deg,hsl(' + h + ' 88% 62%),hsl(' + ((h + 34) % 360) + ' 82% 44%))';
       el.insertAdjacentHTML('afterbegin', '<svg class="gen" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" style="stroke:none">' + s + '</svg>');
     }
-    $$('.float .art').forEach(function (a) { art(a, a.dataset.seed); });
+    $$('.float .art, .tile .art').forEach(function (a) {
+      var img = $('img', a);
+      if (img) {
+        if (img.complete) {
+          if (!img.naturalWidth) { img.remove(); art(a, a.dataset.seed); }
+          else a.classList.add('has-cover');
+          return;
+        }
+        img.addEventListener('load', function () { a.classList.add('has-cover'); });
+        img.addEventListener('error', function () { img.remove(); art(a, a.dataset.seed); });
+      } else if (a.classList.contains('float') || a.closest('.float')) art(a, a.dataset.seed);
+      else art(a, a.dataset.seed);
+    });
 
     /* ---------- toast ---------- */
     var tt;
