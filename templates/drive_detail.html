@@ -196,26 +196,8 @@
   </style>
 </head>
 <body>
-  <nav class="gnav" id="gnav" aria-label="Drive navigation">
-    <div class="gin">
-      <div class="nlinks">
-        <a class="drive-brand" href="/drive" aria-label="Wifiskeleton Drive home"><span class="drive-brand-mark">W</span><span><b>WIFISKELETON</b><small>DRIVE</small></span></a>
-        <a class="nlink" href="/drive">Home</a>
-        <a class="nlink on" href="/drive/all#projects" aria-current="page">Projects</a>
-      </div>
-      <div class="gr">
-        <a class="detail-search" href="/drive/all#projects" aria-label="Find a project"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>Find a project</span></a>
-        {% if user %}<a class="gb" href="/drive/u/{{ user.username|urlencode }}" aria-label="Your profile">{% if user.avatar_url %}<img src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</a>
-        {% else %}<a class="gb" href="/drive" aria-label="Log in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg></a>{% endif %}
-      </div>
-    </div>
-  </nav>
+  {% include '_drive_nav.html' %}
   <div class="wrap">
-    <a class="back" href="/drive/all">
-      <svg class="i" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-      All projects
-    </a>
-
     <article class="post">
       <div class="post-top">
         <div class="preview">
@@ -226,6 +208,10 @@
             <div class="lbl">FLP preview</div>
             <div class="fn">{{ flp.filename }}</div>
           </div>
+          {% endif %}
+          {% if flp.soundcloud %}
+          <button class="cover-play" type="button" id="coverPlay" aria-label="Play the linked SoundCloud track"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play track</span></button>
+          <div class="cover-player" id="coverPlayer" hidden></div>
           {% endif %}
         </div>
       </div>
@@ -252,12 +238,6 @@
         </div>
       </div>
 
-      {% if flp.soundcloud %}
-      <div class="sc-embed">
-        <iframe src="https://w.soundcloud.com/player/?url={{ flp.soundcloud|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true" allow="autoplay" title="SoundCloud player"></iframe>
-      </div>
-      {% endif %}
-
       <div class="post-foot">
         <a class="dl-btn" href="/drive/download/{{ flp.id }}">
           <svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
@@ -265,6 +245,7 @@
         </a>
         <a class="drive-link" href="https://drive.google.com/file/d/{{ flp.drive_id }}/view" target="_blank" rel="noopener noreferrer">View in Drive</a>
         <button type="button" class="drive-link share-link" id="copyTrackLink">Copy link</button>
+        <button type="button" class="detail-edit-trigger" id="openTrackEditor"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Edit track</button>
         {% if user %}
         <button type="button" class="follow-btn {% if is_following %}on{% endif %}" id="followBtn" data-on="{{ 1 if is_following else 0 }}">
           <svg class="i" viewBox="0 0 24 24"><path d="M19 14c1.5-1.5 3-3.3 3-5.5A4.5 4.5 0 0 0 12 6 4.5 4.5 0 0 0 2 8.5C2 10.7 3.5 12.5 5 14l7 7z"/></svg>
@@ -292,56 +273,73 @@
     {% endif %}
 
     <div class="detail-columns">
-      <aside class="detail-side" aria-label="Project editing tools">
-    <!-- Combined editor -->
-    {% if user %}
-    <div class="section">
-      <div class="section-head">
-        <h2><svg class="i" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg> Edit details</h2>
-        <span class="sub">Fill in whatever needs fixing — save them all together.</span>
-      </div>
-      <div class="editor">
-        <label for="ed-name">Name</label>
-        <input type="text" id="ed-name" maxlength="500" placeholder="{{ flp.name or 'The real song name' }}" value="{{ flp.name or '' }}">
-        <div class="hint">Use the song's actual title, no extra tags.</div>
+      <aside class="detail-side" aria-label="Track information and editing">
+        <section class="section track-about" id="track-about">
+          <div class="section-head"><h2>About this track</h2></div>
+          <p class="track-bio">{% if flp.about %}{{ flp.about }}{% else %}<span class="empty-note">A little context about this project can go here.</span>{% endif %}</p>
+          <dl class="track-facts">
+            <div><dt>Project file</dt><dd>{{ flp.filename }}</dd></div>
+            <div><dt>Format</dt><dd>FL Studio project (.flp)</dd></div>
+            <div><dt>Status</dt><dd>{% if flp.verified %}Owner verified{% elif flp.needs_name %}Needs a name{% elif flp.has_instrumental %}Instrumental included{% else %}Community archive{% endif %}</dd></div>
+          </dl>
+          <div class="instrumental-box">
+            <div class="instrumental-head"><b>Instrumental</b><span>{% if flp.instrumental_url %}Available{% elif flp.has_instrumental %}Included in project{% else %}Not added yet{% endif %}</span></div>
+            {% if flp.instrumental_url %}
+              {% if 'soundcloud.com' in flp.instrumental_url %}<div class="instrumental-sc"><iframe title="Instrumental SoundCloud player" src="https://w.soundcloud.com/player/?url={{ flp.instrumental_url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" allow="autoplay"></iframe></div>
+              {% else %}<audio class="instrumental-audio" controls preload="none" src="{{ flp.instrumental_url }}">Your browser does not support audio playback.</audio>{% endif %}
+            {% elif flp.has_instrumental %}<p class="instrumental-note">The project includes an instrumental. Add a link or audio upload to preview it here.</p>
+            {% else %}<p class="instrumental-note">Add an instrumental preview from SoundCloud or upload an audio file.</p>{% endif %}
+          </div>
+        </section>
 
-        <label for="ed-cover">Cover image URL</label>
-        <input type="text" id="ed-cover" maxlength="500" placeholder="https://i.imgur.com/....png" value="{{ flp.cover or '' }}">
-        <div class="cover-preview" id="cp-cover"><img alt="Cover preview" id="cpi-cover"></div>
-        <div class="hint">Direct image link (.png, .jpg, .webp) from imgur, Discord, SoundCloud and similar.</div>
-
-        <label for="ed-sc">SoundCloud URL</label>
-        <input type="text" id="ed-sc" maxlength="500" placeholder="https://soundcloud.com/artist/track" value="{{ flp.soundcloud or '' }}">
-        <div class="hint">Link the track itself. Its artwork is pulled in automatically as the cover.</div>
-
-        <div class="actions">
-          <button type="button" class="btn primary" id="saveEdits">
-            <svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
-            {{ 'Save changes' if can_direct else 'Submit suggestions' }}
-          </button>
-          <button type="button" class="btn ghost" id="clearEdits">Clear</button>
-          <span class="iq">{% if can_direct %}Live instantly.{% else %}+IQ if accepted{% endif %}</span>
-        </div>
-      </div>
-    </div>
-    {% else %}
-    <div class="section">
-      <div class="login-prompt">
-        <p>Log in to improve this FLP and earn IQ.</p>
-        <a class="btn primary" href="/drive">Log in / Register</a>
-        {% if google_auth_enabled %}<a class="btn google" href="/drive/auth/google">Sign in with Google</a>{% endif %}
-      </div>
-    </div>
-    {% endif %}
-
+        <details class="section edit-drawer" id="trackEditor">
+          <summary class="edit-summary"><span><b>Edit track</b><small>Suggest several updates together</small></span><span class="edit-plus" aria-hidden="true">+</span></summary>
+          {% if user %}
+          <div class="editor" id="editForm">
+            <p class="edit-intro">Leave a field blank to keep what’s there. Every filled field is included in this one submission.</p>
+            <label for="ed-name">Track name</label>
+            <input type="text" id="ed-name" maxlength="500" placeholder="Current: {{ flp.display_name }}">
+            <label for="ed-cover">Cover image URL</label>
+            <input type="text" id="ed-cover" maxlength="500" placeholder="Leave blank to keep current cover">
+            <div class="cover-preview" id="cp-cover"><img alt="Cover preview" id="cpi-cover"></div>
+            <label for="ed-sc">SoundCloud track</label>
+            <input type="text" id="ed-sc" maxlength="500" placeholder="https://soundcloud.com/artist/track">
+            <label for="ed-about">About</label>
+            <textarea id="ed-about" maxlength="1200" placeholder="Short context about this project…"></textarea>
+            <label for="ed-lyrics">Lyrics</label>
+            <textarea id="ed-lyrics" maxlength="20000" rows="8" placeholder="Paste or edit lyrics…"></textarea>
+            <label for="ed-instrumental">Instrumental SoundCloud URL</label>
+            <input type="text" id="ed-instrumental" maxlength="500" placeholder="https://soundcloud.com/artist/instrumental">
+            <label for="instFile">Or upload an instrumental audio file</label>
+            <div class="upload-row"><input type="file" id="instFile" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac,.mp3,.wav,.ogg,.m4a,.flac"><button type="button" class="btn ghost" id="instUpload">Upload audio</button></div>
+            <p class="hint" id="instUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 25 MB.</p>
+            <div class="actions">
+              <button type="button" class="btn primary" id="saveEdits">{{ 'Save updates' if can_direct else 'Submit suggestions' }}</button>
+              <button type="button" class="btn ghost" id="clearEdits">Clear fields</button>
+              <span class="iq">{% if can_direct %}Your updates go live instantly.{% else %}Updates are reviewed before they go live.{% endif %}</span>
+            </div>
+          </div>
+          {% else %}
+          <div class="login-prompt"><p>Log in to suggest track details, lyrics or an instrumental preview.</p><a class="btn primary" href="/drive?auth=login">Log in / Register</a>{% if google_auth_enabled %}<a class="btn google" href="/drive/auth/google">Sign in with Google</a>{% endif %}</div>
+          {% endif %}
+        </details>
       </aside>
       <main class="detail-main">
-    <!-- Suggestions -->
-    <div class="section">
-      <div class="section-head">
-        <h2><svg class="i" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/></svg> Suggestions <span class="count" style="font-size:15px;color:var(--sec)">{{ pending|length }}</span></h2>
-        <span class="sub">Waiting for the owner to accept or reject them.</span>
-      </div>
+    <section class="section lyrics-section" id="lyrics">
+      <div class="section-head"><h2>Lyrics</h2><span class="sub">Community supplied, with changes tracked.</span></div>
+      {% if flp.lyrics %}<div class="lyrics-text">{{ flp.lyrics }}</div>
+      {% else %}<div class="lyrics-empty">No lyrics have been added yet.</div>{% endif %}
+      <button type="button" class="lyrics-edit" data-open-editor>{% if flp.lyrics %}Suggest a lyrics edit{% else %}Add lyrics{% endif %}</button>
+    </section>
+
+    <!-- Suggestions open like a contribution panel. -->
+    <details class="section contrib-panel">
+      <summary class="section-head contrib-summary">
+        <h2><svg class="i" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/></svg> Suggestions <span class="count">{{ pending|length }}</span></h2>
+        <span class="sub">{{ pending|length }} waiting for review</span>
+        <span class="expand-mark" aria-hidden="true">⌄</span>
+      </summary>
+      <div class="contrib-content">
       {% for r in pending %}
       <div class="sug" data-rid="{{ r.id }}">
         <div class="sug-top">
@@ -361,7 +359,8 @@
       {% else %}
       <div class="empty-note">Nothing waiting. {% if user %}Spot something wrong? Edit it above.{% endif %}</div>
       {% endfor %}
-    </div>
+      </div>
+    </details>
 
     {% if history %}
     <div class="section">
@@ -482,6 +481,28 @@
         field.remove();
       });
 
+      // Open the one batch editor from the hero action or lyrics panel.
+      var editor = $('#trackEditor');
+      document.querySelectorAll('#openTrackEditor,[data-open-editor]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          if (!editor) return;
+          editor.open = true;
+          editor.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          var first = $('#ed-name'); if (first) setTimeout(function () { first.focus({ preventScroll: true }); }, 250);
+        });
+      });
+
+      // Load the linked track into the artwork only after a deliberate click.
+      var coverPlay = $('#coverPlay'), coverPlayer = $('#coverPlayer');
+      if (coverPlay && coverPlayer) coverPlay.addEventListener('click', function () {
+        var frame = document.createElement('iframe');
+        frame.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent({{ flp.soundcloud|tojson }}) + '&color=%23c7f36b&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true';
+        frame.allow = 'autoplay'; frame.title = 'SoundCloud player for {{ flp.display_name|e }}';
+        var close = document.createElement('button'); close.type = 'button'; close.className = 'cover-player-close'; close.setAttribute('aria-label', 'Close player'); close.textContent = '×';
+        close.addEventListener('click', function () { coverPlayer.hidden = true; coverPlayer.replaceChildren(); coverPlay.hidden = false; });
+        coverPlayer.replaceChildren(frame, close); coverPlayer.hidden = false; coverPlay.hidden = true;
+      });
+
       // live cover preview
       var coverIn = $('#ed-cover');
       if (coverIn) coverIn.addEventListener('input', function () {
@@ -497,6 +518,9 @@
         if ($('#ed-name').value.trim()) edits.name = $('#ed-name').value.trim();
         if ($('#ed-cover').value.trim()) edits.cover = $('#ed-cover').value.trim();
         if ($('#ed-sc').value.trim()) edits.soundcloud = $('#ed-sc').value.trim();
+        if ($('#ed-about').value.trim()) edits.about = $('#ed-about').value.trim();
+        if ($('#ed-lyrics').value.trim()) edits.lyrics = $('#ed-lyrics').value.trim();
+        if ($('#ed-instrumental').value.trim()) edits.instrumental = $('#ed-instrumental').value.trim();
         if (!Object.keys(edits).length) { toast('Fill in at least one field.', true); return; }
         saveBtn.disabled = true;
         post('/api/drive/edit', { flp_id: FLP_ID, edits: edits })
@@ -513,8 +537,22 @@
       // clear
       var clearBtn = $('#clearEdits');
       if (clearBtn) clearBtn.addEventListener('click', function () {
-        $('#ed-name').value = ''; $('#ed-cover').value = ''; $('#ed-sc').value = '';
+        ['ed-name','ed-cover','ed-sc','ed-about','ed-lyrics','ed-instrumental'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
+        var file=$('#instFile');if(file)file.value='';
         $('#cp-cover').classList.remove('show');
+      });
+
+      var uploadBtn = $('#instUpload');
+      if (uploadBtn) uploadBtn.addEventListener('click', function () {
+        var file = $('#instFile').files[0], hint = $('#instUploadHint');
+        if (!file) { toast('Choose an audio file first.', true); return; }
+        var body = new FormData(); body.append('flp_id', FLP_ID); body.append('audio', file);
+        uploadBtn.disabled = true; hint.textContent = 'Uploading audio…';
+        fetch('/api/drive/instrumental/upload', { method: 'POST', body: body })
+          .then(function(r){return r.json();})
+          .then(function(j){if(!j.ok)throw Error(j.error||'Upload failed.');$('#ed-instrumental').value=j.url;hint.textContent='Uploaded and attached to this update. Submit the form to send it for review.';toast('Instrumental uploaded.');})
+          .catch(function(e){hint.textContent=e.message||'Upload failed. Try again.';toast(hint.textContent,true);})
+          .then(function(){uploadBtn.disabled=false;});
       });
 
       // owner: accept / reject
@@ -661,7 +699,7 @@
             (j.avatar_url ? '<img src="' + esc(j.avatar_url) + '" style="width:100%;height:100%;object-fit:cover">' : esc(j.shown_name.charAt(0).toUpperCase())) +
           '</div>' +
           '<div style="min-width:0"><div style="font-weight:700;font-size:15px">' + esc(j.shown_name) +
-            (j.verified_sc ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1d8a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
+            (j.discord_verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1d8a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
           '</div><div style="font-size:12px;color:#6e6e73">' + esc(j.rank) + ' · ' + j.points + ' IQ</div></div></div>' +
         (j.bio ? '<div style="font-size:13px;line-height:1.4;color:#1d1d1f;margin:4px 0 6px;white-space:pre-line">' + esc(j.bio) + '</div>' : '') +
         (links ? '<div>' + links + '</div>' : '');
