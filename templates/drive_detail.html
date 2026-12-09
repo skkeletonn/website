@@ -562,7 +562,7 @@
         post('/api/drive/edit', { flp_id: FLP_ID, edits: edits })
           .then(function (j) {
             if (j.ok) {
-              var msg = DIRECT ? 'Saved. It's live.' : ('Submitted' + (j.applied && j.applied.length ? ' — ' + j.applied.length + ' auto-confirmed' : '') + (j.queued && j.queued.length ? ', ' + j.queued.length + ' pending review' : ''));
+              var msg = DIRECT ? "Saved. It's live." : ('Submitted' + (j.applied && j.applied.length ? ' — ' + j.applied.length + ' auto-confirmed' : '') + (j.queued && j.queued.length ? ', ' + j.queued.length + ' pending review' : ''));
               toast(msg + (j.points ? ' · +' + j.points + ' IQ' : ''));
               setTimeout(function () { location.reload(); }, 1100);
             } else { toast(j.error || 'Something went wrong.', true); saveBtn.disabled = false; }
