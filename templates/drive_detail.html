@@ -197,23 +197,17 @@
 </head>
 <body>
   {% include '_drive_nav.html' %}
-  <div class="wrap">
-    <article class="post" id="detailPost" data-palette="/api/drive/palette/{{ flp.id|urlencode }}">
-      <div class="post-top">
-        <div class="preview">
-          {% if flp.cover %}
-          <img id="detailCoverImage" src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">
-          {% endif %}
+  <main class="track-detail">
+    <header class="track-hero" id="detailPost" data-palette="/api/drive/palette/{{ flp.id|urlencode }}">
+      <div class="track-hero-inner">
+        <div class="track-art preview">
+          {% if flp.cover %}<img id="detailCoverImage" src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">{% endif %}
           <div class="detail-default-art" id="detailDefaultArt" data-seed="{{ flp.id }}"{% if flp.cover %} hidden{% endif %}>
             <div class="preview-ph"><div class="lbl">FL STUDIO PROJECT</div><div class="default-art-title">{{ flp.display_name }}</div><div class="fn">{{ flp.filename }}</div></div>
           </div>
-          {% if flp.soundcloud %}
-          <button class="cover-play" type="button" id="coverPlay" aria-label="Play the linked SoundCloud track"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play track</span></button>
-          <div class="cover-player" id="coverPlayer" hidden></div>
-          {% endif %}
+          {% if flp.soundcloud %}<button class="cover-play" type="button" id="coverPlay" aria-label="Play the linked SoundCloud track"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play track</span></button><div class="cover-player" id="coverPlayer" hidden></div>{% endif %}
         </div>
-      </div>
-      <div class="post-body">
+        <div class="track-headline">
         <p class="page-kicker">WIFISKELETON DRIVE <span> / </span> FL STUDIO PROJECT</p>
         <h1 class="post-title {% if not flp.name %}cut{% endif %}">{{ flp.display_name }}</h1>
         <div class="post-meta">
@@ -235,8 +229,10 @@
           {% endif %}
         </div>
       </div>
+      </div>
+    </header>
 
-      <div class="post-foot">
+    <div class="track-toolbar"><div class="track-toolbar-inner">
         <a class="dl-btn" href="/drive/download/{{ flp.id }}">
           <svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
           Download FLP
@@ -251,9 +247,9 @@
         </button>
         <span class="follow-count" id="followCount">{{ follow_count }} following</span>
         {% endif %}
-      </div>
-    </article>
+    </div></div>
 
+    <div class="track-detail-content">
     {% if is_owner %}
     <div class="strip" style="margin-top:18px">
       <svg class="i" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
@@ -322,7 +318,7 @@
           {% endif %}
         </details>
       </aside>
-      <main class="detail-main">
+      <div class="detail-main">
     <section class="section lyrics-section" id="lyrics">
       <div class="section-head"><h2>Lyrics</h2><span class="sub">Community supplied, with changes tracked.</span></div>
       {% if flp.lyrics %}<div class="lyrics-text">{{ flp.lyrics }}</div>
@@ -437,9 +433,9 @@
       </div>
     </div>
     {% endif %}
-      </main>
+      </div>
     </div>
-  </div>
+  </main>
 
   <div class="toast" id="driveToast"><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg><span id="toastMsg"></span></div>
 
