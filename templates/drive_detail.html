@@ -465,14 +465,16 @@
         if (!el || el.dataset.ready) return;
         el.dataset.ready='1'; var r=rng(seed(el.dataset.seed||FLP_ID)), hues=[262,280,312,340,10,28,205,175], h=hues[r()*hues.length|0], svg='';
         for(var row=0;row<7;row++){var x=r()*3|0;while(x<14){var len=Math.min(1+(r()*5|0),15-x);if(r()<.6)svg+='<rect x="'+(x*6.6+1.2)+'" y="'+(row*14+7)+'" width="'+(len*6.6-2.4)+'" height="8" rx="4" fill="#fff" opacity="'+(.55+r()*.45).toFixed(2)+'"/>';x+=len+(r()*3|0);}}
-        el.style.setProperty('--art-h',h); if(postHero)postHero.style.setProperty('--art-h',h); el.style.background='linear-gradient(145deg,hsl('+h+' 88% 62%),hsl('+((h+34)%360)+' 82% 44%))';
+        el.dataset.artHue=h; el.style.setProperty('--art-h',h); el.style.background='linear-gradient(145deg,hsl('+h+' 88% 62%),hsl('+((h+34)%360)+' 82% 44%))';
         el.insertAdjacentHTML('afterbegin','<svg class="gen" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'+svg+'</svg>');
       }
       var fallbackArt=$('#detailDefaultArt'), coverImage=$('#detailCoverImage'), postHero=$('#detailPost');
       paintDefaultArt(fallbackArt);
-      function loadCoverPalette(){fetch(postHero.dataset.palette).then(function(r){return r.ok?r.json():null;}).then(function(j){if(j&&j.ok&&j.hue!==null&&j.hue!==undefined)postHero.style.setProperty('--art-h',j.hue);}).catch(function(){});}
+      function useDefaultPalette(){if(!postHero||!fallbackArt)return;var h=Number(fallbackArt.dataset.artHue)||150;postHero.style.setProperty('--art-h',h);postHero.style.setProperty('--cover-color','hsl('+h+' 88% 62%)');}
+      function loadCoverPalette(){fetch(postHero.dataset.palette).then(function(r){return r.ok?r.json():null;}).then(function(j){if(!j||!j.ok)return;if(j.hue!==null&&j.hue!==undefined)postHero.style.setProperty('--art-h',j.hue);if(typeof j.color==='string'&&/^#[0-9a-f]{6}$/i.test(j.color))postHero.style.setProperty('--cover-color',j.color);}).catch(function(){});}
+      if(!coverImage)useDefaultPalette();
       if(coverImage){
-        coverImage.addEventListener('error',function(){coverImage.hidden=true;if(fallbackArt)fallbackArt.hidden=false;paintDefaultArt(fallbackArt);});
+        coverImage.addEventListener('error',function(){coverImage.hidden=true;if(fallbackArt)fallbackArt.hidden=false;paintDefaultArt(fallbackArt);useDefaultPalette();});
         loadCoverPalette();
       }
 
