@@ -2193,6 +2193,8 @@ def drive_detail_page(flp_id):
 @lru_cache(maxsize=256)
 def _cover_palette_hue(url):
     """Read one safe, small cover image and return its dominant vivid hue."""
+def _cover_palette(url):
+    """Read one safe, small cover image and return its dominant vivid color."""
     cleaned, _ = moderation.clean_image_url(url or "")
     if not cleaned:
         return None
@@ -2225,8 +2227,12 @@ def _cover_palette_hue(url):
             hue, light, saturation = colorsys.rgb_to_hls(red / 255, green / 255, blue / 255)
             score = count * (0.25 + saturation) if .12 < light < .9 else 0
             candidates.append((score, hue))
+            candidates.append((score, hue, (red, green, blue)))
         if candidates:
             return int(max(candidates)[1] * 360) % 360
+            _, hue, rgb = max(candidates)
+            return {"hue": int(hue * 360) % 360,
+                    "color": "#%02x%02x%02x" % rgb}
     except Exception as exc:
         logger.debug("Cover palette extraction skipped: %s", exc)
     return None
@@ -2238,6 +2244,9 @@ def drive_cover_palette(flp_id):
     if not flp:
         return jsonify({"ok": False, "error": "FLP not found."}), 404
     return jsonify({"ok": True, "hue": _cover_palette_hue(flp.get("cover") or "")})
+    palette = _cover_palette(flp.get("cover") or "")
+    return jsonify({"ok": True, "hue": palette["hue"] if palette else None,
+                    "color": palette["color"] if palette else None})
 
 
 @app.route('/drive/download/<flp_id>')
