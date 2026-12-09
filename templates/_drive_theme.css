@@ -728,6 +728,7 @@ a.back { color: var(--link); background: none; }
 /* Final page overrides: shared nav, profile scroll layer, and artwork-led track detail. */
 /* Keep the shared navbar self-contained on pages with their own .gin styles. */
 nav#gnav.drive-nav { position: fixed; inset: 0 0 auto; z-index: 150; display: block; height: 64px; }
+nav#gnav.drive-nav { position: fixed; inset: 0 0 auto; z-index: 12000 !important; isolation: isolate; display: block; height: 64px; }
 nav#gnav.drive-nav { background: rgba(13,16,15,.98); border-bottom-color: rgba(255,255,255,.1); }
 nav#gnav.drive-nav > .gin { display: flex !important; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: clamp(6px,1vw,16px); width: min(100% - 40px,1280px); max-width: 1280px; height: 64px; margin: 0 auto; padding: 0; }
 nav#gnav.drive-nav .nlinks { display: flex; flex: 0 1 auto; flex-wrap: nowrap; align-items: center; min-width: 0; gap: clamp(2px,.45vw,7px); }
@@ -737,12 +738,25 @@ nav#gnav.drive-nav .nlink { flex: 0 0 auto; padding: 8px clamp(7px,.9vw,12px); w
 form#nsearch.drive-nav-search { position: relative; display: flex !important; flex: 0 1 clamp(150px,21vw,250px); align-items: center; width: clamp(150px,21vw,250px); min-width: 150px; height: 36px; margin: 0 4px 0 0; padding: 0; }
 form#nsearch.drive-nav-search > input { display: block; flex: 1 1 auto; min-width: 0; }
 form#nsearch.drive-nav-search > .i { position: absolute; }
+form#nsearch.drive-nav-search { z-index: 1; }
+form#nsearch.drive-nav-search > input { position: relative; z-index: 2; display: block; flex: 1 1 auto; min-width: 0; }
+form#nsearch.drive-nav-search > .i { position: absolute; z-index: 3; pointer-events: none; }
 form#nsearch.drive-nav-search > kbd { position: absolute; }
 #meMenu.memenu, #noteBack.notif { position: fixed !important; display: none; z-index: 210; top: 0; left: 0; width: 280px; max-width: calc(100vw - 24px); padding: 8px; border: 1px solid var(--line); border-radius: 16px; color: var(--text); background: var(--surface-raised); box-shadow: 0 24px 64px rgba(0,0,0,.5); opacity: 0; visibility: hidden; transform: translateY(-6px) scale(.98); }
+#meMenu.memenu, #noteBack.notif { position: fixed !important; display: none; z-index: 12001 !important; top: 0; left: 0; width: 280px; max-width: calc(100vw - 24px); padding: 8px; border: 1px solid var(--line); border-radius: 16px; color: var(--text); background: var(--surface-raised); box-shadow: 0 24px 64px rgba(0,0,0,.5); opacity: 0; visibility: hidden; transform: translateY(-6px) scale(.98); }
 #meMenu.memenu.open, #noteBack.notif.open { display: block !important; opacity: 1; visibility: visible; transform: none; }
 #noteBack.notif { width: 340px; }
 .notif-head .notif-mark { appearance: none; border: 0; padding: 6px 8px; border-radius: 8px; color: var(--btn); background: transparent; font: 650 11px/1.2 var(--font); }
 .notif-head .notif-mark:hover { background: rgba(199,243,107,.1); }
+#bellBtn.gb, #meBtn.gb { flex: 0 0 40px; width: 40px; height: 40px; border: 0; outline: 0; box-shadow: none; cursor: pointer; }
+#meBtn.gb.ring { box-shadow: 0 0 0 2px #111613, 0 0 0 4px var(--c, var(--btn)); }
+#bellBtn.gb:focus-visible, #meBtn.gb:focus-visible { outline: 2px solid var(--btn) !important; outline-offset: 3px; }
+#meMenu #mmLogout { width: 100%; border: 0; outline: 0; color: var(--text) !important; background: transparent; text-align: left; }
+#meMenu #mmLogout svg { color: var(--sec) !important; }
+#meMenu #mmLogout:hover { color: var(--text) !important; background: #242c26; }
+#meMenu #mmLogout:focus-visible, #noteMarkAll:focus-visible { outline: 2px solid var(--btn); outline-offset: 2px; }
+#noteMarkAll { border: 0; color: var(--btn) !important; background: transparent !important; }
+#noteMarkAll:hover { color: var(--btnh) !important; }
 
 /* Artist-style profile banner: use the green atmosphere, not an enlarged avatar. */
 .hero:has(> .banner) .banner-art { display: none !important; }
@@ -823,10 +837,10 @@ form#nsearch.drive-nav-search > kbd { position: absolute; }
 
 /* Track detail uses a clear artist masthead, action strip, and lyric/info columns. */
 .track-detail { min-height: 100vh; padding-top: 64px; }
-.track-hero { --art-h: 150; position: relative; isolation: isolate; height: 324px; color: #fff; }
-.track-hero::before { content: ""; position: absolute; z-index: -1; inset: 0 auto auto 50%; width: 100vw; height: 100%; transform: translateX(-50%); background: radial-gradient(ellipse at 18% 8%, hsl(var(--art-h) 80% 66% / .23), transparent 40%), linear-gradient(112deg, hsl(var(--art-h) 30% 29%), hsl(calc(var(--art-h) + 24) 26% 22%) 52%, #111613); transition: background .45s ease; }
-.track-hero-inner { display: grid; grid-template-columns: 344px minmax(0,1fr); align-items: center; gap: 28px; width: min(calc(100% - 44px),1156px); height: 100%; margin: 0 auto; }
-.track-art.preview { position: relative; display: block; width: 344px; height: 344px; aspect-ratio: 1; align-self: end; margin: 0 0 -28px; overflow: hidden; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; background: #151a17; box-shadow: 0 18px 42px rgba(0,0,0,.4); }
+.track-hero { --art-h: 150; --cover-color: hsl(150 30% 32%); position: relative; isolation: isolate; height: 360px; color: #fff; }
+.track-hero::before { content: ""; position: absolute; z-index: -1; inset: 0 auto auto 50%; width: 100vw; height: 100%; transform: translateX(-50%); background: radial-gradient(ellipse at 18% 8%, color-mix(in srgb,var(--cover-color) 42%,transparent), transparent 46%), linear-gradient(112deg, color-mix(in srgb,var(--cover-color) 66%,#101512), color-mix(in srgb,var(--cover-color) 34%,#111613) 56%, #111613); transition: background .45s ease; }
+.track-hero-inner { display: grid; grid-template-columns: 320px minmax(0,1fr); align-items: center; gap: 28px; width: min(calc(100% - 44px),1156px); height: 100%; margin: 0 auto; }
+.track-art.preview { position: relative; display: block; width: 320px; height: 320px; aspect-ratio: 1; align-self: center; margin: 0; overflow: hidden; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; background: #151a17; box-shadow: 0 18px 42px rgba(0,0,0,.4); }
 .track-art > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .track-headline { min-width: 0; align-self: start; padding: 14px 0 0; }
 .track-headline .page-kicker { margin: 0 0 9px; color: hsl(var(--art-h) 80% 77%); font-size: 10px; font-weight: 750; letter-spacing: .15em; }
