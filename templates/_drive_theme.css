@@ -128,7 +128,8 @@ body {
 .tile .ln:hover { color: var(--btn); }
 .tile .art { grid-column: 1; grid-row: 1; order: 0; width: auto; height: 100%; min-height: 158px; margin: 0; aspect-ratio: 1; border-radius: 0; box-shadow: none; background: radial-gradient(circle at 25% 20%,rgba(199,243,107,.2),transparent 34%),linear-gradient(145deg,#28342b,#141a16); }
 .tile .art img { object-fit: cover; }
-.tile .art::before { content: "♫"; position: absolute; inset: 0; display: grid; place-items: center; color: rgba(199,243,107,.52); font: 500 42px/1 var(--font); }
+.tile .art::before { content: "♫"; position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255,255,255,.32); font: 500 42px/1 var(--font); }
+.tile .art .gen { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; }
 .tile .art img { z-index: 1; }
 .empty { color: var(--sec); }
 .empty b { color: var(--text); }
@@ -838,7 +839,7 @@ form#nsearch.drive-nav-search > kbd { position: absolute; }
 /* Track detail uses a clear artist masthead, action strip, and lyric/info columns. */
 .track-detail { min-height: 100vh; padding-top: 64px; }
 .track-hero { --art-h: 150; --cover-color: hsl(150 30% 32%); position: relative; isolation: isolate; height: 360px; color: #fff; }
-.track-hero::before { content: ""; position: absolute; z-index: -1; inset: 0 auto auto 50%; width: 100vw; height: 100%; transform: translateX(-50%); background: radial-gradient(ellipse at 18% 8%, color-mix(in srgb,var(--cover-color) 42%,transparent), transparent 46%), linear-gradient(112deg, color-mix(in srgb,var(--cover-color) 66%,#101512), color-mix(in srgb,var(--cover-color) 34%,#111613) 56%, #111613); transition: background .45s ease; }
+.track-hero::before { content: ""; position: absolute; z-index: -1; inset: 0 auto auto 50%; width: 100vw; height: 100%; transform: translateX(-50%); background: linear-gradient(112deg, color-mix(in srgb,var(--cover-color) 54%,#101512), color-mix(in srgb,var(--cover-color) 28%,#111613) 54%, #111613); transition: background .45s ease; }
 .track-hero-inner { display: grid; grid-template-columns: 320px minmax(0,1fr); align-items: center; gap: 28px; width: min(calc(100% - 44px),1156px); height: 100%; margin: 0 auto; }
 .track-art.preview { position: relative; display: block; width: 320px; height: 320px; aspect-ratio: 1; align-self: center; margin: 0; overflow: hidden; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; background: #151a17; box-shadow: 0 18px 42px rgba(0,0,0,.4); }
 .track-art > img { display: block; width: 100%; height: 100%; object-fit: cover; }
