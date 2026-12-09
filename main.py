@@ -7,10 +7,11 @@ import secrets
 import random
 import time
 import mimetypes
+import colorsys
 import requests
 import threading
 from utils import inject_meta_tags, server_pinger
-from functools import wraps
+from functools import wraps, lru_cache
 from flask import Flask, request, jsonify, send_file, redirect, send_from_directory, make_response, render_template, session, Response
 from datetime import datetime, timedelta
 from collections import defaultdict
@@ -2187,6 +2188,56 @@ def drive_detail_page(flp_id):
     except Exception as e:
         logger.error(f"drive_detail.html render failed: {e}")
         return jsonify({"error": "FLP not found"}), 404
+
+
+@lru_cache(maxsize=256)
+def _cover_palette_hue(url):
+    """Read one safe, small cover image and return its dominant vivid hue."""
+    cleaned, _ = moderation.clean_image_url(url or "")
+    if not cleaned:
+        return None
+    try:
+        response = requests.get(cleaned, timeout=(2, 4), allow_redirects=False,
+                                headers={"User-Agent": "WifiskeletonDrive/1.0"}, stream=True)
+        if response.status_code != 200:
+            response.close()
+            return None
+        length = int(response.headers.get("Content-Length") or 0)
+        if length > 4 * 1024 * 1024:
+            response.close()
+            return None
+        raw = bytearray()
+        for chunk in response.iter_content(65536):
+            if chunk:
+                raw.extend(chunk)
+                if len(raw) > 4 * 1024 * 1024:
+                    response.close()
+                    return None
+        response.close()
+        from PIL import Image
+        image = Image.open(io.BytesIO(raw)).convert("RGB")
+        image.thumbnail((64, 64))
+        quantized = image.quantize(colors=8)
+        palette, counts = quantized.getpalette(), quantized.getcolors(64 * 64)
+        candidates = []
+        for count, index in counts or []:
+            red, green, blue = palette[index * 3:index * 3 + 3]
+            hue, light, saturation = colorsys.rgb_to_hls(red / 255, green / 255, blue / 255)
+            score = count * (0.25 + saturation) if .12 < light < .9 else 0
+            candidates.append((score, hue))
+        if candidates:
+            return int(max(candidates)[1] * 360) % 360
+    except Exception as exc:
+        logger.debug("Cover palette extraction skipped: %s", exc)
+    return None
+
+
+@app.route('/api/drive/palette/<flp_id>')
+def drive_cover_palette(flp_id):
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
+    if not flp:
+        return jsonify({"ok": False, "error": "FLP not found."}), 404
+    return jsonify({"ok": True, "hue": _cover_palette_hue(flp.get("cover") or "")})
 
 
 @app.route('/drive/download/<flp_id>')
