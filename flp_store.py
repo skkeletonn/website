@@ -1332,6 +1332,74 @@ def follow_count(target_type, target_id):
                if f.get("target_type") == target_type and f.get("target_id") == target_id)
 
 
+def list_user_connections(username, relation="followers", limit=50):
+    """List public user follows for a profile, newest first."""
+    username = (username or "").strip()[:40]
+    if not username or relation not in ("followers", "following"):
+        return []
+    limit = max(1, min(int(limit or 50), 100))
+    if _pg_available:
+        try:
+            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            cur = conn.cursor()
+            if relation == "followers":
+                cur.execute(
+                    "SELECT u.uid,u.username FROM drive_follows f "
+                    "JOIN drive_users profile ON LOWER(profile.username)=LOWER(f.target_id) "
+                    "JOIN drive_users u ON u.uid=f.follower_uid "
+                    "WHERE f.target_type='user' AND LOWER(profile.username)=LOWER(%s) "
+                    "ORDER BY f.created_at DESC LIMIT %s", (username, limit))
+            else:
+                cur.execute(
+                    "SELECT u.uid,u.username FROM drive_follows f "
+                    "JOIN drive_users profile ON profile.uid=f.follower_uid "
+                    "JOIN drive_users u ON LOWER(u.username)=LOWER(f.target_id) "
+                    "WHERE f.target_type='user' AND LOWER(profile.username)=LOWER(%s) "
+                    "ORDER BY f.created_at DESC LIMIT %s", (username, limit))
+            rows = cur.fetchall()
+            cur.close()
+            conn.close()
+            return [{"uid": row[0], "username": row[1]} for row in rows]
+        except Exception as e:
+            logger.error("Drive store: list_user_connections failed: %s", e)
+            return []
+    users = _json_load("drive_users.json", {})
+    profile = next((u for u in users.values() if u.get("username", "").lower() == username.lower()), None)
+    if not profile:
+        return []
+    follows = _json_load("drive_follows.json", [])
+    if relation == "followers":
+        uids = [f.get("follower_uid") for f in follows
+                if f.get("target_type") == "user" and f.get("target_id", "").lower() == username.lower()]
+    else:
+        uids = [next((u.get("uid") for u in users.values()
+                      if u.get("username", "").lower() == f.get("target_id", "").lower()), None)
+                for f in follows if f.get("follower_uid") == profile.get("uid") and f.get("target_type") == "user"]
+    by_uid = {u.get("uid"): u for u in users.values()}
+    return [{"uid": uid, "username": by_uid[uid].get("username")} for uid in reversed(uids)
+            if uid in by_uid][:limit]
+
+
+def user_following_count(username):
+    profile = get_user_by_username(username)
+    if not profile:
+        return 0
+    if _pg_available:
+        try:
+            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            cur = conn.cursor()
+            cur.execute("SELECT COUNT(*) FROM drive_follows WHERE follower_uid=%s AND target_type='user'", (profile["uid"],))
+            count = cur.fetchone()[0]
+            cur.close()
+            conn.close()
+            return count
+        except Exception as e:
+            logger.error("Drive store: user_following_count failed: %s", e)
+            return 0
+    return sum(1 for f in _json_load("drive_follows.json", [])
+               if f.get("follower_uid") == profile["uid"] and f.get("target_type") == "user")
+
+
 # --------------------------------------------------------------------------
 # Changelog (Genius-style "what changed" feed per FLP)
 # --------------------------------------------------------------------------
