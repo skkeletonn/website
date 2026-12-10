@@ -10,6 +10,7 @@ import mimetypes
 import colorsys
 import requests
 import threading
+from markupsafe import Markup
 from utils import inject_meta_tags, server_pinger
 from functools import wraps, lru_cache
 from flask import Flask, request, jsonify, send_file, redirect, send_from_directory, make_response, render_template, session, Response
@@ -68,6 +69,15 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
+@app.template_filter("mention_links")
+def mention_links(text):
+    escaped = html_lib.escape(str(text or ""), quote=True)
+    pattern = re.compile(r"(?<![A-Za-z0-9_.-])@([A-Za-z0-9_.-]{3,24})")
+    def replace(match):
+        username = html_lib.escape(match.group(1), quote=True)
+        return f'<a href="/drive/u/{username}" data-user="{username}">@{username}</a>'
+    return Markup(pattern.sub(replace, escaped))
+
 # Sessions (Wifiskeleton Drive accounts) need a secret key. Prefer an explicit
 # env var; fall back to a stable per-deploy value so logins survive restarts
 # without re-registering. On Render, set SECRET_KEY in the environment.
@@ -1738,6 +1748,7 @@ DRIVE_REQUEST_KINDS = {
 }
 # IQ at which a contributor may edit UNVERIFIED FLPs directly (no review).
 # Verified FLPs always go through the owner. Override with DRIVE_TRUSTED_IQ.
+# IQ level at which a contributor can apply project edits directly.
 DRIVE_TRUSTED_IQ = int(os.environ.get("DRIVE_TRUSTED_IQ", "200"))
 DRIVE_IP_COOLDOWN_SECONDS = 0  # burst-aware per-account limits handle the initial fast edits
 DRIVE_IP_HOURLY_CAP = 60
@@ -1832,11 +1843,13 @@ def _is_owner(user):
 
 def _can_edit_direct(user, flp):
     """Owner edits anything. Trusted users (>= DRIVE_TRUSTED_IQ) edit unverified FLPs only."""
+    """Owner edits anything; trusted contributors can edit any project directly."""
     if not user:
         return False
     if _is_owner(user):
         return True
     return int(user.get("points") or 0) >= DRIVE_TRUSTED_IQ and not (flp or {}).get("verified")
+    return int(user.get("points") or 0) >= DRIVE_TRUSTED_IQ
 
 
 def _admin_authorized(key):
@@ -2230,6 +2243,7 @@ def drive_detail_page(flp_id):
         comments = []
         for c in flp_store.list_comments(flp_id, limit=200):
             comment = {
+            comments.append({
                 "id": c["id"],
                 "body": c["body"],
                 "username": c.get("username") or "anonymous",
@@ -2240,6 +2254,10 @@ def drive_detail_page(flp_id):
                 ),
             }
             comments.append(comment)
+                "can_delete": bool(user and (
+                    user["uid"] == c.get("user_uid") or _is_owner(user)
+                )),
+            })
         changelog = [{"id": c["id"], "kind": c["kind"], "detail": c.get("detail") or "",
                       "username": c.get("username") or "anonymous",
                       "when": _fmt_date(c.get("created_at"), "%b %d, %Y")}
@@ -2526,6 +2544,7 @@ def submit_drive_request():
 
     # Moderation: slurs, malicious/off-allowlist links, and kind-specific URL checks.
     value, why = moderation.check_request_value(kind, value)
+    value, why = moderation.check_request_value(kind, value, flp_id=flp_id)
     if why:
         return jsonify({"ok": False, "error": why}), 400
     if notes:
@@ -2553,6 +2572,7 @@ def submit_drive_request():
         return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
 
     # Direct edit: the owner anywhere, trusted users on unverified FLPs.
+    # Direct edit: the owner anywhere, trusted contributors on any project.
     if _can_edit_direct(user, flp):
         rid = flp_store.add_request(flp_id, kind, value, notes, user["uid"], user["username"],
                                     0 if owner else meta["points"])
@@ -2617,6 +2637,7 @@ def submit_drive_request():
         flp_store.add_notification(
             owner_uid, "suggestion", f"New {meta['label'].title()} suggestion",
             f"{user['username']} on {flp['display_name']}: {value[:140]}", "/drive/admin")
+            f"{user['username']} on {flp['display_name']}: {value[:140]}", f"/drive/{flp_id}#suggestions")
 
     # IQ is earned when the suggestion is approved (see drive_admin_decide).
     _drive_request_history[ip].append(now)
@@ -2630,6 +2651,7 @@ def submit_drive_edit_batch():
     Body: {flp_id, edits: {name: value, cover: value, soundcloud: value}}
     For each field the user filled in:
       - If they can edit directly (owner, or trusted on an unverified FLP),
+      - If they can edit directly (owner or trusted contributor),
         the change is applied immediately.
       - Otherwise it queues as a suggestion for the owner to review.
     SoundCloud edits run through auto-confirm like single submissions.
@@ -2680,6 +2702,7 @@ def submit_drive_edit_batch():
         return jsonify({"ok": False, "error": "You already have a pending suggestion for one of those fields."}), 400
     for kind, value in list(cleaned.items()):
         clean_value, why = moderation.check_request_value(kind, value)
+        clean_value, why = moderation.check_request_value(kind, value, flp_id=flp_id)
         if why:
             return jsonify({"ok": False, "error": why}), 400
         cleaned[kind] = clean_value
@@ -2732,6 +2755,13 @@ def submit_drive_edit_batch():
 
     if not applied and not queued:
         return jsonify({"ok": True, "applied": [], "queued": [], "points": 0})
+
+    for kind in queued:
+        meta = DRIVE_REQUEST_KINDS[kind]
+        for owner_uid in flp_store.get_owner_uids():
+            flp_store.add_notification(
+                owner_uid, "suggestion", f"New {meta['label'].title()} suggestion",
+                f"{user['username']} on {flp['display_name']}", f"/drive/{flp_id}#suggestions")
 
     _drive_request_history[ip].append(now)
     return jsonify({"ok": True, "applied": applied, "queued": queued, "points": points_earned})
@@ -3961,6 +3991,7 @@ def _soundcloud_autoconfirm(flp, url):
         except ValueError:
             pass
     return True, "Track verified — auto-confirmed.", info
+    return True, "SoundCloud match auto-confirmed.", info
 
 
 
