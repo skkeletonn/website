@@ -2230,12 +2230,21 @@ def drive_detail_page(flp_id):
         # comments + follow + changelog for the new interactive sections
         comments = []
         for c in flp_store.list_comments(flp_id, limit=200):
+            comment = {
+                "id": c["id"],
             comments.append({"id": c["id"], "body": c["body"],
                              "username": c.get("username") or "anonymous",
                              "when": _fmt_date(c.get("created_at"), "%b %d, %Y"),
                              "mine": bool(user and user["uid"] == c.get("user_uid"))})
-                             "mine": bool(user and user["uid"] == c.get("user_uid")),
-                             "can_delete": bool(user and (user["uid"] == c.get("user_uid") or _is_owner(user)))})
+                "body": c["body"],
+                "username": c.get("username") or "anonymous",
+                "when": _fmt_date(c.get("created_at"), "%b %d, %Y"),
+                "mine": bool(user and user["uid"] == c.get("user_uid")),
+                "can_delete": bool(
+                    user and (user["uid"] == c.get("user_uid") or _is_owner(user))
+                ),
+            }
+            comments.append(comment)
         changelog = [{"id": c["id"], "kind": c["kind"], "detail": c.get("detail") or "",
                       "username": c.get("username") or "anonymous",
                       "when": _fmt_date(c.get("created_at"), "%b %d, %Y")}
