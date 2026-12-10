@@ -1740,7 +1740,7 @@ DRIVE_REQUEST_KINDS = {
 # Verified FLPs always go through the owner. Override with DRIVE_TRUSTED_IQ.
 DRIVE_TRUSTED_IQ = int(os.environ.get("DRIVE_TRUSTED_IQ", "200"))
 DRIVE_IP_COOLDOWN_SECONDS = 0  # no per-request cooldown; only the hourly cap below guards against spam
-DRIVE_IP_COOLDOWN_SECONDS = 8
+DRIVE_IP_COOLDOWN_SECONDS = 0  # burst-aware per-account limits handle the initial fast edits
 DRIVE_IP_HOURLY_CAP = 60
 DRIVE_USER_DAILY_CAP = 60
 
@@ -1762,13 +1762,15 @@ _drive_action_history = defaultdict(list)
 _drive_action_lock = threading.Lock()
 
 
-def _drive_action_allowed(action, key, cooldown=0, limit=60, window=3600):
-    """Small per-account action gate for frequently repeated community writes."""
+def _drive_action_allowed(action, key, cooldown=0, burst_count=0, burst_window=30, limit=60, window=3600):
+    """Apply hourly limits, with a slowdown only after a rapid burst."""
     now = time.time()
     bucket = f"{action}:{key}"
     with _drive_action_lock:
         history = [stamp for stamp in _drive_action_history[bucket] if now - stamp < window]
-        if history and cooldown and now - history[-1] < cooldown:
+        recent = [stamp for stamp in history if now - stamp < burst_window]
+        burst_active = burst_count and len(recent) >= burst_count
+        if history and cooldown and (not burst_count or burst_active) and now - history[-1] < cooldown:
             _drive_action_history[bucket] = history
             return False, max(1, int(cooldown - (now - history[-1])) + 1)
         if len(history) >= limit:
@@ -2469,7 +2471,8 @@ def drive_instrumental_upload():
         size = request.content_length or 0
     if size <= 0 or size > _DRIVE_AUDIO_MAX_BYTES:
         return jsonify({"ok": False, "error": "Audio files must be under 25 MB."}), 400
-    allowed, wait = _drive_action_allowed("instrumental_upload", user["uid"], cooldown=20, limit=8)
+    allowed, wait = _drive_action_allowed("instrumental_upload", user["uid"], cooldown=30,
+                                          burst_count=3, burst_window=60, limit=8)
     if not allowed:
         return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
     safe_id = secure_filename(flp_id)
@@ -2540,7 +2543,8 @@ def submit_drive_request():
     if (current or "").strip().lower() == value.lower():
         return jsonify({"ok": False, "error": "It already says that."}), 400
 
-    allowed, wait = _drive_action_allowed("edit", user["uid"], cooldown=8, limit=60)
+    allowed, wait = _drive_action_allowed("edit", user["uid"], cooldown=30,
+                                          burst_count=3, burst_window=30, limit=60)
     if not allowed:
         return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
 
@@ -2654,7 +2658,8 @@ def submit_drive_edit_batch():
     if not flp:
         return jsonify({"ok": False, "error": "FLP not found."}), 404
 
-    allowed, wait = _drive_action_allowed("edit", user["uid"], cooldown=8, limit=60)
+    allowed, wait = _drive_action_allowed("edit", user["uid"], cooldown=30,
+                                          burst_count=3, burst_window=30, limit=60)
     if not allowed:
         return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
 
@@ -3111,6 +3116,21 @@ def drive_comments_route():
     return jsonify({"ok": True, "comments": items, "count": len(items)})
 
 
+@app.route('/api/drive/users/suggest')
+def drive_user_suggest():
+    query = (request.args.get("q") or "").strip().lower()[:24]
+    if len(query) < 1:
+        return jsonify({"ok": True, "items": []})
+    matches = [u for u in flp_store.get_leaderboard(limit=1000)
+               if u.get("username", "").lower().startswith(query)]
+    matches.sort(key=lambda u: u["username"].lower())
+    return jsonify({"ok": True, "items": [
+        {"username": u["username"], "name": u.get("display_name") or u["username"],
+         "avatar": _avatar_url(u["username"], u.get("avatar_v"))}
+        for u in matches[:8]
+    ]})
+
+
 @app.route('/api/drive/comments', methods=['POST'])
 def drive_comment_add():
     user, err_resp, err_status = _login_required_api()
@@ -3129,13 +3149,27 @@ def drive_comment_add():
     if not ok:
         return jsonify({"ok": False, "error": why}), 400
     if not get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids()):
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
+    if not flp:
         return jsonify({"ok": False, "error": "FLP not found."}), 404
-    allowed, wait = _drive_action_allowed("comment", user["uid"], cooldown=8, limit=20)
+    allowed, wait = _drive_action_allowed("comment", user["uid"], cooldown=20,
+                                          burst_count=4, burst_window=30, limit=20)
     if not allowed:
         return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
     cid = flp_store.add_comment(flp_id, user["uid"], user["username"], body)
     if cid is None:
         return jsonify({"ok": False, "error": "Could not post the comment."}), 500
+    notified = set()
+    for match in list(re.finditer(r"(?<![A-Za-z0-9_.-])@([A-Za-z0-9_.-]{3,24})", body))[:5]:
+        mentioned = flp_store.get_user_by_username(match.group(1))
+        if not mentioned:
+            mentioned = flp_store.get_user_by_username(match.group(1).rstrip(".,!?;:"))
+        if not mentioned or mentioned["uid"] == user["uid"] or mentioned["uid"] in notified:
+            continue
+        notified.add(mentioned["uid"])
+        flp_store.add_notification(
+            mentioned["uid"], "mention", f"{user['username']} mentioned you",
+            f"On {flp['display_name']}: {body[:180]}", f"/drive/{flp_id}#comment-{cid}")
     return jsonify({"ok": True, "id": cid, "when": _fmt_date(datetime.utcnow().isoformat(), "%b %d, %Y")})
 
 
@@ -3172,7 +3206,8 @@ def drive_follow_toggle():
         return jsonify({"ok": False, "error": "User not found."}), 404
     if target_id.lower() == user["username"].lower() and target_type == "user":
         return jsonify({"ok": False, "error": "You can't follow yourself."}), 400
-    allowed, wait = _drive_action_allowed("follow", user["uid"], cooldown=2, limit=120)
+    allowed, wait = _drive_action_allowed("follow", user["uid"], cooldown=20,
+                                          burst_count=8, burst_window=20, limit=120)
     if not allowed:
         return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
     now_following = flp_store.toggle_follow(user["uid"], target_type, target_id)
