@@ -1959,6 +1959,38 @@ def drive_all_page():
     return _render_drive(all_page=True)
 
 
+@app.route('/api/drive/search')
+def drive_search_suggestions():
+    """Return a small public catalog slice for the shared Drive navbar search."""
+    query = (request.args.get('q') or '').strip().casefold()[:100]
+    if not query:
+        return jsonify(items=[])
+    flps = process_flp_data(flps_data, flp_store.get_overrides(), flp_store.get_drive_file_ids())
+    ranked = []
+    for item in flps:
+        name = (item.get('display_name') or '').strip()
+        filename = (item.get('filename') or '').strip()
+        n = name.casefold()
+        f = filename.casefold()
+        score = 0
+        if n == query:
+            score = 100
+        elif n.startswith(query):
+            score = 90
+        elif any(word.startswith(query) for word in re.split(r'[\s\-_.()]+', n)):
+            score = 80
+        elif query in n:
+            score = 70
+        elif query in f:
+            score = 60
+        if score:
+            ranked.append((score, item))
+    ranked.sort(key=lambda pair: (-pair[0], (pair[1].get('display_name') or '').casefold()))
+    return jsonify(items=[{"id": item["id"], "name": item["display_name"],
+                          "file": item["filename"], "cover": item.get("cover") or ""}
+                         for _, item in ranked[:7]])
+
+
 @app.route('/drive/u/<username>')
 def drive_profile_page(username):
     target = flp_store.get_user_by_username(username)
