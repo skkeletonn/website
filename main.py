@@ -1739,7 +1739,6 @@ DRIVE_REQUEST_KINDS = {
 # IQ at which a contributor may edit UNVERIFIED FLPs directly (no review).
 # Verified FLPs always go through the owner. Override with DRIVE_TRUSTED_IQ.
 DRIVE_TRUSTED_IQ = int(os.environ.get("DRIVE_TRUSTED_IQ", "200"))
-DRIVE_IP_COOLDOWN_SECONDS = 0  # no per-request cooldown; only the hourly cap below guards against spam
 DRIVE_IP_COOLDOWN_SECONDS = 0  # burst-aware per-account limits handle the initial fast edits
 DRIVE_IP_HOURLY_CAP = 60
 DRIVE_USER_DAILY_CAP = 60
@@ -2232,10 +2231,6 @@ def drive_detail_page(flp_id):
         for c in flp_store.list_comments(flp_id, limit=200):
             comment = {
                 "id": c["id"],
-            comments.append({"id": c["id"], "body": c["body"],
-                             "username": c.get("username") or "anonymous",
-                             "when": _fmt_date(c.get("created_at"), "%b %d, %Y"),
-                             "mine": bool(user and user["uid"] == c.get("user_uid"))})
                 "body": c["body"],
                 "username": c.get("username") or "anonymous",
                 "when": _fmt_date(c.get("created_at"), "%b %d, %Y"),
@@ -2584,7 +2579,6 @@ def submit_drive_request():
     history = [t for t in _drive_request_history[ip] if now - t < 3600]
     _drive_request_history[ip] = history
     if history and now - history[-1] < DRIVE_IP_COOLDOWN_SECONDS:
-        wait = int(DRIVE_IP_COOLDOWN_SECONDS - (now - history[-1]))
         wait = max(1, int(DRIVE_IP_COOLDOWN_SECONDS - (now - history[-1])) + 1)
         return jsonify({"ok": False, "error": f"Slow down — try again in {wait}s."}), 429
     if len(history) >= DRIVE_IP_HOURLY_CAP:
@@ -3157,7 +3151,6 @@ def drive_comment_add():
     ok, why = moderation.check_free_text(body, "Your comment")
     if not ok:
         return jsonify({"ok": False, "error": why}), 400
-    if not get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids()):
     flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
     if not flp:
         return jsonify({"ok": False, "error": "FLP not found."}), 404
@@ -3599,12 +3592,6 @@ def drive_report():
         return jsonify({"ok": False, "error": "Add a short reason."}), 400
 
     ip = _suggestion_client_ip()
-    now = time.time()
-    history = [t for t in _report_history.get(ip, []) if now - t < 3600]
-    _report_history[ip] = history
-    if len(history) >= 5:
-        return jsonify({"ok": False, "error": "Report limit hit. Try again later."}), 429
-    _report_history[ip] = history + [now]
     allowed, wait = _drive_action_allowed("report", ip, cooldown=15, limit=5)
     if not allowed:
         return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
@@ -3624,9 +3611,6 @@ def drive_report():
                                    f"{who}: {reason}", link)
     _notify_discord_moderation("New report", f"**{who}**\n{reason}")
     return jsonify({"ok": True})
-
-
-_report_history = defaultdict(list)
 
 
 # Discord webhook for moderation alerts (reports, flags, verifications).
