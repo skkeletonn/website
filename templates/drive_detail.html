@@ -395,7 +395,7 @@
               <div class="c-top">
                 <span class="c-name">{% if c.username %}<a href="/drive/u/{{ c.username }}" data-user="{{ c.username }}">{{ c.username }}</a>{% else %}anonymous{% endif %}</span>
                 <span class="c-when">{{ c.when }}</span>
-                {% if c.mine %}<button type="button" class="c-del" data-cdel="{{ c.id }}">Delete</button>{% endif %}
+                {% if c.can_delete %}<button type="button" class="c-del" data-cdel="{{ c.id }}">Delete</button>{% endif %}
                 <button type="button" class="c-rep" data-crep="{{ c.id }}">Report</button>
               </div>
               <div class="c-text">{{ c.body }}</div>
