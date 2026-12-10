@@ -343,7 +343,26 @@
   {% set reqtotal = (request_counts.values()|sum) if request_counts else 0 %}
   {% set home = '/drive' if all_page else '' %}
 
-  {% include '_drive_nav.html' %}
+  <nav class="gnav" id="gnav">
+    <div class="gin">
+      <div class="links">
+        <span class="part">a part of <a href="/">Vadrifts</a><span class="sep"></span></span>
+        <a class="nlink{% if not all_page %} on{% endif %}" href="/drive">Drive</a>
+        <a class="nlink{% if all_page %} on{% endif %}" href="/drive/all">Projects</a>
+      </div>
+      <div class="gr">
+        <div class="nsearch" id="nsearch" role="search">
+          <svg class="i"><use href="#i-search"/></svg>
+          <input type="text" id="nq" placeholder="Search for something" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="nsug" aria-autocomplete="list" aria-label="Search projects">
+          <kbd>/</kbd>
+          <div class="sgbox" id="nsug" role="listbox" hidden></div>
+        </div>
+        {% if user %}<button class="gb" id="bellBtn" aria-label="Notifications"><svg class="i"><use href="#i-bell"/></svg><span class="bdg" id="bellN"{% if not user.unread %} hidden{% endif %}>{{ '99+' if user.unread > 99 else user.unread }}</span></button>
+        <button class="gb me ring" style="--c:{{ user.rank.color }}" id="meBtn" aria-label="Account">{% if user.avatar_url %}<img class="gbi" src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</button>
+        {% else %}<button class="auth-nav" id="loginBtn" type="button">Log in</button><button class="auth-nav primary" id="signupBtn" type="button">Sign up</button>{% endif %}
+      </div>
+    </div>
+  </nav>
 
   {% if all_page %}
   <header class="hero compact-hero">
