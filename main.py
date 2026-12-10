@@ -2028,6 +2028,7 @@ def drive_profile_page(username):
         "totp_verified": bool(target.get("totp_verified")),
         "verified": bool(target.get("verified")),
         "follow_count": flp_store.follow_count("user", target["username"]),
+        "following_count": flp_store.user_following_count(target["username"]),
         "is_following": bool(viewer) and flp_store.is_following(viewer["uid"], "user", target["username"]),
     }
     try:
@@ -2036,6 +2037,22 @@ def drive_profile_page(username):
     except Exception as e:
         logger.error(f"drive_profile.html render failed: {e}")
         return jsonify({"error": "Profile not found"}), 404
+
+
+@app.route('/api/drive/profile/<username>/connections')
+def drive_profile_connections(username):
+    relation = (request.args.get("type") or "followers").strip().lower()
+    if relation not in ("followers", "following"):
+        return jsonify({"ok": False, "error": "Invalid list."}), 400
+    target = flp_store.get_user_by_username(username)
+    if not target:
+        return jsonify({"ok": False, "error": "User not found."}), 404
+    items = []
+    for item in flp_store.list_user_connections(target["username"], relation):
+        person = _with_profile(item)
+        items.append({"username": person["username"], "name": person.get("shown_name") or person["username"],
+                      "avatar": person.get("avatar_url") or "", "url": f"/drive/u/{person['username']}"})
+    return jsonify({"ok": True, "items": items})
 
 
 @app.route('/drive/avatar/<username>')
