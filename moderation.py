@@ -433,9 +433,7 @@ def check_links_dict(links, is_owner=False):
 # stricter once you add keys.
 
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
-# Sightengine accepts a single API key OR the classic user/secret pair -
-# whichever is set wins, so either env layout works.
-SIGHTENGINE_API_KEY = os.environ.get("SIGHTENGINE_API_KEY", "").strip()
+# Sightengine's current image-check API requires the API user + secret pair.
 SIGHTENGINE_API_USER = os.environ.get("SIGHTENGINE_API_USER", "").strip()
 SIGHTENGINE_API_SECRET = os.environ.get("SIGHTENGINE_API_SECRET", "").strip()
 NSFWJS_API_KEY = os.environ.get("NSFWJS_API_KEY", "").strip()
@@ -478,31 +476,28 @@ def check_openai_moderation(text):
         return True, None
 
 
-def _sightengine(endpoint, raw):
-    """POST an image to Sightengine. Returns (verdicts, None) or (None, None)
-    if the API isn't configured / failed. Accepts either SIGHTENGINE_API_KEY
-    or the SIGHTENGINE_API_USER/SIGHTENGINE_API_SECRET pair."""
-    if requests is None:
-        return None, None
-    if SIGHTENGINE_API_KEY:
-        data = {"api_key": SIGHTENGINE_API_KEY, "return_verdict": "true"}
-    elif SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET:
-        data = {"api_user": SIGHTENGINE_API_USER, "api_secret": SIGHTENGINE_API_SECRET,
-                "return_verdict": "true"}
-    else:
+def _sightengine(raw):
+    """Run current Sightengine nudity and gore models on an uploaded image."""
+    if requests is None or not (SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET):
         return None, None
     try:
         r = requests.post(
-            f"https://api.sightengine.com/2.0/{endpoint}/checkimage",
-            files={"image": ("img.jpg", raw, "image/jpeg")},
-            data=data,
+            "https://api.sightengine.com/1.0/check.json",
+            files={"media": ("avatar.jpg", raw, "image/jpeg")},
+            data={"models": "nudity-2.1,gore-2.0",
+                  "api_user": SIGHTENGINE_API_USER,
+                  "api_secret": SIGHTENGINE_API_SECRET},
             timeout=15,
         )
         if r.status_code != 200:
             return None, None
-        v = r.json().get("verdicts", {})
-        return v, None
-    except requests.RequestException:
+        result = r.json()
+        if (result.get("status") != "success" or
+                not isinstance(result.get("nudity"), dict) or
+                not isinstance(result.get("gore"), dict)):
+            return None, None
+        return result, None
+    except (requests.RequestException, ValueError, TypeError):
         return None, None
 
 
@@ -535,38 +530,32 @@ def _nsfwjs(raw):
 
 
 def check_avatar_moderation(raw):
-    """Return (flagged, reason).
-
-    Order: NSFWJS (porn) first - if it can't tell or isn't configured, fall
-    back to Sightengine which covers both porn and gore. If neither is
-    configured (or both error), fall back to the built-in skin-tone heuristic
-    in avatar_tools. Flags anything with a high porn OR gore score.
-    """
-    # 1) NSFWJS - porn
+    """Return (held_for_review, reason); only clear images with complete scans."""
+    # NSFWJS is an optional extra porn detector. A high score immediately holds
+    # the image; a low score does not clear it because NSFWJS does not check gore.
     nsfw_score, _ = _nsfwjs(raw)
     if nsfw_score is not None:
-        if nsfw_score >= 0.7:
+        try:
+            nsfw_score = float(nsfw_score)
+        except (TypeError, ValueError):
+            nsfw_score = None
+        if nsfw_score is not None and nsfw_score >= 0.7:
             return True, "flagged as NSFW by NSFWJS (auto-hidden for review)"
-        # NSFWJS says it's fine on the porn axis - still check gore via Sightengine
-    else:
-        # NSFWJS not configured - go straight to Sightengine
-        pass
 
-    # 2) Sightengine - porn + gore (covers the gap NSFWJS misses)
-    verdicts, _ = _sightengine("nsfw", raw)
-    if verdicts is not None:
-        nsfw = float(verdicts.get("nsfw") or 0)
-        if nsfw >= 0.7:
-            return True, "flagged as NSFW by Sightengine (auto-hidden for review)"
-    verdicts, _ = _sightengine("gore", raw)
-    if verdicts is not None:
-        gore = float(verdicts.get("gore") or verdicts.get("overall") or 0)
-        if gore >= 0.7:
-            return True, "flagged as gore by Sightengine (auto-hidden for review)"
-
-    # 3) built-in heuristic fallback
+    # Sightengine's current endpoint returns calibrated probabilities for both
+    # models. Missing config, API errors, or incomplete results are inconclusive.
+    result, _ = _sightengine(raw)
+    if result is None:
+        return True, "Automated image checks unavailable; held for owner review."
+    nudity = result["nudity"]
+    gore = result["gore"]
     try:
-        from avatar_tools import check_avatar_content
-        return check_avatar_content(raw)
-    except Exception:
-        return False, ""
+        explicit = max(float(nudity[k]) for k in ("sexual_activity", "sexual_display", "erotica"))
+        gore_score = float(gore["prob"])
+    except (KeyError, TypeError, ValueError):
+        return True, "Automated image checks returned incomplete results; held for owner review."
+    if explicit >= 0.65:
+        return True, "flagged as explicit by image moderation (auto-hidden for review)"
+    if gore_score >= 0.5:
+        return True, "flagged as gore by image moderation (auto-hidden for review)"
+    return False, ""
