@@ -193,6 +193,7 @@
   </style>
 </head>
 <body>
+{% include '_drive_report.html' %}
   {% include '_drive_nav.html' %}
   <main class="track-detail">
     <header class="track-hero" id="detailPost" data-palette="/api/drive/palette/{{ flp.id|urlencode }}">
@@ -675,11 +676,7 @@
         var rep = e.target.closest('[data-crep]');
         if (!rep) return;
         var cid = rep.getAttribute('data-crep');
-        var reason = prompt('Report this comment for what?', '');
-        if (reason === null) return;
-        if (!reason.trim()) { alert('Add a reason.'); return; }
-        post('/api/drive/report', { target_type: 'comment', target_id: cid, reason: reason.trim() })
-          .then(function (j) { if (j.ok) alert('Reported. Thanks.'); else alert(j.error || 'Could not report.'); });
+        window.openDriveReport('comment', cid);
       });
     })();
     // expose current user's name for new comments
