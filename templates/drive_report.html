@@ -1,0 +1,59 @@
+<style>
+  .drive-report::backdrop{background:rgba(0,0,0,.68);backdrop-filter:blur(4px)}
+  .drive-report{width:min(460px,calc(100% - 28px));max-height:calc(100% - 32px);margin:auto;padding:0;border:1px solid #39453c;border-radius:18px;background:#151a17;color:#f3f5f3;box-shadow:0 24px 90px rgba(0,0,0,.55);font:500 14px/1.5 Inter,system-ui,sans-serif}
+  .drive-report form{display:grid;gap:14px;padding:22px}
+  .drive-report h2{font-size:20px;line-height:1.2;margin:0}
+  .drive-report p{margin:-7px 0 0;color:#aeb8b0}
+  .drive-report label{display:grid;gap:6px;font-size:13px;font-weight:650}
+  .drive-report select,.drive-report textarea{width:100%;border:1px solid #39453c;border-radius:10px;background:#0d110e;color:#f3f5f3;padding:10px 12px;font:inherit}
+  .drive-report textarea{min-height:92px;resize:vertical}
+  .drive-report select:focus,.drive-report textarea:focus{outline:2px solid #c7f36b;outline-offset:2px}
+  .drive-report .report-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:2px}
+  .drive-report button{min-height:40px;padding:0 15px;border:1px solid #39453c;border-radius:10px;background:#222a24;color:#f3f5f3;font:inherit;font-size:13px;font-weight:650;cursor:pointer}
+  .drive-report button[type=submit]{background:#c7f36b;border-color:#c7f36b;color:#10140e}
+  .drive-report button:disabled{opacity:.6;cursor:wait}
+</style>
+<dialog class="drive-report" id="driveReportDialog" aria-labelledby="driveReportTitle">
+  <form id="driveReportForm">
+    <h2 id="driveReportTitle">Report this content</h2>
+    <p>Choose the closest reason. Reports go to the site moderators.</p>
+    <label>Reason
+      <select name="category" required>
+        <option value="">Select a reason</option>
+        <option>Explicit or disturbing content</option>
+        <option>Harassment or bullying</option>
+        <option>Spam or scam</option>
+        <option>Impersonation</option>
+        <option>Other</option>
+      </select>
+    </label>
+    <label>Details <span style="font-weight:400;color:#aeb8b0">(optional)</span>
+      <textarea name="details" maxlength="350" placeholder="Add context that could help moderators review it."></textarea>
+    </label>
+    <div class="report-actions">
+      <button type="button" data-report-cancel>Cancel</button>
+      <button type="submit">Send report</button>
+    </div>
+  </form>
+</dialog>
+<script>
+  (function(){
+    var dialog=document.getElementById('driveReportDialog');
+    var form=document.getElementById('driveReportForm');
+    if(!dialog||!form)return;
+    var target=null;
+    window.openDriveReport=function(type,id){target={target_type:type,target_id:String(id||'')};form.reset();if(dialog.showModal)dialog.showModal();else alert('Reporting is not supported in this browser.');};
+    dialog.addEventListener('click',function(e){if(e.target===dialog)dialog.close();if(e.target.closest('[data-report-cancel]'))dialog.close();});
+    form.addEventListener('submit',function(e){
+      e.preventDefault();if(!target)return;
+      var button=form.querySelector('[type=submit]');var fd=new FormData(form);var category=String(fd.get('category')||'').trim();var details=String(fd.get('details')||'').trim();
+      if(!category){form.elements.category.focus();return;}
+      button.disabled=true;
+      fetch('/api/drive/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({},target,{reason:category+(details?' — '+details:'')}))})
+        .then(function(r){return r.json().then(function(j){if(!r.ok||!j.ok)throw Error(j.error||'Could not send report.');return j;});})
+        .then(function(){dialog.close();if(window.toast)window.toast('Report sent. Thanks for helping keep the community safe.');else alert('Report sent. Thanks.');})
+        .catch(function(err){if(window.toast)window.toast(err.message||'Could not send report.',true);else alert(err.message||'Could not send report.');})
+        .finally(function(){button.disabled=false;});
+    });
+  })();
+</script>
