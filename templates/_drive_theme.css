@@ -34,10 +34,10 @@ body {
 ::-webkit-scrollbar-thumb:hover { background: #59665c; }
 
 .gnav {
-  background: #0d100f;
-  border-bottom-color: var(--line);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  background: rgba(13,16,15,.82);
+  border-bottom-color: rgba(255,255,255,.07);
+  -webkit-backdrop-filter: blur(22px) saturate(130%);
+  backdrop-filter: blur(22px) saturate(130%);
 }
 .gnav.s { border-color: rgba(255,255,255,.12); }
 .gin { max-width: 1240px; }
