@@ -157,15 +157,25 @@
     .c-name a{color:var(--link)}.c-name a:hover{text-decoration:underline}
     .c-when{font-size:12px;color:var(--sec)}
     .c-text{font-size:15px;line-height:1.4;word-break:break-word;white-space:pre-line}
+    .c-text a{color:var(--link)}.c-text a:hover{text-decoration:underline}
     .c-del{margin-left:auto;font-size:12px;color:var(--sec);background:none;border:0;cursor:pointer;padding:2px 6px;border-radius:6px}
     .c-del:hover{color:var(--red);background:rgba(227,0,0,.08)}
     .c-rep{font-size:12px;color:var(--sec);background:none;border:0;cursor:pointer;padding:2px 6px;border-radius:6px}
     .c-rep:hover{color:var(--eyebrow);background:rgba(191,72,0,.08)}
     .c-form{display:flex;gap:10px;margin-top:16px}
-    .c-form textarea{flex:1;padding:12px 14px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:15px;outline:0;resize:vertical;min-height:48px;transition:border-color .2s,box-shadow .2s}
+    .comment-compose{position:relative;flex:1;min-width:0}
+    .c-form textarea{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:15px;outline:0;resize:vertical;min-height:48px;transition:border-color .2s,box-shadow .2s}
     .c-form textarea:focus{border-color:var(--btn);box-shadow:0 0 0 4px rgba(0,113,227,.18)}
     .c-form button{height:48px;padding:0 18px;border-radius:12px;background:var(--btn);color:#fff;font-size:15px;font-weight:600;transition:background .2s}
     .c-form button:hover{background:var(--btnh)}.c-form button:disabled{opacity:.5}
+    .mention-menu{position:absolute;z-index:30;left:0;right:0;bottom:calc(100% + 8px);max-height:260px;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:13px;background:var(--surface-raised,#fff);box-shadow:0 18px 50px rgba(0,0,0,.35)}
+    .mention-option{display:flex;width:100%;align-items:center;gap:10px;padding:8px 10px;border:0;border-radius:9px;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+    .mention-option:hover,.mention-option:focus{outline:0;background:var(--surface,#f2f4f2)}
+    .mention-avatar{width:32px;height:32px;flex:none;display:grid;place-items:center;overflow:hidden;border-radius:50%;background:var(--btn);color:var(--ink);font-weight:700}
+    .mention-avatar img{width:100%;height:100%;object-fit:cover}
+    .mention-meta{display:grid;line-height:1.25}.mention-handle{font-size:11px;color:var(--sec)}
+    .instrumental-download{display:inline-flex;margin-top:8px;color:var(--btn);font-size:12px;font-weight:650}
+    .instrumental-download:hover{text-decoration:underline}
 
     /* changelog */
     .cl-item{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -279,7 +289,7 @@
             <div class="instrumental-head"><b>Instrumental</b><span>{% if flp.instrumental_url %}Available{% elif flp.has_instrumental %}Included in project{% else %}Not added yet{% endif %}</span></div>
             {% if flp.instrumental_url %}
               {% if 'soundcloud.com' in flp.instrumental_url %}<div class="instrumental-sc"><iframe title="Instrumental SoundCloud player" src="https://w.soundcloud.com/player/?url={{ flp.instrumental_url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" allow="autoplay"></iframe></div>
-              {% else %}<audio class="instrumental-audio" controls preload="none" src="{{ flp.instrumental_url }}">Your browser does not support audio playback.</audio>{% endif %}
+              {% else %}<audio class="instrumental-audio" controls preload="none" src="{{ flp.instrumental_url }}">Your browser does not support audio playback.</audio>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="instrumental-download" href="{{ flp.instrumental_url }}" download>Download instrumental</a>{% endif %}{% endif %}
             {% elif flp.has_instrumental %}<p class="instrumental-note">The project includes an instrumental. Add a link or audio upload to preview it here.</p>
             {% else %}<p class="instrumental-note">Add an instrumental preview from SoundCloud or upload an audio file.</p>{% endif %}
           </div>
@@ -381,7 +391,7 @@
       <div class="comments">
         {% if user %}
         <form class="c-form" id="commentForm">
-          <textarea id="commentBody" maxlength="1000" placeholder="Leave a comment…"></textarea>
+          <div class="comment-compose"><textarea id="commentBody" maxlength="1000" placeholder="Leave a comment…"></textarea><div class="mention-menu" id="mentionMenu" role="listbox" hidden></div></div>
           <button type="submit" id="commentSend">Post</button>
         </form>
         {% else %}
@@ -389,7 +399,7 @@
         {% endif %}
         <div id="commentList">
           {% for c in comments %}
-          <div class="comment" data-cid="{{ c.id }}">
+          <div class="comment" id="comment-{{ c.id }}" data-cid="{{ c.id }}">
             <div class="c-av">{% if c.username %}{{ c.username[:1]|upper }}{% else %}?{% endif %}</div>
             <div class="c-body">
               <div class="c-top">
@@ -627,6 +637,47 @@
 
       // comment: post
       var cf = $('#commentForm');
+      var mentionInput = $('#commentBody'), mentionMenu = $('#mentionMenu'), mentionTimer = 0, mentionSerial = 0, mentionRange = null, mentionActive = -1;
+      function hideMentions(){if(mentionMenu){mentionMenu.hidden=true;mentionMenu.replaceChildren();}mentionRange=null;mentionActive=-1;}
+      function insertMention(username){if(!mentionInput||!mentionRange)return;mentionInput.setRangeText('@'+username+' ',mentionRange.start,mentionRange.end,'end');hideMentions();mentionInput.focus();}
+      function paintMentions(items){
+        if(!mentionMenu)return;mentionMenu.replaceChildren();mentionActive=-1;
+        items.forEach(function(person){
+          var option=document.createElement('button');option.type='button';option.className='mention-option';option.setAttribute('role','option');option.dataset.username=person.username;
+          var avatar=document.createElement('span');avatar.className='mention-avatar';
+          if(person.avatar){var img=document.createElement('img');img.src=person.avatar;img.alt='';avatar.appendChild(img);}else avatar.textContent=(person.name||person.username).slice(0,1).toUpperCase();
+          var meta=document.createElement('span');meta.className='mention-meta';var name=document.createElement('b');name.textContent=person.name||person.username;var handle=document.createElement('span');handle.className='mention-handle';handle.textContent='@'+person.username;meta.append(name,handle);option.append(avatar,meta);mentionMenu.appendChild(option);
+        });
+        mentionMenu.hidden=!items.length;
+      }
+      if(mentionInput&&mentionMenu){
+        mentionInput.addEventListener('input',function(){
+          var cursor=mentionInput.selectionStart, before=mentionInput.value.slice(0,cursor), match=/(?:^|\s)@([A-Za-z0-9_.-]{1,24})$/.exec(before);
+          if(!match){hideMentions();return;}
+          mentionRange={start:cursor-match[1].length-1,end:cursor};var serial=++mentionSerial;clearTimeout(mentionTimer);
+          mentionTimer=setTimeout(function(){fetch('/api/drive/users/suggest?q='+encodeURIComponent(match[1])).then(function(r){return r.json();}).then(function(data){if(serial===mentionSerial&&mentionRange)paintMentions(data.items||[]);}).catch(hideMentions);},140);
+        });
+        mentionMenu.addEventListener('mousedown',function(e){if(e.target.closest('[data-username]'))e.preventDefault();});
+        mentionMenu.addEventListener('click',function(e){var option=e.target.closest('[data-username]');if(option)insertMention(option.dataset.username);});
+        mentionInput.addEventListener('keydown',function(e){
+          if(mentionMenu.hidden)return;
+          var options=[].slice.call(mentionMenu.querySelectorAll('[data-username]'));
+          if(e.key==='ArrowDown'&&options.length){e.preventDefault();mentionActive=(mentionActive+1)%options.length;options[mentionActive].focus();}
+          else if(e.key==='ArrowUp'&&options.length){e.preventDefault();mentionActive=mentionActive<=0?options.length-1:mentionActive-1;options[mentionActive].focus();}
+        });
+        mentionMenu.addEventListener('keydown',function(e){var options=[].slice.call(mentionMenu.querySelectorAll('[data-username]'));var i=options.indexOf(document.activeElement);
+          if(e.key==='Enter'&&i>=0){e.preventDefault();insertMention(options[i].dataset.username);}
+          else if(e.key==='Escape'){hideMentions();mentionInput.focus();}
+          else if(e.key==='ArrowDown'&&options.length){e.preventDefault();options[(i+1)%options.length].focus();}
+          else if(e.key==='ArrowUp'&&options.length){e.preventDefault();options[(i<=0?options.length:i)-1].focus();}
+        });
+        document.addEventListener('click',function(e){if(!mentionMenu.contains(e.target)&&e.target!==mentionInput)hideMentions();});
+      }
+      function renderCommentText(node,text){
+        var re=/(?<![A-Za-z0-9_.-])@([A-Za-z0-9_.-]{3,24})/g,last=0,match;
+        while((match=re.exec(text))){node.appendChild(document.createTextNode(text.slice(last,match.index)));var a=document.createElement('a');a.href='/drive/u/'+encodeURIComponent(match[1]);a.textContent=match[0];node.appendChild(a);last=re.lastIndex;}
+        node.appendChild(document.createTextNode(text.slice(last)));
+      }
       if (cf) cf.addEventListener('submit', function (e) {
         e.preventDefault();
         var ta = $('#commentBody');
@@ -640,17 +691,18 @@
               var empty = list.querySelector('.empty-note');
               if (empty) empty.remove();
               var el = document.createElement('div');
-              el.className = 'comment new'; el.setAttribute('data-cid', j.id);
+              el.className = 'comment new'; el.id = 'comment-' + j.id; el.setAttribute('data-cid', j.id);
               el.innerHTML = '<div class="c-av">' + (window.__ME_NAME ? window.__ME_NAME.charAt(0).toUpperCase() : '?') + '</div>' +
                 '<div class="c-body"><div class="c-top"><span class="c-name">' + (window.__ME_NAME || 'you') +
                 '</span><span class="c-when">' + j.when + '</span><button type="button" class="c-del" data-cdel="' + j.id + '">Delete</button></div>' +
                 '<div class="c-text"></div></div>';
-              el.querySelector('.c-text').textContent = body;
+              renderCommentText(el.querySelector('.c-text'), body);
               list.insertBefore(el, list.firstChild);
               // bump the count so the heading reflects the new post
               var cc = $('#commentCount');
               if (cc) { var n = parseInt(cc.textContent, 10) || 0; cc.textContent = n + 1; }
               ta.value = '';
+              hideMentions();
               toast('Comment posted.');
               setTimeout(function () { el.classList.remove('new'); }, 1600);
             } else { toast(j.error || 'Could not post.', true); }
