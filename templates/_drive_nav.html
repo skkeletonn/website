@@ -2,16 +2,15 @@
 {% set _unread = user.unread if user and user.unread is defined else 0 %}
 <nav class="gnav drive-nav" id="gnav" aria-label="Drive navigation">
   <div class="gin">
-    <div class="nlinks">
-      <a class="drive-brand" href="/drive" aria-label="Wifiskeleton Drive home"><span class="drive-brand-mark">W</span><span><b>WIFISKELETON</b><small>DRIVE</small></span></a>
+    <div class="links">
+      <span class="part">a part of <a href="/">Vadrifts</a><span class="sep"></span></span>
       <a class="nlink{% if _dp == '/drive' %} on{% endif %}" href="/drive">Drive</a>
       <a class="nlink{% if _dp.startswith('/drive/all') or (_dp.startswith('/drive/') and _dp not in ['/drive/guidelines', '/drive/admin']) and not _dp.startswith('/drive/u/') %} on{% endif %}" href="/drive/all">Projects</a>
-      <a class="nlink{% if _dp == '/drive/guidelines' %} on{% endif %}" href="/drive/guidelines">Guidelines</a>
     </div>
     <div class="gr">
       <form class="nsearch drive-nav-search" id="nsearch" role="search" action="/drive/all" method="get">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-        <input type="search" name="q" id="nq" value="{{ request.args.get('q','') }}" placeholder="Search projects" aria-label="Search projects" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="nsug" aria-autocomplete="list">
+        <input type="search" name="q" id="nq" value="{{ request.args.get('q','') }}" placeholder="Search for something" aria-label="Search projects" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="nsug" aria-autocomplete="list">
         <kbd>/</kbd>
         <div class="sgbox" id="nsug" role="listbox" hidden></div>
       </form>
