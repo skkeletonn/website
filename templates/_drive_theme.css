@@ -732,9 +732,9 @@ a.back { color: var(--link); background: none; }
 /* Final page overrides: shared nav, profile scroll layer, and artwork-led track detail. */
 /* Keep the shared navbar self-contained on pages with their own .gin styles. */
 nav#gnav.drive-nav { position: fixed; inset: 0 0 auto; z-index: 150; display: block; height: 64px; }
-nav#gnav.drive-nav { position: fixed; inset: 0 0 auto; z-index: 12000 !important; isolation: isolate; display: block; height: 64px; }
-nav#gnav.drive-nav { background: rgba(13,16,15,.98); border-bottom-color: rgba(255,255,255,.1); }
-nav#gnav.drive-nav > .gin { display: flex !important; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 20px; width: min(100% - 44px,1240px); max-width: 1240px; height: 64px; margin: 0 auto; padding: 0; font-size: 15px; }
+nav#gnav.drive-nav { position: fixed; inset: 0 0 auto; z-index: 100 !important; isolation: isolate; display: block; height: 64px; }
+nav#gnav.drive-nav { background: rgba(13,16,15,.82); border-bottom-color: rgba(255,255,255,.07); -webkit-backdrop-filter: blur(22px) saturate(130%); backdrop-filter: blur(22px) saturate(130%); }
+nav#gnav.drive-nav > .gin { display: flex !important; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 20px; width: 100%; max-width: 1240px; height: 64px; margin: 0 auto; padding: 0 22px; font-size: 15px; }
 nav#gnav.drive-nav .links { display: flex; flex: 1 1 auto; flex-wrap: nowrap; align-items: center; min-width: 0; gap: 6px; }
 nav#gnav.drive-nav .part { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 8px; }
 nav#gnav.drive-nav .gr { display: flex; flex: 0 0 auto; flex-wrap: nowrap; align-items: center; gap: 4px; margin-left: auto; position: relative; }
@@ -815,9 +815,10 @@ form#nsearch.drive-nav-search > kbd { position: absolute; }
   .drive-nav-search .sgbox { position: fixed; top: 54px; right: 12px; left: 12px; width: auto; }
 }
 @media (max-width: 734px) {
-  nav#gnav.drive-nav { height: 60px; }
-  nav#gnav.drive-nav > .gin { height: 60px; }
-  .wrap:has(> .post) { padding-top: 60px; }
+  nav#gnav.drive-nav { height: 64px; }
+  nav#gnav.drive-nav > .gin { height: 64px; }
+  .track-detail { padding-top: 64px; }
+  .wrap:has(> .post) { padding-top: 64px; }
   .wrap:has(> .post) > .post { grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto auto; grid-template-areas: "cover" "info" "actions"; padding: 0 16px; }
   .wrap:has(> .post) > .post::before { height: 560px; }
   .wrap:has(> .post) > .post .post-top { padding: 18px 0 0; }
