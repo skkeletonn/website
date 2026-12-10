@@ -1,5 +1,5 @@
 <style>
-  .connection-metric{display:grid;gap:2px;justify-items:start;padding:0;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer}
+  .connection-metric{display:grid;gap:2px;justify-items:start;padding:0;border:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
   .connection-metric:hover b{color:var(--btn)}
   .connection-metric:focus-visible{outline:2px solid var(--btn);outline-offset:4px;border-radius:4px}
   .connections-dialog::backdrop{background:rgba(0,0,0,.66);backdrop-filter:blur(4px)}
@@ -23,14 +23,14 @@
   (function(){
     var dialog=document.getElementById('connectionsDialog');var list=document.getElementById('connectionsList');var title=document.getElementById('connectionsTitle');
     if(!dialog||!list)return;
-    document.querySelectorAll('[data-connection]').forEach(function(button){button.addEventListener('click',function(){
+    document.addEventListener('click',function(event){var button=event.target.closest('[data-connection]');if(!button)return;
       var kind=button.getAttribute('data-connection');title.textContent=kind==='following'?'Following':'Followers';list.innerHTML='<div class="connections-loading">Loading…</div>';dialog.showModal();
       fetch('/api/drive/profile/'+encodeURIComponent({{ p.username|tojson }})+'/connections?type='+encodeURIComponent(kind)).then(function(r){return r.json();}).then(function(data){
         if(!data.ok)throw Error(data.error||'Could not load this list.');
         if(!data.items.length){list.innerHTML='<div class="connections-empty">No '+(kind==='following'?'one followed':'followers')+' yet.</div>';return;}
         list.innerHTML=data.items.map(function(person){var avatar=person.avatar?'<img src="'+esc(person.avatar)+'" alt="">':esc(person.name.slice(0,1).toUpperCase());return '<a class="connection-person" href="'+esc(person.url)+'"><span class="connection-avatar">'+avatar+'</span><span><b>'+esc(person.name)+'</b><span class="connection-handle">@'+esc(person.username)+'</span></span></a>';}).join('');
       }).catch(function(err){list.innerHTML='<div class="connections-empty">'+esc(err.message||'Could not load this list.')+'</div>';});
-    });});
+    });
     dialog.addEventListener('click',function(e){if(e.target===dialog||e.target.closest('[data-connections-close]'))dialog.close();});
     function esc(value){return String(value||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
   })();
