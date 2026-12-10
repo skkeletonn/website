@@ -766,8 +766,8 @@ form#nsearch.drive-nav-search > kbd { position: absolute; }
 #noteMarkAll { border: 0; color: var(--btn) !important; background: transparent !important; }
 #noteMarkAll:hover { color: var(--btnh) !important; }
 
-/* Artist-style profile banner: use the green atmosphere, not an enlarged avatar. */
-.hero:has(> .banner) .banner-art { display: none !important; }
+/* Profiles borrow their atmosphere from the moderated avatar. */
+.hero:has(> .banner) .banner-art { display: block !important; inset: -8% 0 -18%; width: 100%; height: 126%; object-fit: cover; object-position: center 35%; opacity: .28; filter: saturate(.86) blur(1px); }
 
 /* Rebuild the project page as one full-width artist masthead + action rail. */
 .wrap:has(> .post) { width: 100%; max-width: none; margin: 0; padding: 64px 0 80px; }
