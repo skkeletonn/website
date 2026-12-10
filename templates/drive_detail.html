@@ -85,9 +85,6 @@
     .editor input:focus{border-color:var(--btn);box-shadow:0 0 0 4px rgba(0,113,227,.18)}
     .editor .hint{margin-top:7px;font-size:13px;color:var(--sec)}
     .editor .row2{margin-top:14px}
-    .editor .cover-preview{margin-top:10px;width:120px;height:120px;border-radius:12px;overflow:hidden;background:#fff;border:1px solid var(--line);display:none}
-    .editor .cover-preview.show{display:block}
-    .editor .cover-preview img{width:100%;height:100%;object-fit:cover;display:block}
     .editor .actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:20px}
     .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:44px;padding:0 22px;border-radius:99px;font-size:15px;font-weight:600;transition:background .2s,transform .15s}
     .btn svg{width:16px;height:16px}
@@ -199,6 +196,7 @@
   {% include '_drive_nav.html' %}
   <main class="track-detail">
     <header class="track-hero" id="detailPost" data-palette="/api/drive/palette/{{ flp.id|urlencode }}">
+      {% if flp.cover %}<img class="track-hero-backdrop" src="{{ flp.cover }}" alt="" aria-hidden="true" loading="eager">{% endif %}
       <div class="track-hero-inner">
         <div class="track-art preview">
           {% if flp.cover %}<img id="detailCoverImage" src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">{% endif %}
@@ -293,11 +291,8 @@
             <p class="edit-intro">Leave a field blank to keep what’s there. Every filled field is included in this one submission.</p>
             <label for="ed-name">Track name</label>
             <input type="text" id="ed-name" maxlength="500" placeholder="Current: {{ flp.display_name }}">
-            <label for="ed-cover">Cover image URL</label>
-            <input type="text" id="ed-cover" maxlength="500" placeholder="Leave blank to keep current cover">
-            <div class="cover-preview" id="cp-cover"><img alt="Cover preview" id="cpi-cover"></div>
             <label for="ed-sc">SoundCloud track</label>
-            <input type="text" id="ed-sc" maxlength="500" placeholder="https://soundcloud.com/artist/track">
+            <input type="text" id="ed-sc" maxlength="500" placeholder="Paste a SoundCloud track URL to capture its cover art">
             <label for="ed-about">About</label>
             <textarea id="ed-about" maxlength="1200" placeholder="Short context about this project…"></textarea>
             <label for="ed-lyrics">Lyrics</label>
@@ -539,20 +534,11 @@
         coverPlayer.replaceChildren(frame, close); coverPlayer.hidden = false; coverPlay.hidden = true;
       });
 
-      // live cover preview
-      var coverIn = $('#ed-cover');
-      if (coverIn) coverIn.addEventListener('input', function () {
-        var v = coverIn.value.trim(), box = $('#cp-cover'), img = $('#cpi-cover');
-        if (/^https:\/\/\S+\.(png|jpe?g|webp)$/i.test(v)) { img.src = v; box.classList.add('show'); }
-        else { box.classList.remove('show'); }
-      });
-
       // combined save
       var saveBtn = $('#saveEdits');
       if (saveBtn) saveBtn.addEventListener('click', function () {
         var edits = {};
         if ($('#ed-name').value.trim()) edits.name = $('#ed-name').value.trim();
-        if ($('#ed-cover').value.trim()) edits.cover = $('#ed-cover').value.trim();
         if ($('#ed-sc').value.trim()) edits.soundcloud = $('#ed-sc').value.trim();
         if ($('#ed-about').value.trim()) edits.about = $('#ed-about').value.trim();
         if ($('#ed-lyrics').value.trim()) edits.lyrics = $('#ed-lyrics').value.trim();
@@ -573,9 +559,8 @@
       // clear
       var clearBtn = $('#clearEdits');
       if (clearBtn) clearBtn.addEventListener('click', function () {
-        ['ed-name','ed-cover','ed-sc','ed-about','ed-lyrics','ed-instrumental'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
+        ['ed-name','ed-sc','ed-about','ed-lyrics','ed-instrumental'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
         var file=$('#instFile');if(file)file.value='';
-        $('#cp-cover').classList.remove('show');
       });
 
       var uploadBtn = $('#instUpload');
