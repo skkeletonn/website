@@ -52,6 +52,7 @@ body {
 .auth-nav.primary { color: var(--ink); border-color: var(--btn); background: var(--btn); }
 .auth-nav.primary:hover { border-color: var(--btnh); background: var(--btnh); transform: translateY(-1px); }
 .gb { position: relative; display: grid; width: 40px; height: 40px; place-items: center; overflow: hidden; border-radius: 50%; color: var(--text); }
+.gb { border: 0; background: transparent; }
 .gb img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .gb svg:not(.shortcut-mark) { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .nlink:hover, .gb:hover { color: var(--text); background: rgba(255,255,255,.08); }
@@ -123,6 +124,7 @@ body {
 .tile-like { display: inline-flex; align-items: center; color: #a7afa8; }
 .tile-like:hover { color: #ff8585; }
 .pill { color: var(--ink); background: var(--btn); font-weight: 650; }
+#followBtn.pill.primary { color: var(--ink); }
 .pill:hover, .full:hover, .btn.primary:hover { color: var(--ink); background: var(--btnh); }
 .tile .ln { font-size: 14px; color: var(--sec); }
 .tile .ln:hover { color: var(--btn); }
@@ -753,6 +755,8 @@ form#nsearch.drive-nav-search > kbd { position: absolute; }
 .notif-head .notif-mark { appearance: none; border: 0; padding: 6px 8px; border-radius: 8px; color: var(--btn); background: transparent; font: 650 11px/1.2 var(--font); }
 .notif-head .notif-mark:hover { background: rgba(199,243,107,.1); }
 #bellBtn.gb, #meBtn.gb { flex: 0 0 40px; width: 40px; height: 40px; border: 0; outline: 0; box-shadow: none; cursor: pointer; }
+#bellBtn.gb { background: transparent; }
+#bellBtn.gb:hover { background: rgba(255,255,255,.08); }
 #meBtn.gb.ring { box-shadow: 0 0 0 2px #111613, 0 0 0 4px var(--c, var(--btn)); }
 #bellBtn.gb:focus-visible, #meBtn.gb:focus-visible { outline: 2px solid var(--btn) !important; outline-offset: 3px; }
 #meMenu #mmLogout { width: 100%; border: 0; outline: 0; color: var(--text) !important; background: transparent; text-align: left; }
