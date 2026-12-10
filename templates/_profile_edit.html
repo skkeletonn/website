@@ -142,6 +142,7 @@
   };
   var $ = function (id) { return document.getElementById(id); };
   var back = $('peBack'), errBox = $('peErr');
+  function on(id, event, handler) { var el = $(id); if (el) el.addEventListener(event, handler); }
 
   function showErr(m) { errBox.textContent = m; errBox.classList.add('show'); }
   function post(url, body) {
@@ -198,7 +199,7 @@
       .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
   });
 
-  $('peEmailSend').addEventListener('click', function () {
+  on('peEmailSend', 'click', function () {
     var email = $('peEmail').value.trim();
     if (!email) { showErr('Enter your email first.'); return; }
     var btn = this; btn.disabled = true; errBox.classList.remove('show');
@@ -212,7 +213,7 @@
       })
       .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
   });
-  $('peEmailConfirm').addEventListener('click', function () {
+  on('peEmailConfirm', 'click', function () {
     var code = $('peEmailCode').value.trim();
     if (!code) { showErr('Enter the 6-digit code.'); return; }
     var btn = this; btn.disabled = true; errBox.classList.remove('show');
@@ -252,7 +253,7 @@
       })
       .catch(function () { $('peTotpStatus').textContent = 'Network error, try again.'; $('peTotpStatus').className = 'pe-status warn'; $('peTotpStatus').style.color = '#c00'; btn.disabled = false; });
   });
-  $('peTotpReset').addEventListener('click', function () {
+  on('peTotpReset', 'click', function () {
     if (!confirm("Turn off 2-step verification? You'll need to set it up again.")) return;
     post('/api/drive/verify/reset', {})
       .then(function (j) { if (j.ok) { ME.totp_verified = false; ME.totp_secret = ''; paintTotp(); } else showErr(j.error || 'Could not reset.'); });
