@@ -151,6 +151,8 @@
   </style>
 </head>
 <body>
+{% include '_drive_report.html' %}
+{% include '_drive_connections.html' %}
   {% include '_drive_nav.html' %}
 
   <header class="hero" style="--c:{{ p.rank.color }}">
@@ -178,7 +180,8 @@
               {% if p.place %}<span class="tag">#{{ p.place }} on the board</span>{% endif %}
             </div>
             <div class="profile-metrics">
-              <div><b id="profileFollowCount">{{ p.follow_count }}</b><span>Followers</span></div>
+              <button type="button" class="connection-metric" data-connection="followers"><b id="profileFollowCount">{{ p.follow_count }}</b><span>Followers</span></button>
+              <button type="button" class="connection-metric" data-connection="following"><b>{{ p.following_count }}</b><span>Following</span></button>
               <div><b>{{ p.summary.approved }}</b><span>Approved edits</span></div>
               {% if p.place %}<div><b>#{{ p.place }}</b><span>Contributor rank</span></div>{% endif %}
             </div>
@@ -433,18 +436,10 @@
       });
     })();
 
-    // report
+    // Report with a reason picker and optional context.
     (function () {
       var rb = document.getElementById('reportBtn'); if (!rb) return;
-      rb.addEventListener('click', function () {
-        var who = rb.dataset.u;
-        var reason = prompt('Report ' + who + ' for what?', '');
-        if (reason === null) return;
-        if (!reason.trim()) { alert('Add a reason.'); return; }
-        fetch('/api/drive/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target_type: 'user', target_id: who, reason: reason.trim() }) })
-          .then(function (r) { return r.json(); })
-          .then(function (j) { if (j.ok) alert('Reported. Thanks.'); else alert(j.error || 'Could not report.'); });
-      });
+      rb.addEventListener('click', function () { window.openDriveReport('user', rb.dataset.u); });
     })();
 
     // scroll reveal
