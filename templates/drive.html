@@ -971,7 +971,6 @@
       }).catch(function () { toast('Network error. Try again.', true); }).then(function () { btn.disabled = false; });
     });
 
-    window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
     if (ALL) {
       var P = new URLSearchParams(location.search), pq = P.get('q'), pc = P.get('cat'), ps = P.get('sort');
       if (pq) { query = pq; $('#q').value = pq; }
