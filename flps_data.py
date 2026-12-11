@@ -1937,7 +1937,8 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
     for flp in flps:
         ov = overrides.get(flp.get("id")) or {}
         name = ov.get("name") or flp.get("name")
-        has_inst = ov.get("has_instrumental", flp.get("has_instrumental", False))
+        instrumental_url = ov.get("instrumental_url") or flp.get("instrumental_url") or ""
+        has_inst = bool(ov.get("has_instrumental", flp.get("has_instrumental", False)) or instrumental_url)
         cover = ov.get("cover") or flp.get("cover")
         sc = ov.get("soundcloud") or flp.get("soundcloud")
         # Per-project Drive file ID if set; otherwise fall back to the whole zip.
@@ -1949,6 +1950,9 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
             "display_name": name or flp.get("filename", ""),
             "needs_name": not bool(name),
             "has_instrumental": bool(has_inst),
+            "instrumental_url": instrumental_url,
+            "about": ov.get("about", flp.get("about", "")) or "",
+            "lyrics": ov.get("lyrics", flp.get("lyrics", "")) or "",
             "category": "instrumental" if has_inst else "song",
             "cover": cover,
             "soundcloud": sc,
