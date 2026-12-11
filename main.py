@@ -3589,14 +3589,14 @@ def drive_report():
         return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
 
     who = ""
-    link = "/drive/admin"
+    link = "/drive"
     if target_type == "user":
         target = flp_store.get_user_by_username(target_id)
         who = f"user **{target_id}**" if target else f"user **{target_id}** (not found)"
-        link = f"/drive/u/{target_id}" if target else "/drive/admin"
+        link = f"/drive/u/{target_id}" if target else "/drive"
     else:
         who = f"comment **{target_id}**"
-        link = "/drive/admin"
+        link = "/drive"
 
     for owner_uid in flp_store.get_owner_uids():
         flp_store.add_notification(owner_uid, "report", "New report",
@@ -3633,39 +3633,9 @@ def drive_guidelines_page():
     return render_template('drive_guidelines.html', user=_user_ctx({}))
 
 
-@app.route('/drive/admin')
-def drive_admin_page():
-    if not DRIVE_ADMIN_KEY and not _is_owner(_current_user()):
-        return jsonify({"error": "Drive admin is not configured."}), 404
-    if not _admin_authorized(request.args.get("key", "")):
-        return render_template('drive_admin.html', authorized=False, user=_user_ctx({}))
-    overrides = flp_store.get_overrides()
-    drive_ids = flp_store.get_drive_file_ids()
-    flps = process_flp_data(flps_data, overrides, drive_ids)
-    by_id = {f["id"]: f for f in flps}
-
-    def _decorate(reqs):
-        out = []
-        for r in reqs:
-            f = by_id.get(r.get("flp_id")) or {}
-            out.append(dict(r, flp_name=f.get("display_name") or r.get("flp_id"),
-                            flp_filename=f.get("filename") or ""))
-        return out
-
-    pending = _decorate(flp_store.list_requests(status="pending"))
-    approved = _decorate(flp_store.list_requests(status="approved"))
-    html_content = render_template(
-        'drive_admin.html',
-        authorized=True,
-        flps=flps,
-        pending=pending,
-        approved=approved,
-        request_kinds=DRIVE_REQUEST_KINDS,
-        is_owner=_is_owner(_current_user()),
-        users_mod=flp_store.list_users_moderation(),
-        user=_user_ctx({}),
-    )
-    return inject_meta_tags(html_content, DRIVE_ADMIN_META_TAGS)
+# NOTE: the /drive/admin moderation page was removed (replaced by the
+# notification-driven review flow). The /api/drive/admin/* endpoints remain
+# for backend moderation actions (decide/override/import-ids/profile-reset).
 
 
 @app.route('/api/drive/admin/decide', methods=['POST'])
