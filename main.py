@@ -462,7 +462,7 @@ def use_feature_credit(feature_id):
 @app.route('/')
 def home():
     try:
-        html_content = render_template('home.html')
+        html_content = render_template('home.html', user=_user_ctx({}))
         return inject_meta_tags(html_content, HOME_META_TAGS)
     except Exception as e:
         logger.error(f"home.html render failed: {e}")
@@ -472,7 +472,7 @@ def home():
 @app.route('/scripts')
 def scripts_page():
     try:
-        html_content = render_template('scripts.html')
+        html_content = render_template('scripts.html', user=_user_ctx({}))
         return inject_meta_tags(html_content, SCRIPTS_META_TAGS)
     except Exception as e:
         logger.error(f"scripts.html render failed: {e}")
@@ -487,6 +487,7 @@ def projects_page():
             projects=processed,
             categories=project_categories,
             spotlights=get_spotlight_projects(processed),
+            user=_user_ctx({}),
         )
         return inject_meta_tags(html_content, PROJECTS_META_TAGS)
     except Exception as e:
@@ -507,7 +508,7 @@ def script_detail(script_id):
     if not script:
         return jsonify({"error": "Script not found"}), 404
     try:
-        html_content = render_template('script-detail.html')
+        html_content = render_template('script-detail.html', user=_user_ctx({}))
         meta_tags = f'''
     <meta property="og:title" content="{script['title']} - Vadrifts">
     <meta property="og:description" content="{script['description']}">
@@ -634,7 +635,7 @@ def analytics_page():
 @app.route('/key-system')
 def key_system_page():
     try:
-        return render_template('key-system.html')
+        return render_template('key-system.html', user=_user_ctx({}))
     except Exception as e:
         logger.error(f"key-system.html render failed: {e}")
         return jsonify({"error": "Key system page not found"}), 404
@@ -1077,6 +1078,7 @@ def _render_renewal_page(session_token, error=None, status_code=200):
             render_template(
                 "guild-renewal.html",
                 expired=True,
+                user=_user_ctx({}),
                 error=error,
                 checkpoint_count=CHECKPOINT_COUNT,
             ),
@@ -1099,6 +1101,7 @@ def _render_renewal_page(session_token, error=None, status_code=200):
         render_template(
             "guild-renewal.html",
             expired=False,
+            user=_user_ctx({}),
             error=error,
             notice=(
                 "Checkpoint recorded. Continue with the next checkpoint."
