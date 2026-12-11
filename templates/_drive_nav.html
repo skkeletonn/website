@@ -43,6 +43,7 @@
 {% endif %}
 <script>
 (function(){
+  if ('scrollRestoration' in history) history.scrollRestoration = 'auto';
   var $=function(s,r){return(r||document).querySelector(s);}, $$=function(s,r){return[].slice.call((r||document).querySelectorAll(s));};
   var nav=$('#gnav'); if(nav) window.addEventListener('scroll',function(){nav.classList.toggle('s',window.scrollY>8);},{passive:true});
   var form=$('.drive-nav-search'), input=form&&$('input',form); if(input) input.addEventListener('keydown',function(e){if(e.key==='/'&&document.activeElement!==input){e.preventDefault();input.focus();}});
