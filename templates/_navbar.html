@@ -1,5 +1,5 @@
 {# Vadrifts shared navbar (top nav + site search) and the account
-   Settings panel (email, Get verified, 2-step). Include once on any
+   Settings panel (email, Verify, 2-step). Include once on any
    site page. #}
 <style>
 
@@ -522,19 +522,19 @@
 
       <div class="pe-card">
         <div class="pe-cardhead">
-          <div class="pe-lbl"><svg class="i" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.3.5a14.5 14.5 0 0 1 4.3 2.1 13.2 13.2 0 0 0-11 0A14.5 14.5 0 0 1 11.9 3.5L11.6 3a19.8 19.8 0 0 0-4.9 1.4C3.5 9.3 2.7 14.1 3 18.8a19.9 19.9 0 0 0 6 3l.5-.8c-1-.4-1.9-.9-2.7-1.5l.2-.2a14.2 14.2 0 0 0 12.1 0l.2.2c-.8.6-1.7 1.1-2.7 1.5l.5.8a19.9 19.9 0 0 0 6-3c.4-5.4-.7-10.1-3.7-14.4zM9.3 15.5c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2zm5.4 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2z"/></svg><span>Get verified</span><small>Account badges are tied to your Discord identity</small></div>
+          <div class="pe-lbl"><svg class="i" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.3.5a14.5 14.5 0 0 1 4.3 2.1 13.2 13.2 0 0 0-11 0A14.5 14.5 0 0 1 11.9 3.5L11.6 3a19.8 19.8 0 0 0-4.9 1.4C3.5 9.3 2.7 14.1 3 18.8a19.9 19.9 0 0 0 6 3l.5-.8c-1-.4-1.9-.9-2.7-1.5l.2-.2a14.2 14.2 0 0 0 12.1 0l.2.2c-.8.6-1.7 1.1-2.7 1.5l.5.8a19.9 19.9 0 0 0 6-3c.4-5.4-.7-10.1-3.7-14.4zM9.3 15.5c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2zm5.4 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2z"/></svg><span>Verify</span><small>Account badges are tied to your Discord identity</small></div>
         </div>
         {% if user.discord_verified %}
         <div class="pe-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Verified{% if user.discord_username %} · {{ user.discord_username }}{% endif %}</span></div>
         {% elif user.discord_review %}
         <div class="pe-status warn">Your Discord link is waiting for an owner review.</div>
         {% elif user.discord_id %}
-        <div class="pe-status">Connected to Discord{% if user.discord_username %} · {{ user.discord_username }}{% endif %}. This account is not on the verified list.</div>
+        <div class="pe-status">Connected to Discord{% if user.discord_username %} · {{ user.discord_username }}{% endif %} (ID: {{ user.discord_id }}). This account is not on the verified list.</div>
         {% else %}
         <div class="pe-status">Connect your Discord account to get verified.</div>
         {% endif %}
         {% if discord_oauth_enabled %}
-        <a class="pe-btn{% if not user.discord_id %} solid{% endif %}" href="/drive/auth/discord">Get verified</a>
+        <a class="pe-btn{% if not user.discord_id %} solid{% endif %}" href="/drive/auth/discord">Verify</a>
         {% else %}
         <button type="button" class="pe-btn" disabled>Verification not configured yet</button>
         {% endif %}
