@@ -48,6 +48,7 @@
   @media(max-width:520px){.pe-form{padding:18px 18px 22px}.pe-card{padding:14px 16px}}
 </style>
 
+{% if user %}
 <div class="pe-back" id="peBack">
   <div class="pe" role="dialog" aria-modal="true" aria-labelledby="peTitle">
     <div class="pe-top">
@@ -264,3 +265,4 @@
   });
 })();
 </script>
+{% endif %}
