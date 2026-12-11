@@ -3325,14 +3325,18 @@ def drive_discord_auth_callback():
             "redirect_uri": _discord_redirect_uri(),
         }, headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=10)
         if token_r.status_code != 200:
-            raise ValueError("Discord token exchange failed")
+            # Surface Discord's actual error so it isn't silently swallowed.
+            logger.error("Discord token exchange failed: %s %s", token_r.status_code, token_r.text)
+            raise ValueError(f"Discord token exchange failed: {token_r.text}")
         access_token = token_r.json().get("access_token")
         profile_r = requests.get("https://discord.com/api/users/@me",
                                 headers={"Authorization": f"Bearer {access_token}"}, timeout=10)
         if profile_r.status_code != 200:
+            logger.error("Discord identity read failed: %s %s", profile_r.status_code, profile_r.text)
             raise ValueError("Could not read Discord identity")
         discord_profile = profile_r.json()
-    except (requests.RequestException, ValueError, TypeError):
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        logger.error("Discord OAuth callback error: %s", exc)
         return redirect(f"/drive/u/{user['username']}?discord=failed", 302)
 
     discord_id = str(discord_profile.get("id") or "")
