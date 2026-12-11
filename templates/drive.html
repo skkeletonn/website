@@ -409,7 +409,7 @@
         {% set rc = request_counts.get(flp.id, 0) %}
         <article class="tile" data-id="{{ flp.id }}" data-name="{{ (flp.display_name ~ ' ' ~ flp.filename)|lower }}" data-cat="{{ 'instrumental' if flp.has_instrumental else ('unnamed' if flp.needs_name else 'song') }}" data-requests="{{ rc }}" data-soundcloud="{{ flp.soundcloud or '' }}">
           <div class="tx">
-            <span class="eb{% if flp.needs_name %} n{% elif flp.has_instrumental %} i{% endif %}">{% if flp.needs_name %}Needs a name{% elif flp.has_instrumental %}Instrumental included{% else %}FL Studio project{% endif %}{% if flp.verified %} · ✓ Verified{% endif %}</span>
+            <span class="eb{% if flp.needs_name %} n{% elif flp.has_instrumental %} i{% endif %}">{% if flp.needs_name %}Needs a name{% elif flp.has_instrumental %}Instrumental included{% else %}FL Studio project{% endif %}</span>
             <h3 class="tn"><a href="/drive/{{ flp.id }}">{{ flp.display_name }}</a></h3>
             <p class="fn">{{ flp.filename }}</p>
             <div class="tile-social" aria-label="Project activity">
@@ -477,6 +477,7 @@
       <button class="cl" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
       <h3 id="reqT">Suggest an edit.</h3>
       <p class="ms" id="reqSub"></p>
+      <p class="ms">For lyrics, descriptions, instrumentals, or several edits at once, use the <a id="reqDetailsLink" href="/drive">project details page</a>.</p>
       <div class="kinds" id="kinds">
         <button type="button" class="chip on" data-k="name">Name</button>
         <button type="button" class="chip" data-k="cover">Cover</button>
@@ -934,7 +935,7 @@
     var PH = { name: 'Real song name', cover: 'Direct image URL (imgur, etc.)', soundcloud: 'https://soundcloud.com/user/track' };
     var val = $('#reqValue'), activeId = null;
     function syncKind() { var k = picked($('#kinds')); val.placeholder = PH[k]; $('#reqHint').textContent = IS_OWNER ? 'You are the owner: this goes live right away.' : '+' + PTS[k] + ' IQ once it is approved' + (k === 'soundcloud' ? '. The track artwork becomes the cover.' : '.'); }
-    $$('#kinds .chip').forEach(function (c) { c.addEventListener('click', function () { pick($('#kinds'), c.dataset.k); syncKind(); }); });
+    $$('#kinds .chip').forEach(function (c) { c.addEventListener('click', function () { pick($('#kinds'), c.dataset.k); val.value = ''; syncKind(); }); });
     grid.addEventListener('click', function (e) {
       var play = e.target.closest('[data-inline-play]');
       if (play) {
@@ -953,6 +954,7 @@
       var b = e.target.closest('[data-edit]'); if (!b) return;
       var t = b.closest('.tile'); activeId = t.dataset.id;
       $('#reqSub').textContent = $('.fn', t).textContent.split('\u00a0')[0].trim() + ' — ' + $('.tn', t).textContent.trim();
+      $('#reqDetailsLink').href = '/drive/' + encodeURIComponent(activeId);
       pick($('#kinds'), 'name'); syncKind(); val.value = ''; $('#reqNotes').value = '';
       open(reqBack); setTimeout(function () { val.focus(); }, 400);
     });
@@ -1058,7 +1060,7 @@
             (j.avatar_url ? '<img src="' + esc(j.avatar_url) + '" style="width:100%;height:100%;object-fit:cover">' : esc(j.shown_name.charAt(0).toUpperCase())) +
           '</div>' +
           '<div style="min-width:0"><div style="font-weight:700;font-size:15px">' + esc(j.shown_name) +
-            (j.verified_sc ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1d8a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
+            (j.discord_verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1d8a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
           '</div><div style="font-size:12px;color:#6e6e73">' + esc(j.rank) + ' · ' + j.points + ' IQ</div></div></div>' +
         (j.bio ? '<div style="font-size:13px;line-height:1.4;color:#1d1d1f;margin:4px 0 6px;white-space:pre-line">' + esc(j.bio) + '</div>' : '') +
         (links ? '<div>' + links + '</div>' : '');
