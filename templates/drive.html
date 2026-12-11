@@ -324,7 +324,6 @@
     @media(max-width:1000px){.grid.compact{grid-template-columns:repeat(3,1fr)}}
     @media(max-width:734px){.grid.compact{grid-template-columns:repeat(2,1fr);gap:12px}.compact .tn{font-size:15px}.compact .acts{flex-direction:column;gap:8px}.compact-hero{padding-top:92px}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.tile{opacity:1;transform:none}}
-      {% include '_drive_theme.css' %}
   </style>
 </head>
 <body>
@@ -343,7 +342,26 @@
   {% set reqtotal = (request_counts.values()|sum) if request_counts else 0 %}
   {% set home = '/drive' if all_page else '' %}
 
-  {% include '_drive_nav.html' %}
+  <nav class="gnav" id="gnav">
+    <div class="gin">
+      <div class="links">
+        <span class="part">a part of <a href="/">Vadrifts</a><span class="sep"></span></span>
+        <a class="nlink{% if not all_page %} on{% endif %}" href="/drive">Drive</a>
+        <a class="nlink{% if all_page %} on{% endif %}" href="/drive/all">Projects</a>
+      </div>
+      <div class="gr">
+        <div class="nsearch" id="nsearch" role="search">
+          <svg class="i"><use href="#i-search"/></svg>
+          <input type="text" id="nq" placeholder="Search for something" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="nsug" aria-autocomplete="list" aria-label="Search projects">
+          <kbd>/</kbd>
+          <div class="sgbox" id="nsug" role="listbox" hidden></div>
+        </div>
+        {% if user %}<button class="gb" id="bellBtn" aria-label="Notifications"><svg class="i"><use href="#i-bell"/></svg><span class="bdg" id="bellN"{% if not user.unread %} hidden{% endif %}>{{ '99+' if user.unread > 99 else user.unread }}</span></button>
+        <button class="gb me ring" style="--c:{{ user.rank.color }}" id="meBtn" aria-label="Account">{% if user.avatar_url %}<img class="gbi" src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</button>
+        {% else %}<button class="gb" id="loginBtn" aria-label="Log in"><svg class="i"><use href="#i-user"/></svg></button>{% endif %}
+      </div>
+    </div>
+  </nav>
 
   {% if all_page %}
   <header class="hero compact-hero">
@@ -407,24 +425,17 @@
       <div class="grid{% if all_page %} compact{% endif %}" id="grid">
         {% for flp in flps %}
         {% set rc = request_counts.get(flp.id, 0) %}
-        <article class="tile" data-id="{{ flp.id }}" data-name="{{ (flp.display_name ~ ' ' ~ flp.filename)|lower }}" data-cat="{{ 'instrumental' if flp.has_instrumental else ('unnamed' if flp.needs_name else 'song') }}" data-requests="{{ rc }}" data-soundcloud="{{ flp.soundcloud or '' }}">
+        <article class="tile" data-id="{{ flp.id }}" data-name="{{ (flp.display_name ~ ' ' ~ flp.filename)|lower }}" data-cat="{{ 'instrumental' if flp.has_instrumental else ('unnamed' if flp.needs_name else 'song') }}" data-requests="{{ rc }}">
           <div class="tx">
-            <span class="eb{% if flp.needs_name %} n{% elif flp.has_instrumental %} i{% endif %}">{% if flp.needs_name %}Needs a name{% elif flp.has_instrumental %}Instrumental included{% else %}FL Studio project{% endif %}</span>
+            <span class="eb{% if flp.needs_name %} n{% elif flp.has_instrumental %} i{% endif %}">{% if flp.needs_name %}Needs a name{% elif flp.has_instrumental %}Instrumental included{% else %}FL Studio project{% endif %}{% if flp.verified %} · ✓ Verified{% endif %}</span>
             <h3 class="tn"><a href="/drive/{{ flp.id }}">{{ flp.display_name }}</a></h3>
-            <p class="fn">{{ flp.filename }}</p>
-            <div class="tile-social" aria-label="Project activity">
-              <span class="tile-stat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>FL Studio</span>
-              <span class="tile-like" title="Likes aren't enabled yet" aria-label="Likes aren't enabled yet"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/></svg></span>
-              <span class="tile-stat" title="{{ rc }} suggestions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg>{{ rc }}</span>
-            </div>
+            <p class="fn">{{ flp.filename }}{% if rc %} &nbsp;•&nbsp; {{ rc }} suggestion{{ '' if rc == 1 else 's' }}{% endif %}</p>
             <div class="acts">
-              {% if flp.soundcloud %}<button type="button" class="inline-play" data-inline-play aria-label="Play {{ flp.display_name }} here"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Play here</button>{% endif %}
               <a class="pill" href="/drive/download/{{ flp.id }}" target="_blank" rel="noopener">Download</a>
               <button type="button" class="ln{% if flp.needs_name %} o{% endif %}" data-edit>{{ 'Name it' if flp.needs_name else 'Suggest an edit' }} <svg class="i"><use href="#i-chev"/></svg></button>
             </div>
-            <div class="inline-player" hidden></div>
           </div>
-          <a class="art" href="/drive/{{ flp.id }}" data-seed="{{ flp.id }}" aria-label="Open {{ flp.display_name }}">{% if flp.cover %}<img src="{{ flp.cover }}" alt="" width="500" height="500" loading="lazy" decoding="async">{% endif %}</a>
+          <a class="art" href="/drive/{{ flp.id }}" aria-label="Open {{ flp.display_name }}">{% if flp.cover %}<img src="{{ flp.cover }}" alt="" width="500" height="500" loading="lazy" decoding="async" onerror="this.remove()">{% endif %}</a>
         </article>
         {% endfor %}
       </div>
@@ -477,7 +488,6 @@
       <button class="cl" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
       <h3 id="reqT">Suggest an edit.</h3>
       <p class="ms" id="reqSub"></p>
-      <p class="ms">For lyrics, descriptions, instrumentals, or several edits at once, use the <a id="reqDetailsLink" href="/drive">project details page</a>.</p>
       <div class="kinds" id="kinds">
         <button type="button" class="chip on" data-k="name">Name</button>
         <button type="button" class="chip" data-k="cover">Cover</button>
@@ -492,40 +502,26 @@
 
   <!-- auth modal -->
   <div class="back" id="authBack">
-    <div class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="authT">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="authT">
       <button class="cl" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
-      <div class="auth-layout">
-        <section class="auth-form-panel">
-          <div class="auth-brand"><span class="auth-mark">W</span><span>Wifiskeleton<br><b>DRIVE</b></span></div>
-          <h3 id="authT">Welcome back.</h3>
-          <p class="ms">Sign in to follow projects and help build the archive.</p>
-          <div class="kinds" id="authKinds"><button type="button" class="chip on" data-k="login">Log in</button><button type="button" class="chip" data-k="register">Sign up</button></div>
-          <div class="err" id="authErr"></div>
-          <form id="authForm" autocomplete="off">
-            <label class="auth-label" for="authUser">Username</label>
-            <input type="text" id="authUser" placeholder="Your username" autocomplete="username" autocapitalize="none">
-            <label class="auth-label" for="authPass">Password</label>
-            <input type="password" id="authPass" placeholder="Your password" autocomplete="current-password">
-            <div id="turnstileBox" {% if not turnstile_site_key %}style="display:none"{% endif %}></div>
-            <p class="hint" id="authHint"></p>
-            <button type="submit" class="full" id="authSubmit">Log in</button>
-          </form>
-          {% if google_auth_enabled %}
-          <div class="gdiv"><span>or continue with</span></div>
-          <a class="full gbtn" id="googleAuthBtn" href="/drive/auth/google">
-            <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-            Continue with Google
-          </a>
-          {% endif %}
-        </section>
-        <aside class="auth-story">
-          <span class="auth-eyebrow">THE PROJECT ARCHIVE</span>
-          <h4>Your next favorite project is already here.</h4>
-          <p>Browse FL Studio sessions, listen along, and help fill in missing names, covers, and track links.</p>
-          <div class="auth-perks"><span>01 <b>Discover project files</b></span><span>02 <b>Suggest useful fixes</b></span><span>03 <b>Earn IQ as they’re approved</b></span></div>
-          <a class="auth-explore" href="/drive/all">Explore the archive <svg class="i"><use href="#i-chev"/></svg></a>
-        </aside>
-      </div>
+      <h3 id="authT">Log in.</h3>
+      <p class="ms">Join to earn IQ, climb the ranks, and get your own profile.</p>
+      <div class="kinds" id="authKinds"><button type="button" class="chip on" data-k="login">Log in</button><button type="button" class="chip" data-k="register">Register</button></div>
+      <div class="err" id="authErr"></div>
+      <form id="authForm" autocomplete="off">
+        <input type="text" id="authUser" placeholder="Username" autocomplete="username" autocapitalize="none">
+        <input type="password" id="authPass" placeholder="Password" autocomplete="current-password">
+        <div id="turnstileBox" {% if not turnstile_site_key %}style="display:none"{% endif %}></div>
+        <p class="hint" id="authHint"></p>
+        <button type="submit" class="full" id="authSubmit">Log in</button>
+      </form>
+      {% if google_auth_enabled %}
+      <div class="gdiv"><span>or</span></div>
+      <a class="full gbtn" id="googleAuthBtn" href="/drive/auth/google">
+        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+        Sign in with Google
+      </a>
+      {% endif %}
     </div>
   </div>
 
@@ -593,19 +589,7 @@
       el.style.background = 'linear-gradient(145deg,hsl(' + h + ' 88% 62%),hsl(' + ((h + 34) % 360) + ' 82% 44%))';
       el.insertAdjacentHTML('afterbegin', '<svg class="gen" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" style="stroke:none">' + s + '</svg>');
     }
-    $$('.float .art, .tile .art').forEach(function (a) {
-      var img = $('img', a);
-      if (img) {
-        if (img.complete) {
-          if (!img.naturalWidth) { img.remove(); art(a, a.dataset.seed); }
-          else a.classList.add('has-cover');
-          return;
-        }
-        img.addEventListener('load', function () { a.classList.add('has-cover'); });
-        img.addEventListener('error', function () { img.remove(); art(a, a.dataset.seed); });
-      } else if (a.classList.contains('float') || a.closest('.float')) art(a, a.dataset.seed);
-      else art(a, a.dataset.seed);
-    });
+    $$('.float .art').forEach(function (a) { art(a, a.dataset.seed); });
 
     /* ---------- toast ---------- */
     var tt;
@@ -652,7 +636,7 @@
         return a.dataset.i - b.dataset.i;
       });
       var vis = list.slice(0, shown);
-      tiles.forEach(function (t) { if (vis.indexOf(t) < 0) { var player = $('.inline-player', t); if (player && !player.hidden) { player.hidden = true; player.innerHTML = ''; t.classList.remove('is-playing'); } t.hidden = true; t.classList.remove('in'); if (io) io.unobserve(t); } });
+      tiles.forEach(function (t) { if (vis.indexOf(t) < 0) { t.hidden = true; t.classList.remove('in'); if (io) io.unobserve(t); } });
       vis.forEach(function (t) {
         grid.appendChild(t); t.hidden = false;
         if (!t.dataset.art) { t.dataset.art = 1; art($('.art', t), t.dataset.id); }
@@ -806,7 +790,7 @@
 
     /* auth */
     var authErr = $('#authErr');
-    function setAuth(m) { pick($('#authKinds'), m); $('#authT').textContent = m === 'login' ? 'Welcome back.' : 'Create your profile.'; $('#authSubmit').textContent = m === 'login' ? 'Log in' : 'Create account'; $('#authPass').autocomplete = m === 'login' ? 'current-password' : 'new-password'; authBack.dataset.mode = m; authErr.classList.remove('show'); $('#authHint').textContent = m === 'register' ? 'Usernames are 3–24 characters: letters, numbers, . _ -' : ''; }
+    function setAuth(m) { pick($('#authKinds'), m); $('#authT').textContent = m === 'login' ? 'Log in.' : 'Create account.'; $('#authSubmit').textContent = m === 'login' ? 'Log in' : 'Register'; authErr.classList.remove('show'); $('#authHint').textContent = m === 'register' ? 'Usernames are 3–24 characters: letters, numbers, . _ -' : ''; }
     function openAuth(m) {
       setAuth(m || 'login');
       if (window.__renderTurnstile) window.__renderTurnstile();
@@ -815,7 +799,6 @@
     }
     $$('#authKinds .chip').forEach(function (c) { c.addEventListener('click', function () { setAuth(c.dataset.k); }); });
     if ($('#loginBtn')) $('#loginBtn').addEventListener('click', function () { openAuth('login'); });
-    if ($('#signupBtn')) $('#signupBtn').addEventListener('click', function () { openAuth('register'); });
     // Google sign-in carries the solved Turnstile token so it can't bypass bot
     // detection; if the widget isn't solved yet, nudge it and block the click.
     if ($('#googleAuthBtn')) $('#googleAuthBtn').addEventListener('click', function (e) {
@@ -935,26 +918,11 @@
     var PH = { name: 'Real song name', cover: 'Direct image URL (imgur, etc.)', soundcloud: 'https://soundcloud.com/user/track' };
     var val = $('#reqValue'), activeId = null;
     function syncKind() { var k = picked($('#kinds')); val.placeholder = PH[k]; $('#reqHint').textContent = IS_OWNER ? 'You are the owner: this goes live right away.' : '+' + PTS[k] + ' IQ once it is approved' + (k === 'soundcloud' ? '. The track artwork becomes the cover.' : '.'); }
-    $$('#kinds .chip').forEach(function (c) { c.addEventListener('click', function () { pick($('#kinds'), c.dataset.k); val.value = ''; syncKind(); }); });
+    $$('#kinds .chip').forEach(function (c) { c.addEventListener('click', function () { pick($('#kinds'), c.dataset.k); syncKind(); }); });
     grid.addEventListener('click', function (e) {
-      var play = e.target.closest('[data-inline-play]');
-      if (play) {
-        e.preventDefault(); e.stopPropagation();
-        var tile = play.closest('.tile'), slot = $('.inline-player', tile), link = tile.dataset.soundcloud;
-        if (!tile || !slot || !link) return;
-        $$('.tile.is-playing', grid).forEach(function (other) { var p = $('.inline-player', other); if (p) { p.innerHTML = ''; p.hidden = true; } other.classList.remove('is-playing'); });
-        var frame = document.createElement('iframe');
-        frame.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(link) + '&color=%23c7f36b&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false';
-        frame.allow = 'autoplay'; frame.loading = 'lazy'; frame.title = 'SoundCloud player for ' + $('.tn', tile).textContent.trim();
-        var close = document.createElement('button'); close.type = 'button'; close.className = 'inline-player-close'; close.setAttribute('aria-label', 'Close player'); close.textContent = '×';
-        close.addEventListener('click', function () { slot.innerHTML = ''; slot.hidden = true; tile.classList.remove('is-playing'); });
-        slot.replaceChildren(frame, close); slot.hidden = false; tile.classList.add('is-playing');
-        return;
-      }
       var b = e.target.closest('[data-edit]'); if (!b) return;
       var t = b.closest('.tile'); activeId = t.dataset.id;
       $('#reqSub').textContent = $('.fn', t).textContent.split('\u00a0')[0].trim() + ' — ' + $('.tn', t).textContent.trim();
-      $('#reqDetailsLink').href = '/drive/' + encodeURIComponent(activeId);
       pick($('#kinds'), 'name'); syncKind(); val.value = ''; $('#reqNotes').value = '';
       open(reqBack); setTimeout(function () { val.focus(); }, 400);
     });
@@ -973,6 +941,7 @@
       }).catch(function () { toast('Network error. Try again.', true); }).then(function () { btn.disabled = false; });
     });
 
+    window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
     if (ALL) {
       var P = new URLSearchParams(location.search), pq = P.get('q'), pc = P.get('cat'), ps = P.get('sort');
       if (pq) { query = pq; $('#q').value = pq; }
@@ -1060,7 +1029,7 @@
             (j.avatar_url ? '<img src="' + esc(j.avatar_url) + '" style="width:100%;height:100%;object-fit:cover">' : esc(j.shown_name.charAt(0).toUpperCase())) +
           '</div>' +
           '<div style="min-width:0"><div style="font-weight:700;font-size:15px">' + esc(j.shown_name) +
-            (j.discord_verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1d8a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
+            (j.discord_verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#5865F2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
           '</div><div style="font-size:12px;color:#6e6e73">' + esc(j.rank) + ' · ' + j.points + ' IQ</div></div></div>' +
         (j.bio ? '<div style="font-size:13px;line-height:1.4;color:#1d1d1f;margin:4px 0 6px;white-space:pre-line">' + esc(j.bio) + '</div>' : '') +
         (links ? '<div>' + links + '</div>' : '');
@@ -1096,5 +1065,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a624c7894d1e9af0',t:'MTc5NTk4ODUxNw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a624c7894d1e9af0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6866a639f761bee',t:'MTc5NzAxMjMwNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6866a639f761bee',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
