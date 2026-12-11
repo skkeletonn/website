@@ -670,6 +670,9 @@ a.back { color: var(--link); background: none; }
 .detail-columns .section-head .sub { width: auto; margin: 0 0 0 auto; }
 .lyrics-section { padding: 24px 28px; }
 .lyrics-text { white-space: pre-line; font-size: clamp(17px,1.5vw,20px); line-height: 1.9; }
+.lyrics-text.collapsed { max-height: 360px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 78%,transparent); mask-image: linear-gradient(#000 78%,transparent); }
+.lyrics-toggle { margin-top: 12px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--text); font: 600 12px/1.2 var(--font); cursor: pointer; }
+.lyrics-toggle:hover { background: var(--surface-raised); }
 .lyrics-empty { padding: 14px 0 8px; color: var(--sec); font-size: 14px; }
 .lyrics-edit { margin-top: 17px; color: var(--btn); font-size: 13px; font-weight: 650; }
 .lyrics-edit:hover { text-decoration: underline; }
@@ -690,6 +693,8 @@ a.back { color: var(--link); background: none; }
 .track-facts dt { color: var(--sec); font-size: 12px; }
 .track-facts dd { min-width: 0; overflow-wrap: anywhere; color: #e6ece6; font-size: 12px; }
 .instrumental-box { margin-top: 15px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #111613; }
+.instrumental-section { margin-bottom: 18px; }
+.instrumental-section .instrumental-audio { max-width: 700px; }
 .instrumental-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 9px; }
 .instrumental-head b { font-size: 13px; }
 .instrumental-head span, .instrumental-note { color: var(--sec); font-size: 11px; }
