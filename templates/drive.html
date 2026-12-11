@@ -228,6 +228,9 @@
     .modal input:focus,.modal textarea:focus{border-color:var(--btn);box-shadow:0 0 0 4px rgba(0,113,227,.2)}
     .modal textarea{min-height:84px;resize:vertical;margin-top:12px;font-family:inherit;letter-spacing:inherit}
     .modal ::placeholder{color:#86868b}
+    .modal .flbl{display:block;margin:15px 0 6px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--sec)}
+    .modal .flbl small{font-weight:500;text-transform:none;letter-spacing:0;color:#86868b}
+    #reqDetailsLink{color:#0a6cff;text-decoration:underline;text-underline-offset:2px}
     .hint{margin-top:12px;font-size:13px;color:var(--sec);text-align:center}
     .err{display:none;margin-bottom:12px;padding:12px 14px;border-radius:12px;background:#fff0f0;color:var(--red);font-size:14px}
     .err.show{display:block;animation:shake .4s}
@@ -478,15 +481,16 @@
       <h3 id="reqT">Suggest an edit.</h3>
       <p class="ms" id="reqSub"></p>
       <p class="ms">For lyrics, descriptions, instrumentals, or several edits at once, use the <a id="reqDetailsLink" href="/drive">project details page</a>.</p>
-      <div class="kinds" id="kinds">
-        <button type="button" class="chip on" data-k="name">Name</button>
-        <button type="button" class="chip" data-k="cover">Cover</button>
-        <button type="button" class="chip" data-k="soundcloud">SoundCloud</button>
-      </div>
-      <input type="text" id="reqValue" maxlength="500" aria-label="Your suggestion">
-      <textarea id="reqNotes" placeholder="Notes (optional)"></textarea>
+      <label class="flbl" for="reqName">Name</label>
+      <input type="text" id="reqName" maxlength="500" placeholder="Real song name" autocomplete="off">
+      <label class="flbl" for="reqCover">Cover</label>
+      <input type="text" id="reqCover" maxlength="500" placeholder="Direct image URL (imgur, etc.)">
+      <label class="flbl" for="reqSc">SoundCloud</label>
+      <input type="text" id="reqSc" maxlength="500" placeholder="https://soundcloud.com/user/track">
+      <label class="flbl" for="reqNotes">Notes <small>(optional)</small></label>
+      <textarea id="reqNotes" placeholder="Anything the owner should know (optional)"></textarea>
       <p class="hint" id="reqHint"></p>
-      <button type="button" class="full" id="reqSend">Send suggestion</button>
+      <button type="button" class="full" id="reqSend">Send suggestions</button>
     </div>
   </div>
 
@@ -546,10 +550,6 @@
       <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>
       Settings
     </button>
-    {% if user.is_owner %}<a class="mm-item" role="menuitem" href="/drive/admin" id="mmAdmin">
-      <svg class="i" viewBox="0 0 24 24"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-7l-2-2H5a2 2 0 0 0-2 2z"/></svg>
-      Admin
-    </a>{% endif %}
     <div class="mm-sep"></div>
     <button class="mm-item mm-out" role="menuitem" type="button" id="mmLogout">
       <svg class="i" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
@@ -850,7 +850,7 @@
     });
     window.addEventListener('resize', function () { if (meMenu.classList.contains('open')) placeMeMenu(); });
     if ($('#mmSettings')) $('#mmSettings').addEventListener('click', function () { closeMenus(); if (window.openProfileEditor) window.openProfileEditor(false); });
-    ['mmProfile', 'mmAdmin'].forEach(function (id) {
+    ['mmProfile'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el) el.addEventListener('click', closeMenus);
     });
@@ -931,11 +931,22 @@
     }
 
     /* suggestion */
-    var PTS = { name: 20, cover: 25, soundcloud: 25 };
-    var PH = { name: 'Real song name', cover: 'Direct image URL (imgur, etc.)', soundcloud: 'https://soundcloud.com/user/track' };
-    var val = $('#reqValue'), activeId = null;
-    function syncKind() { var k = picked($('#kinds')); val.placeholder = PH[k]; $('#reqHint').textContent = IS_OWNER ? 'You are the owner: this goes live right away.' : '+' + PTS[k] + ' IQ once it is approved' + (k === 'soundcloud' ? '. The track artwork becomes the cover.' : '.'); }
-    $$('#kinds .chip').forEach(function (c) { c.addEventListener('click', function () { pick($('#kinds'), c.dataset.k); val.value = ''; syncKind(); }); });
+    var activeId = null;
+    // Suggestion values persist across closing/reopening the modal. Typing in any
+    // field is saved here, so leaving and coming back keeps the text you typed.
+    var suggestVals = { name: '', cover: '', soundcloud: '', notes: '' };
+    var reqEls = { name: $('#reqName'), cover: $('#reqCover'), soundcloud: $('#reqSc'), notes: $('#reqNotes') };
+    function paintSuggest() { Object.keys(reqEls).forEach(function (k) { if (reqEls[k]) reqEls[k].value = suggestVals[k] || ''; }); updateReqHint(); }
+    function updateReqHint() {
+      var filled = Object.keys(suggestVals).filter(function (k) { return (suggestVals[k] || '').trim(); });
+      var n = filled.length, hint = $('#reqHint');
+      if (!n) { hint.textContent = IS_OWNER ? 'You are the owner: filled fields go live right away.' : 'Fill any fields — they are sent together when you press Send.'; return; }
+      hint.textContent = n + ' field' + (n === 1 ? '' : 's') + ' ready — sent together.' + (IS_OWNER ? ' (owner: applied immediately.)' : ' (+ IQ once approved.)');
+    }
+    $$('#reqBack input, #reqBack textarea').forEach(function (el) {
+      var map = { reqName: 'name', reqCover: 'cover', reqSc: 'soundcloud', reqNotes: 'notes' };
+      el.addEventListener('input', function () { var k = map[el.id]; if (k) { suggestVals[k] = el.value; updateReqHint(); } });
+    });
     grid.addEventListener('click', function (e) {
       var play = e.target.closest('[data-inline-play]');
       if (play) {
@@ -955,20 +966,26 @@
       var t = b.closest('.tile'); activeId = t.dataset.id;
       $('#reqSub').textContent = $('.fn', t).textContent.split('\u00a0')[0].trim() + ' — ' + $('.tn', t).textContent.trim();
       $('#reqDetailsLink').href = '/drive/' + encodeURIComponent(activeId);
-      pick($('#kinds'), 'name'); syncKind(); val.value = ''; $('#reqNotes').value = '';
-      open(reqBack); setTimeout(function () { val.focus(); }, 400);
+      paintSuggest();
+      open(reqBack); setTimeout(function () { $('#reqName').focus(); }, 400);
     });
     $('#reqSend').addEventListener('click', function () {
-      var value = val.value.trim(), btn = this;
-      if (!value) { toast('Add your suggestion first', true); return; }
-      btn.disabled = true;
+      var edits = {};
+      Object.keys(suggestVals).forEach(function (k) { var v = (suggestVals[k] || '').trim(); if (v) edits[k] = v; });
+      if (!Object.keys(edits).length) { toast('Add at least one suggestion first', true); return; }
+      var btn = this; btn.disabled = true;
       fetch('/api/drive/points').then(function (r) { return r.json(); }).then(function (j) {
         if (!j.logged_in) { close(reqBack); toast('Log in to send suggestions', true); setTimeout(function () { openAuth('login'); }, 450); return; }
-        return fetch('/api/drive/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flp_id: activeId, kind: picked($('#kinds')), value: value, notes: $('#reqNotes').value.trim() }) })
+        return fetch('/api/drive/edit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flp_id: activeId, edits: edits }) })
           .then(function (r) { return r.json(); })
           .then(function (res) {
-            if (res.ok) { toast(res.applied ? 'Applied. It is live now.' : 'Sent for review. +' + (res.points + 10) + ' IQ once approved'); close(reqBack); setTimeout(function () { location.reload(); }, 1300); }
-            else toast(res.error || 'Something went wrong', true);
+            if (res.ok) {
+              var parts = [];
+              if (res.applied && res.applied.length) parts.push(res.applied.length + ' applied');
+              if (res.queued && res.queued.length) parts.push(res.queued.length + ' sent for review');
+              toast((parts.join(', ') || 'Saved') + (res.points ? ' · +' + res.points + ' IQ' : ''));
+              close(reqBack); setTimeout(function () { location.reload(); }, 1300);
+            } else toast(res.error || 'Something went wrong', true);
           });
       }).catch(function () { toast('Network error. Try again.', true); }).then(function () { btn.disabled = false; });
     });
@@ -1096,5 +1113,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a624c7894d1e9af0',t:'MTc5NTk4ODUxNw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a624c7894d1e9af0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a624c7894d1e9af0',t:'MTc5NTk4ODUxNw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a624c7894d1e9af0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a687d973898cdd30',t:'MTc5NzAyNzM0MQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a687d973898cdd30',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
