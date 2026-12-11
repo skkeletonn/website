@@ -333,13 +333,21 @@ def check_free_text(text, label="That"):
     return check_openai_moderation(text)
 
 
-def check_request_value(kind, value):
+def check_request_value(kind, value, flp_id=None):
     """Validate a suggestion's main value. Returns (cleaned_value, error)."""
     value = (value or "").strip()
     if kind == "soundcloud":
         return clean_soundcloud_url(value)
     if kind == "cover":
         return clean_image_url(value)
+    if kind == "instrumental":
+        safe_id = re.sub(r"[^A-Za-z0-9_.-]", "", str(flp_id or ""))
+        internal = re.fullmatch(
+            r"/drive/media/instrumental/([A-Za-z0-9_.-]+)/[a-f0-9]{32}\.(?:mp3|wav|ogg|m4a|flac)", value
+        )
+        if internal and safe_id and internal.group(1) == safe_id:
+            return value, None
+        return clean_soundcloud_url(value)
     # name: plain text only
     ok, why = check_free_text(value, "That name")
     if not ok:
