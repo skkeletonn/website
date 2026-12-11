@@ -85,9 +85,6 @@
     .editor input:focus{border-color:var(--btn);box-shadow:0 0 0 4px rgba(0,113,227,.18)}
     .editor .hint{margin-top:7px;font-size:13px;color:var(--sec)}
     .editor .row2{margin-top:14px}
-    .editor .cover-preview{margin-top:10px;width:120px;height:120px;border-radius:12px;overflow:hidden;background:#fff;border:1px solid var(--line);display:none}
-    .editor .cover-preview.show{display:block}
-    .editor .cover-preview img{width:100%;height:100%;object-fit:cover;display:block}
     .editor .actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:20px}
     .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:44px;padding:0 22px;border-radius:99px;font-size:15px;font-weight:600;transition:background .2s,transform .15s}
     .btn svg{width:16px;height:16px}
@@ -160,15 +157,26 @@
     .c-name a{color:var(--link)}.c-name a:hover{text-decoration:underline}
     .c-when{font-size:12px;color:var(--sec)}
     .c-text{font-size:15px;line-height:1.4;word-break:break-word;white-space:pre-line}
+    .c-text a{color:var(--link)}.c-text a:hover{text-decoration:underline}
     .c-del{margin-left:auto;font-size:12px;color:var(--sec);background:none;border:0;cursor:pointer;padding:2px 6px;border-radius:6px}
     .c-del:hover{color:var(--red);background:rgba(227,0,0,.08)}
     .c-rep{font-size:12px;color:var(--sec);background:none;border:0;cursor:pointer;padding:2px 6px;border-radius:6px}
     .c-rep:hover{color:var(--eyebrow);background:rgba(191,72,0,.08)}
     .c-form{display:flex;gap:10px;margin-top:16px}
-    .c-form textarea{flex:1;padding:12px 14px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:15px;outline:0;resize:vertical;min-height:48px;transition:border-color .2s,box-shadow .2s}
+    .comment-compose{position:relative;flex:1;min-width:0}
+    .c-form textarea{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:15px;outline:0;resize:vertical;min-height:48px;transition:border-color .2s,box-shadow .2s}
     .c-form textarea:focus{border-color:var(--btn);box-shadow:0 0 0 4px rgba(0,113,227,.18)}
     .c-form button{height:48px;padding:0 18px;border-radius:12px;background:var(--btn);color:#fff;font-size:15px;font-weight:600;transition:background .2s}
     .c-form button:hover{background:var(--btnh)}.c-form button:disabled{opacity:.5}
+    .mention-menu{position:absolute;z-index:30;left:0;right:0;bottom:calc(100% + 8px);max-height:260px;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:13px;background:var(--surface-raised,#fff);box-shadow:0 18px 50px rgba(0,0,0,.35)}
+    .mention-option{display:flex;width:100%;align-items:center;gap:10px;padding:8px 10px;border:0;border-radius:9px;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+    .mention-option:hover,.mention-option:focus{outline:0;background:var(--surface,#f2f4f2)}
+    .mention-avatar{width:32px;height:32px;flex:none;display:grid;place-items:center;overflow:hidden;border-radius:50%;background:var(--btn);color:var(--ink);font-weight:700}
+    .mention-avatar img{width:100%;height:100%;object-fit:cover}
+    .mention-meta{display:grid;line-height:1.25}.mention-handle{font-size:11px;color:var(--sec)}
+    .mention-help{margin-top:6px;color:var(--sec);font-size:11px}
+    .instrumental-download{display:inline-flex;margin-top:8px;color:var(--btn);font-size:12px;font-weight:650}
+    .instrumental-download:hover{text-decoration:underline}
 
     /* changelog */
     .cl-item{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -192,29 +200,25 @@
       .field{flex-direction:column;gap:4px}
       .field-label{width:auto}
     }
+      {% include '_drive_theme.css' %}
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <a class="back" href="/drive">
-      <svg class="i" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-      Back to Wifiskeleton Drive
-    </a>
-
-    <article class="post">
-      <div class="post-top">
-        <div class="preview">
-          {% if flp.cover %}
-          <img src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">
-          {% else %}
-          <div class="preview-ph">
-            <div class="lbl">FLP preview</div>
-            <div class="fn">{{ flp.filename }}</div>
+{% include '_drive_report.html' %}
+  {% include '_drive_nav.html' %}
+  <main class="track-detail">
+    <header class="track-hero" id="detailPost" data-palette="/api/drive/palette/{{ flp.id|urlencode }}">
+      {% if flp.cover %}<img class="track-hero-backdrop" src="{{ flp.cover }}" alt="" aria-hidden="true" loading="eager">{% endif %}
+      <div class="track-hero-inner">
+        <div class="track-art preview">
+          {% if flp.cover %}<img id="detailCoverImage" src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">{% endif %}
+          <div class="detail-default-art" id="detailDefaultArt" data-seed="{{ flp.id }}"{% if flp.cover %} hidden{% endif %}>
+            <div class="preview-ph"><div class="lbl">FL STUDIO PROJECT</div><div class="default-art-title">{{ flp.display_name }}</div><div class="fn">{{ flp.filename }}</div></div>
           </div>
-          {% endif %}
+          {% if flp.soundcloud %}<button class="cover-play" type="button" id="coverPlay" aria-label="Play the linked SoundCloud track"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play track</span></button><div class="cover-player" id="coverPlayer" hidden></div>{% endif %}
         </div>
-      </div>
-      <div class="post-body">
+        <div class="track-headline">
+        <p class="page-kicker">WIFISKELETON DRIVE <span> / </span> FL STUDIO PROJECT</p>
         <h1 class="post-title {% if not flp.name %}cut{% endif %}">{{ flp.display_name }}</h1>
         <div class="post-meta">
           <span class="fn">{{ flp.filename }}</span>
@@ -222,9 +226,6 @@
           <span>by skeleton</span>
           <span class="dot"></span>
           <span>FL Studio project</span>
-          {% if flp.verified %}
-          <span class="badge badge-ver" title="Checked by the owner"><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>verified</span>
-          {% endif %}
           {% if flp.needs_name %}
           <span class="badge badge-name"><svg class="i" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>needs name</span>
           {% elif flp.has_instrumental %}
@@ -235,19 +236,17 @@
           {% endif %}
         </div>
       </div>
-
-      {% if flp.soundcloud %}
-      <div class="sc-embed">
-        <iframe src="https://w.soundcloud.com/player/?url={{ flp.soundcloud|urlencode }}&color=%230071e3&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true" allow="autoplay" title="SoundCloud player"></iframe>
       </div>
-      {% endif %}
+    </header>
 
-      <div class="post-foot">
+    <div class="track-toolbar"><div class="track-toolbar-inner">
         <a class="dl-btn" href="/drive/download/{{ flp.id }}">
           <svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
           Download FLP
         </a>
         <a class="drive-link" href="https://drive.google.com/file/d/{{ flp.drive_id }}/view" target="_blank" rel="noopener noreferrer">View in Drive</a>
+        <button type="button" class="drive-link share-link" id="copyTrackLink">Copy link</button>
+        <button type="button" class="detail-edit-trigger" id="openTrackEditor"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Edit track</button>
         {% if user %}
         <button type="button" class="follow-btn {% if is_following %}on{% endif %}" id="followBtn" data-on="{{ 1 if is_following else 0 }}">
           <svg class="i" viewBox="0 0 24 24"><path d="M19 14c1.5-1.5 3-3.3 3-5.5A4.5 4.5 0 0 0 12 6 4.5 4.5 0 0 0 2 8.5C2 10.7 3.5 12.5 5 14l7 7z"/></svg>
@@ -255,72 +254,84 @@
         </button>
         <span class="follow-count" id="followCount">{{ follow_count }} following</span>
         {% endif %}
-      </div>
-    </article>
+    </div></div>
 
+    <div class="track-detail-content">
     {% if is_owner %}
-    <div class="strip" style="background:rgba(0,113,227,.08);color:var(--btn);margin-top:18px">
-      <svg class="i" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-      <span>Owner tools — your edits go live instantly.</span>
-      <button type="button" class="btn ghost" id="verifyBtn" data-verified="{{ 1 if flp.verified else 0 }}" style="margin-left:auto;height:38px;padding:0 18px">{{ 'Remove verification' if flp.verified else 'Mark as verified' }}</button>
-    </div>
+    <div class="strip" style="margin-top:18px"><svg class="i" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg><span>Owner tools — your edits go live instantly.</span></div>
     {% elif user %}
       {% if can_direct %}
-      <div class="strip direct"><svg class="i" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg><span><b>{{ user.rank.name }} · {{ user.points }} IQ.</b> Your edits go live instantly on unverified FLPs.</span></div>
-      {% elif flp.verified %}
-      <div class="strip locked"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span><b>Verified.</b> Changes to this FLP are always reviewed by the owner first.</span></div>
+      <div class="strip direct"><svg class="i" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg><span><b>{{ user.rank.name }} · {{ user.points }} IQ.</b> Your edits go live instantly.</span></div>
       {% else %}
-      <div class="strip"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span>Your suggestions are reviewed by the owner. Reach <b>{{ trusted_iq }} IQ</b> to edit unverified FLPs directly — you have <b>{{ user.points }}</b>.</span></div>
+      <div class="strip"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span>Your suggestions are reviewed by the owner. Reach <b>{{ trusted_iq }} IQ</b> to edit projects directly — you have <b>{{ user.points }}</b>.</span></div>
       {% endif %}
     {% endif %}
 
-    <!-- Combined editor -->
-    {% if user %}
-    <div class="section">
-      <div class="section-head">
-        <h2><svg class="i" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg> Edit details</h2>
-        <span class="sub">Fill in whatever needs fixing — save them all together.</span>
-      </div>
-      <div class="editor">
-        <label for="ed-name">Name</label>
-        <input type="text" id="ed-name" maxlength="500" placeholder="{{ flp.name or 'The real song name' }}" value="{{ flp.name or '' }}">
-        <div class="hint">Use the song's actual title, no extra tags.</div>
+    <div class="detail-columns">
+      <aside class="detail-side" aria-label="Track information and editing">
+        <section class="section track-about" id="track-about">
+          <div class="section-head"><h2>About this track</h2></div>
+          <p class="track-bio">{% if flp.about %}{{ flp.about }}{% else %}<span class="empty-note">A little context about this project can go here.</span>{% endif %}</p>
+          <dl class="track-facts">
+            <div><dt>Project file</dt><dd>{{ flp.filename }}</dd></div>
+            <div><dt>Format</dt><dd>FL Studio project (.flp)</dd></div>
+            <div><dt>Status</dt><dd>{% if flp.needs_name %}Needs a name{% elif flp.has_instrumental %}Instrumental included{% else %}Community archive{% endif %}</dd></div>
+          </dl>
+        </section>
 
-        <label for="ed-cover">Cover image URL</label>
-        <input type="text" id="ed-cover" maxlength="500" placeholder="https://i.imgur.com/....png" value="{{ flp.cover or '' }}">
-        <div class="cover-preview" id="cp-cover"><img alt="Cover preview" id="cpi-cover"></div>
-        <div class="hint">Direct image link (.png, .jpg, .webp) from imgur, Discord, SoundCloud and similar.</div>
+        <details class="section edit-drawer" id="trackEditor">
+          <summary class="edit-summary"><span><b>Edit track</b><small>Suggest several updates together</small></span><span class="edit-plus" aria-hidden="true">+</span></summary>
+          {% if user %}
+          <div class="editor" id="editForm">
+            <p class="edit-intro">Leave a field blank to keep what’s there. Every filled field is included in this one submission.</p>
+            <label for="ed-name">Track name</label>
+            <input type="text" id="ed-name" maxlength="500" placeholder="Current: {{ flp.display_name }}">
+            <label for="ed-sc">SoundCloud track</label>
+            <input type="text" id="ed-sc" maxlength="500" placeholder="Paste a SoundCloud track URL to capture its cover art">
+            <label for="ed-about">About</label>
+            <textarea id="ed-about" maxlength="1200" placeholder="Short context about this project…"></textarea>
+            <label for="ed-lyrics">Lyrics</label>
+            <textarea id="ed-lyrics" maxlength="20000" rows="8" placeholder="Paste or edit lyrics…"></textarea>
+            <label for="ed-instrumental">Instrumental SoundCloud URL</label>
+            <input type="text" id="ed-instrumental" maxlength="500" placeholder="https://soundcloud.com/artist/instrumental">
+            <label for="instFile">Or upload an instrumental audio file</label>
+            <div class="upload-row"><input type="file" id="instFile" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac,.mp3,.wav,.ogg,.m4a,.flac"><button type="button" class="btn ghost" id="instUpload">Upload audio</button></div>
+            <p class="hint" id="instUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 25 MB.</p>
+            <div class="actions">
+              <button type="button" class="btn primary" id="saveEdits">{{ 'Save updates' if can_direct else 'Submit suggestions' }}</button>
+              <button type="button" class="btn ghost" id="clearEdits">Clear fields</button>
+              <span class="iq">{% if can_direct %}Your updates go live instantly.{% else %}Updates are reviewed before they go live.{% endif %}</span>
+            </div>
+          </div>
+          {% else %}
+          <div class="login-prompt"><p>Log in to suggest track details, lyrics or an instrumental preview.</p><a class="btn primary" href="/drive?auth=login">Log in / Register</a>{% if google_auth_enabled %}<a class="btn google" href="/drive/auth/google">Sign in with Google</a>{% endif %}</div>
+          {% endif %}
+        </details>
+      </aside>
+      <div class="detail-main">
+    <section class="section instrumental-section" id="instrumental">
+      <div class="section-head"><h2>Instrumental</h2><span class="sub">Listen to or download an available instrumental.</span></div>
+      {% if flp.instrumental_url %}
+        {% if 'soundcloud.com' in flp.instrumental_url %}<div class="instrumental-sc"><iframe title="Instrumental SoundCloud player" src="https://w.soundcloud.com/player/?url={{ flp.instrumental_url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" allow="autoplay"></iframe></div>
+        {% else %}<audio class="instrumental-audio" controls preload="none" src="{{ flp.instrumental_url }}">Your browser does not support audio playback.</audio>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="instrumental-download" href="{{ flp.instrumental_url }}" download>Download instrumental</a>{% endif %}{% endif %}
+      {% elif flp.has_instrumental %}<p class="instrumental-note">The project includes an instrumental, but no preview file has been added yet. If you have it, use Edit track to suggest an audio upload or SoundCloud link.</p>
+      {% else %}<p class="instrumental-note">No instrumental preview yet. Know where to find it? Use Edit track to suggest an audio upload or SoundCloud link.</p>{% endif %}
+    </section>
+    <section class="section lyrics-section" id="lyrics">
+      <div class="section-head"><h2>Lyrics</h2><span class="sub">Community supplied, with changes tracked.</span></div>
+      {% if flp.lyrics %}<div class="lyrics-text{% if flp.lyrics|length > 1600 %} collapsed{% endif %}" id="lyricsText">{{ flp.lyrics }}</div>{% if flp.lyrics|length > 1600 %}<button type="button" class="lyrics-toggle" id="lyricsToggle" aria-expanded="false">Show full lyrics</button>{% endif %}
+      {% else %}<div class="lyrics-empty">No lyrics have been added yet.</div>{% endif %}
+      <button type="button" class="lyrics-edit" data-open-editor>{% if flp.lyrics %}Suggest a lyrics edit{% else %}Add lyrics{% endif %}</button>
+    </section>
 
-        <label for="ed-sc">SoundCloud URL</label>
-        <input type="text" id="ed-sc" maxlength="500" placeholder="https://soundcloud.com/artist/track" value="{{ flp.soundcloud or '' }}">
-        <div class="hint">Link the track itself. Its artwork is pulled in automatically as the cover.</div>
-
-        <div class="actions">
-          <button type="button" class="btn primary" id="saveEdits">
-            <svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
-            {{ 'Save changes' if can_direct else 'Submit suggestions' }}
-          </button>
-          <button type="button" class="btn ghost" id="clearEdits">Clear</button>
-          <span class="iq">{% if can_direct %}Live instantly.{% else %}+IQ if accepted{% endif %}</span>
-        </div>
-      </div>
-    </div>
-    {% else %}
-    <div class="section">
-      <div class="login-prompt">
-        <p>Log in to improve this FLP and earn IQ.</p>
-        <a class="btn primary" href="/drive">Log in / Register</a>
-        {% if google_auth_enabled %}<a class="btn google" href="/drive/auth/google">Sign in with Google</a>{% endif %}
-      </div>
-    </div>
-    {% endif %}
-
-    <!-- Suggestions -->
-    <div class="section">
-      <div class="section-head">
-        <h2><svg class="i" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/></svg> Suggestions <span class="count" style="font-size:15px;color:var(--sec)">{{ pending|length }}</span></h2>
-        <span class="sub">Waiting for the owner to accept or reject them.</span>
-      </div>
+    <!-- Suggestions open like a contribution panel. -->
+    <details class="section contrib-panel" id="suggestions">
+      <summary class="section-head contrib-summary">
+        <h2><svg class="i" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/></svg> Suggestions <span class="count">{{ pending|length }}</span></h2>
+        <span class="sub">{{ pending|length }} waiting for review</span>
+        <span class="expand-mark" aria-hidden="true">⌄</span>
+      </summary>
+      <div class="contrib-content">
       {% for r in pending %}
       <div class="sug" data-rid="{{ r.id }}">
         <div class="sug-top">
@@ -340,7 +351,8 @@
       {% else %}
       <div class="empty-note">Nothing waiting. {% if user %}Spot something wrong? Edit it above.{% endif %}</div>
       {% endfor %}
-    </div>
+      </div>
+    </details>
 
     {% if history %}
     <div class="section">
@@ -371,24 +383,25 @@
       <div class="comments">
         {% if user %}
         <form class="c-form" id="commentForm">
-          <textarea id="commentBody" maxlength="1000" placeholder="Leave a comment…"></textarea>
+          <div class="comment-compose"><textarea id="commentBody" maxlength="1000" placeholder="Leave a comment…"></textarea><div class="mention-menu" id="mentionMenu" role="listbox" hidden></div></div>
           <button type="submit" id="commentSend">Post</button>
         </form>
+        <p class="mention-help">Type @ and part of a username to mention someone.</p>
         {% else %}
         <p class="empty-note" style="padding:8px 0">Log in to leave a comment.</p>
         {% endif %}
         <div id="commentList">
           {% for c in comments %}
-          <div class="comment" data-cid="{{ c.id }}">
+          <div class="comment" id="comment-{{ c.id }}" data-cid="{{ c.id }}">
             <div class="c-av">{% if c.username %}{{ c.username[:1]|upper }}{% else %}?{% endif %}</div>
             <div class="c-body">
               <div class="c-top">
                 <span class="c-name">{% if c.username %}<a href="/drive/u/{{ c.username }}" data-user="{{ c.username }}">{{ c.username }}</a>{% else %}anonymous{% endif %}</span>
                 <span class="c-when">{{ c.when }}</span>
-                {% if c.mine %}<button type="button" class="c-del" data-cdel="{{ c.id }}">Delete</button>{% endif %}
+                {% if c.can_delete %}<button type="button" class="c-del" data-cdel="{{ c.id }}">Delete</button>{% endif %}
                 <button type="button" class="c-rep" data-crep="{{ c.id }}">Report</button>
               </div>
-              <div class="c-text">{{ c.body }}</div>
+              <div class="c-text">{{ c.body|mention_links }}</div>
             </div>
           </div>
           {% else %}
@@ -419,7 +432,9 @@
       </div>
     </div>
     {% endif %}
-  </div>
+      </div>
+    </div>
+  </main>
 
   <div class="toast" id="driveToast"><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg><span id="toastMsg"></span></div>
 
@@ -442,12 +457,89 @@
           .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Server error.' }; }); });
       }
 
-      // live cover preview
-      var coverIn = $('#ed-cover');
-      if (coverIn) coverIn.addEventListener('input', function () {
-        var v = coverIn.value.trim(), box = $('#cp-cover'), img = $('#cpi-cover');
-        if (/^https:\/\/\S+\.(png|jpe?g|webp)$/i.test(v)) { img.src = v; box.classList.add('show'); }
-        else { box.classList.remove('show'); }
+      // Keep missing-cover artwork identical to the seeded piano-roll art on cards.
+      function seed(s) { var h=2166136261; for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);} return h>>>0; }
+      function rng(a) { return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}; }
+      function paintDefaultArt(el) {
+        if (!el || el.dataset.ready) return;
+        el.dataset.ready='1'; var r=rng(seed(el.dataset.seed||FLP_ID)), hues=[262,280,312,340,10,28,205,175], h=hues[r()*hues.length|0], svg='';
+        for(var row=0;row<7;row++){var x=r()*3|0;while(x<14){var len=Math.min(1+(r()*5|0),15-x);if(r()<.6)svg+='<rect x="'+(x*6.6+1.2)+'" y="'+(row*14+7)+'" width="'+(len*6.6-2.4)+'" height="8" rx="4" fill="#fff" opacity="'+(.55+r()*.45).toFixed(2)+'"/>';x+=len+(r()*3|0);}}
+        el.dataset.artHue=h; el.style.setProperty('--art-h',h); el.style.background='linear-gradient(145deg,hsl('+h+' 88% 62%),hsl('+((h+34)%360)+' 82% 44%))';
+        el.insertAdjacentHTML('afterbegin','<svg class="gen" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'+svg+'</svg>');
+      }
+      var fallbackArt=$('#detailDefaultArt'), coverImage=$('#detailCoverImage'), postHero=$('#detailPost');
+      paintDefaultArt(fallbackArt);
+      function useDefaultPalette(){if(!postHero||!fallbackArt)return;var h=Number(fallbackArt.dataset.artHue)||150;postHero.style.setProperty('--art-h',h);postHero.style.setProperty('--cover-color','hsl('+h+' 88% 62%)');postHero.style.setProperty('--cover-top','hsl('+h+' 88% 62%)');postHero.style.setProperty('--cover-middle','hsl('+((h+34)%360)+' 82% 44%)');postHero.style.setProperty('--cover-bottom','hsl('+h+' 25% 18%)');}
+      function paletteFromCoverImage(){
+        if(!coverImage||!coverImage.src)return;
+        var probe=new Image();probe.crossOrigin='anonymous';
+        probe.onload=function(){
+          try{
+            var canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true}),size=32;
+            canvas.width=size;canvas.height=size;ctx.drawImage(probe,0,0,size,size);
+            var px=ctx.getImageData(0,0,size,size).data,bins={},dark={r:0,g:0,b:0,n:0},light={r:0,g:0,b:0,n:0};
+            for(var i=0;i<px.length;i+=4){
+              var r=px[i],g=px[i+1],b=px[i+2],max=Math.max(r,g,b),min=Math.min(r,g,b),lum=(max+min)/510,sat=max===min?0:(max-min)/(255-Math.abs(max+min-255));
+              if(lum<.14){dark.r+=r;dark.g+=g;dark.b+=b;dark.n++;continue;}
+              if(lum>.86){light.r+=r;light.g+=g;light.b+=b;light.n++;continue;}
+              if(sat<.16)continue;
+              var key=[r>>5,g>>5,b>>5].join(','),bin=bins[key]||(bins[key]={score:0,r:0,g:0,b:0,n:0});
+              bin.score+=.5+sat;bin.r+=r;bin.g+=g;bin.b+=b;bin.n++;
+            }
+            var ranked=Object.keys(bins).map(function(k){return bins[k];}).sort(function(a,b){return b.score-a.score;}),colors=[];
+            ranked.forEach(function(bin){var c=[Math.round(bin.r/bin.n),Math.round(bin.g/bin.n),Math.round(bin.b/bin.n)];if(colors.every(function(other){return Math.hypot(c[0]-other[0],c[1]-other[1],c[2]-other[2])>42;}))colors.push(c);});
+            if(!colors.length)return;
+            function avg(bin){return bin.n>8?'rgb('+Math.round(bin.r/bin.n)+','+Math.round(bin.g/bin.n)+','+Math.round(bin.b/bin.n)+')':null;}
+            var primary=colors[0],hue=Math.round((function(r,g,b){r/=255;g/=255;b/=255;var hi=Math.max(r,g,b),lo=Math.min(r,g,b),d=hi-lo;if(!d)return 0;var h=hi===r?((g-b)/d)%6:hi===g?(b-r)/d+2:(r-g)/d+4;return ((h*60+360)%360);})(primary[0],primary[1],primary[2]));
+            postHero.style.setProperty('--cover-color','rgb('+primary.join(',')+')');postHero.style.setProperty('--cover-top','rgb('+primary.join(',')+')');postHero.style.setProperty('--cover-middle',avg(dark)||'rgb('+(colors[1]||primary).join(',')+')');postHero.style.setProperty('--cover-bottom',avg(light)||'rgb('+(colors[2]||colors[1]||primary).join(',')+')');postHero.style.setProperty('--art-h',hue);
+          }catch(_){/* Cross-origin images without canvas access keep the calm fallback. */}
+        };
+        probe.src=coverImage.src;
+      }
+      function loadCoverPalette(){fetch(postHero.dataset.palette).then(function(r){return r.ok?r.json():null;}).then(function(j){if(j&&j.ok&&typeof j.color==='string'&&/^#[0-9a-f]{6}$/i.test(j.color)){if(j.hue!==null&&j.hue!==undefined)postHero.style.setProperty('--art-h',j.hue);postHero.style.setProperty('--cover-color',j.color);}paletteFromCoverImage();}).catch(paletteFromCoverImage);}
+      if(!coverImage)useDefaultPalette();
+      if(coverImage){
+        coverImage.addEventListener('error',function(){coverImage.hidden=true;if(fallbackArt)fallbackArt.hidden=false;paintDefaultArt(fallbackArt);useDefaultPalette();});
+        loadCoverPalette();
+      }
+
+      var nav = $('#gnav');
+      window.addEventListener('scroll', function () { if (nav) nav.classList.toggle('s', scrollY > 8); }, { passive: true });
+
+      var copyLink = $('#copyTrackLink');
+      if (copyLink) copyLink.addEventListener('click', function () {
+        var done = function () { toast('Track link copied.'); };
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(window.location.href).then(done).catch(function () { toast('Could not copy the link.', true); });
+          return;
+        }
+        var field = document.createElement('textarea'); field.value = window.location.href; field.style.position = 'fixed'; field.style.opacity = '0';
+        document.body.appendChild(field); field.select();
+        try { if (document.execCommand('copy')) done(); else toast('Could not copy the link.', true); }
+        catch (_) { toast('Could not copy the link.', true); }
+        field.remove();
+      });
+
+      // Open the one batch editor from the hero action or lyrics panel.
+      var editor = $('#trackEditor');
+      document.querySelectorAll('#openTrackEditor,[data-open-editor]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          if (!editor) return;
+          editor.open = true;
+          editor.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          var first = $('#ed-name'); if (first) setTimeout(function () { first.focus({ preventScroll: true }); }, 250);
+        });
+      });
+
+      // Load the linked track into the artwork only after a deliberate click.
+      var coverPlay = $('#coverPlay'), coverPlayer = $('#coverPlayer');
+      if (coverPlay && coverPlayer) coverPlay.addEventListener('click', function () {
+        var frame = document.createElement('iframe');
+        frame.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent({{ flp.soundcloud|tojson }}) + '&color=%23c7f36b&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true';
+        frame.allow = 'autoplay'; frame.title = 'SoundCloud player for {{ flp.display_name|e }}';
+        var close = document.createElement('button'); close.type = 'button'; close.className = 'cover-player-close'; close.setAttribute('aria-label', 'Close player'); close.textContent = '×';
+        close.addEventListener('click', function () { coverPlayer.hidden = true; coverPlayer.replaceChildren(); coverPlay.hidden = false; });
+        coverPlayer.replaceChildren(frame, close); coverPlayer.hidden = false; coverPlay.hidden = true;
       });
 
       // combined save
@@ -455,14 +547,16 @@
       if (saveBtn) saveBtn.addEventListener('click', function () {
         var edits = {};
         if ($('#ed-name').value.trim()) edits.name = $('#ed-name').value.trim();
-        if ($('#ed-cover').value.trim()) edits.cover = $('#ed-cover').value.trim();
         if ($('#ed-sc').value.trim()) edits.soundcloud = $('#ed-sc').value.trim();
+        if ($('#ed-about').value.trim()) edits.about = $('#ed-about').value.trim();
+        if ($('#ed-lyrics').value.trim()) edits.lyrics = $('#ed-lyrics').value.trim();
+        if ($('#ed-instrumental').value.trim()) edits.instrumental = $('#ed-instrumental').value.trim();
         if (!Object.keys(edits).length) { toast('Fill in at least one field.', true); return; }
         saveBtn.disabled = true;
         post('/api/drive/edit', { flp_id: FLP_ID, edits: edits })
           .then(function (j) {
             if (j.ok) {
-              var msg = DIRECT ? 'Saved. It's live.' : ('Submitted' + (j.applied && j.applied.length ? ' — ' + j.applied.length + ' auto-confirmed' : '') + (j.queued && j.queued.length ? ', ' + j.queued.length + ' pending review' : ''));
+              var msg = DIRECT ? "Saved. It's live." : ('Submitted' + (j.applied && j.applied.length ? ' — ' + j.applied.length + ' auto-confirmed' : '') + (j.queued && j.queued.length ? ', ' + j.queued.length + ' pending review' : ''));
               toast(msg + (j.points ? ' · +' + j.points + ' IQ' : ''));
               setTimeout(function () { location.reload(); }, 1100);
             } else { toast(j.error || 'Something went wrong.', true); saveBtn.disabled = false; }
@@ -473,8 +567,21 @@
       // clear
       var clearBtn = $('#clearEdits');
       if (clearBtn) clearBtn.addEventListener('click', function () {
-        $('#ed-name').value = ''; $('#ed-cover').value = ''; $('#ed-sc').value = '';
-        $('#cp-cover').classList.remove('show');
+        ['ed-name','ed-sc','ed-about','ed-lyrics','ed-instrumental'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
+        var file=$('#instFile');if(file)file.value='';
+      });
+
+      var uploadBtn = $('#instUpload');
+      if (uploadBtn) uploadBtn.addEventListener('click', function () {
+        var file = $('#instFile').files[0], hint = $('#instUploadHint');
+        if (!file) { toast('Choose an audio file first.', true); return; }
+        var body = new FormData(); body.append('flp_id', FLP_ID); body.append('audio', file);
+        uploadBtn.disabled = true; hint.textContent = 'Uploading audio…';
+        fetch('/api/drive/instrumental/upload', { method: 'POST', body: body })
+          .then(function(r){return r.json();})
+          .then(function(j){if(!j.ok)throw Error(j.error||'Upload failed.');$('#ed-instrumental').value=j.url;hint.textContent='Uploaded and attached to this update. Submit the form to send it for review.';toast('Instrumental uploaded.');})
+          .catch(function(e){hint.textContent=e.message||'Upload failed. Try again.';toast(hint.textContent,true);})
+          .then(function(){uploadBtn.disabled=false;});
       });
 
       // owner: accept / reject
@@ -490,17 +597,16 @@
         });
       });
 
-      // owner: verify toggle
-      var vb = $('#verifyBtn');
-      if (vb) vb.addEventListener('click', function () {
-        var now = vb.getAttribute('data-verified') === '1';
-        vb.disabled = true;
-        post('/api/drive/admin/override', { flp_id: FLP_ID, verified: !now })
-          .then(function (j) {
-            if (j.ok) { toast(now ? 'Verification removed.' : 'Marked as verified.'); setTimeout(function () { location.reload(); }, 700); }
-            else { toast(j.error || 'Something went wrong.', true); vb.disabled = false; }
-          });
+      // Expand and collapse long lyrics without making the whole page huge.
+      var lyricsText = $('#lyricsText'), lyricsToggle = $('#lyricsToggle');
+      if (lyricsText && lyricsToggle) lyricsToggle.addEventListener('click', function () {
+        var expanded = lyricsToggle.getAttribute('aria-expanded') === 'true';
+        lyricsText.classList.toggle('collapsed', expanded);
+        lyricsToggle.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+        lyricsToggle.textContent = expanded ? 'Show full lyrics' : 'Show less';
       });
+      var suggestionPanel = $('#suggestions');
+      if (suggestionPanel && location.hash === '#suggestions') suggestionPanel.open = true;
 
       // follow toggle
       var fb = $('#followBtn');
@@ -523,6 +629,47 @@
 
       // comment: post
       var cf = $('#commentForm');
+      var mentionInput = $('#commentBody'), mentionMenu = $('#mentionMenu'), mentionTimer = 0, mentionSerial = 0, mentionRange = null, mentionActive = -1;
+      function hideMentions(){if(mentionMenu){mentionMenu.hidden=true;mentionMenu.replaceChildren();}mentionRange=null;mentionActive=-1;}
+      function insertMention(username){if(!mentionInput||!mentionRange)return;mentionInput.setRangeText('@'+username+' ',mentionRange.start,mentionRange.end,'end');hideMentions();mentionInput.focus();}
+      function paintMentions(items){
+        if(!mentionMenu)return;mentionMenu.replaceChildren();mentionActive=-1;
+        items.forEach(function(person){
+          var option=document.createElement('button');option.type='button';option.className='mention-option';option.setAttribute('role','option');option.dataset.username=person.username;
+          var avatar=document.createElement('span');avatar.className='mention-avatar';
+          if(person.avatar){var img=document.createElement('img');img.src=person.avatar;img.alt='';avatar.appendChild(img);}else avatar.textContent=(person.name||person.username).slice(0,1).toUpperCase();
+          var meta=document.createElement('span');meta.className='mention-meta';var name=document.createElement('b');name.textContent=person.name||person.username;var handle=document.createElement('span');handle.className='mention-handle';handle.textContent='@'+person.username;meta.append(name,handle);option.append(avatar,meta);mentionMenu.appendChild(option);
+        });
+        mentionMenu.hidden=!items.length;
+      }
+      if(mentionInput&&mentionMenu){
+        mentionInput.addEventListener('input',function(){
+          var cursor=mentionInput.selectionStart, before=mentionInput.value.slice(0,cursor), match=/(?:^|\s)@([A-Za-z0-9_.-]{1,24})$/.exec(before);
+          if(!match){hideMentions();return;}
+          mentionRange={start:cursor-match[1].length-1,end:cursor};var serial=++mentionSerial;clearTimeout(mentionTimer);
+          mentionTimer=setTimeout(function(){fetch('/api/drive/users/suggest?q='+encodeURIComponent(match[1])).then(function(r){return r.json();}).then(function(data){if(serial===mentionSerial&&mentionRange)paintMentions(data.items||[]);}).catch(hideMentions);},140);
+        });
+        mentionMenu.addEventListener('mousedown',function(e){if(e.target.closest('[data-username]'))e.preventDefault();});
+        mentionMenu.addEventListener('click',function(e){var option=e.target.closest('[data-username]');if(option)insertMention(option.dataset.username);});
+        mentionInput.addEventListener('keydown',function(e){
+          if(mentionMenu.hidden)return;
+          var options=[].slice.call(mentionMenu.querySelectorAll('[data-username]'));
+          if(e.key==='ArrowDown'&&options.length){e.preventDefault();mentionActive=(mentionActive+1)%options.length;options[mentionActive].focus();}
+          else if(e.key==='ArrowUp'&&options.length){e.preventDefault();mentionActive=mentionActive<=0?options.length-1:mentionActive-1;options[mentionActive].focus();}
+        });
+        mentionMenu.addEventListener('keydown',function(e){var options=[].slice.call(mentionMenu.querySelectorAll('[data-username]'));var i=options.indexOf(document.activeElement);
+          if(e.key==='Enter'&&i>=0){e.preventDefault();insertMention(options[i].dataset.username);}
+          else if(e.key==='Escape'){hideMentions();mentionInput.focus();}
+          else if(e.key==='ArrowDown'&&options.length){e.preventDefault();options[(i+1)%options.length].focus();}
+          else if(e.key==='ArrowUp'&&options.length){e.preventDefault();options[(i<=0?options.length:i)-1].focus();}
+        });
+        document.addEventListener('click',function(e){if(!mentionMenu.contains(e.target)&&e.target!==mentionInput)hideMentions();});
+      }
+      function renderCommentText(node,text){
+        var re=/(?<![A-Za-z0-9_.-])@([A-Za-z0-9_.-]{3,24})/g,last=0,match;
+        while((match=re.exec(text))){node.appendChild(document.createTextNode(text.slice(last,match.index)));var a=document.createElement('a');a.href='/drive/u/'+encodeURIComponent(match[1]);a.textContent=match[0];node.appendChild(a);last=re.lastIndex;}
+        node.appendChild(document.createTextNode(text.slice(last)));
+      }
       if (cf) cf.addEventListener('submit', function (e) {
         e.preventDefault();
         var ta = $('#commentBody');
@@ -536,17 +683,18 @@
               var empty = list.querySelector('.empty-note');
               if (empty) empty.remove();
               var el = document.createElement('div');
-              el.className = 'comment new'; el.setAttribute('data-cid', j.id);
+              el.className = 'comment new'; el.id = 'comment-' + j.id; el.setAttribute('data-cid', j.id);
               el.innerHTML = '<div class="c-av">' + (window.__ME_NAME ? window.__ME_NAME.charAt(0).toUpperCase() : '?') + '</div>' +
                 '<div class="c-body"><div class="c-top"><span class="c-name">' + (window.__ME_NAME || 'you') +
                 '</span><span class="c-when">' + j.when + '</span><button type="button" class="c-del" data-cdel="' + j.id + '">Delete</button></div>' +
                 '<div class="c-text"></div></div>';
-              el.querySelector('.c-text').textContent = body;
+              renderCommentText(el.querySelector('.c-text'), body);
               list.insertBefore(el, list.firstChild);
               // bump the count so the heading reflects the new post
               var cc = $('#commentCount');
               if (cc) { var n = parseInt(cc.textContent, 10) || 0; cc.textContent = n + 1; }
               ta.value = '';
+              hideMentions();
               toast('Comment posted.');
               setTimeout(function () { el.classList.remove('new'); }, 1600);
             } else { toast(j.error || 'Could not post.', true); }
@@ -572,11 +720,7 @@
         var rep = e.target.closest('[data-crep]');
         if (!rep) return;
         var cid = rep.getAttribute('data-crep');
-        var reason = prompt('Report this comment for what?', '');
-        if (reason === null) return;
-        if (!reason.trim()) { alert('Add a reason.'); return; }
-        post('/api/drive/report', { target_type: 'comment', target_id: cid, reason: reason.trim() })
-          .then(function (j) { if (j.ok) alert('Reported. Thanks.'); else alert(j.error || 'Could not report.'); });
+        window.openDriveReport('comment', cid);
       });
     })();
     // expose current user's name for new comments
@@ -621,7 +765,7 @@
             (j.avatar_url ? '<img src="' + esc(j.avatar_url) + '" style="width:100%;height:100%;object-fit:cover">' : esc(j.shown_name.charAt(0).toUpperCase())) +
           '</div>' +
           '<div style="min-width:0"><div style="font-weight:700;font-size:15px">' + esc(j.shown_name) +
-            (j.discord_verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#5865F2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
+            (j.discord_verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1d8a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
           '</div><div style="font-size:12px;color:#6e6e73">' + esc(j.rank) + ' · ' + j.points + ' IQ</div></div></div>' +
         (j.bio ? '<div style="font-size:13px;line-height:1.4;color:#1d1d1f;margin:4px 0 6px;white-space:pre-line">' + esc(j.bio) + '</div>' : '') +
         (links ? '<div>' + links + '</div>' : '');
@@ -657,5 +801,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6866ab4aff81bee',t:'MTc5NzAxMjMxOQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6866ab4aff81bee',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
