@@ -174,6 +174,7 @@
     .mention-avatar{width:32px;height:32px;flex:none;display:grid;place-items:center;overflow:hidden;border-radius:50%;background:var(--btn);color:var(--ink);font-weight:700}
     .mention-avatar img{width:100%;height:100%;object-fit:cover}
     .mention-meta{display:grid;line-height:1.25}.mention-handle{font-size:11px;color:var(--sec)}
+    .mention-help{margin-top:6px;color:var(--sec);font-size:11px}
     .instrumental-download{display:inline-flex;margin-top:8px;color:var(--btn);font-size:12px;font-weight:650}
     .instrumental-download:hover{text-decoration:underline}
 
@@ -225,9 +226,6 @@
           <span>by skeleton</span>
           <span class="dot"></span>
           <span>FL Studio project</span>
-          {% if flp.verified %}
-          <span class="badge badge-ver" title="Checked by the owner"><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>verified</span>
-          {% endif %}
           {% if flp.needs_name %}
           <span class="badge badge-name"><svg class="i" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>needs name</span>
           {% elif flp.has_instrumental %}
@@ -260,18 +258,12 @@
 
     <div class="track-detail-content">
     {% if is_owner %}
-    <div class="strip" style="margin-top:18px">
-      <svg class="i" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-      <span>Owner tools — your edits go live instantly.</span>
-      <button type="button" class="btn ghost" id="verifyBtn" data-verified="{{ 1 if flp.verified else 0 }}" style="margin-left:auto;height:38px;padding:0 18px">{{ 'Remove verification' if flp.verified else 'Mark as verified' }}</button>
-    </div>
+    <div class="strip" style="margin-top:18px"><svg class="i" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg><span>Owner tools — your edits go live instantly.</span></div>
     {% elif user %}
       {% if can_direct %}
-      <div class="strip direct"><svg class="i" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg><span><b>{{ user.rank.name }} · {{ user.points }} IQ.</b> Your edits go live instantly on unverified FLPs.</span></div>
-      {% elif flp.verified %}
-      <div class="strip locked"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span><b>Verified.</b> Changes to this FLP are always reviewed by the owner first.</span></div>
+      <div class="strip direct"><svg class="i" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg><span><b>{{ user.rank.name }} · {{ user.points }} IQ.</b> Your edits go live instantly.</span></div>
       {% else %}
-      <div class="strip"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span>Your suggestions are reviewed by the owner. Reach <b>{{ trusted_iq }} IQ</b> to edit unverified FLPs directly — you have <b>{{ user.points }}</b>.</span></div>
+      <div class="strip"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span>Your suggestions are reviewed by the owner. Reach <b>{{ trusted_iq }} IQ</b> to edit projects directly — you have <b>{{ user.points }}</b>.</span></div>
       {% endif %}
     {% endif %}
 
@@ -283,16 +275,8 @@
           <dl class="track-facts">
             <div><dt>Project file</dt><dd>{{ flp.filename }}</dd></div>
             <div><dt>Format</dt><dd>FL Studio project (.flp)</dd></div>
-            <div><dt>Status</dt><dd>{% if flp.verified %}Owner verified{% elif flp.needs_name %}Needs a name{% elif flp.has_instrumental %}Instrumental included{% else %}Community archive{% endif %}</dd></div>
+            <div><dt>Status</dt><dd>{% if flp.needs_name %}Needs a name{% elif flp.has_instrumental %}Instrumental included{% else %}Community archive{% endif %}</dd></div>
           </dl>
-          <div class="instrumental-box">
-            <div class="instrumental-head"><b>Instrumental</b><span>{% if flp.instrumental_url %}Available{% elif flp.has_instrumental %}Included in project{% else %}Not added yet{% endif %}</span></div>
-            {% if flp.instrumental_url %}
-              {% if 'soundcloud.com' in flp.instrumental_url %}<div class="instrumental-sc"><iframe title="Instrumental SoundCloud player" src="https://w.soundcloud.com/player/?url={{ flp.instrumental_url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" allow="autoplay"></iframe></div>
-              {% else %}<audio class="instrumental-audio" controls preload="none" src="{{ flp.instrumental_url }}">Your browser does not support audio playback.</audio>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="instrumental-download" href="{{ flp.instrumental_url }}" download>Download instrumental</a>{% endif %}{% endif %}
-            {% elif flp.has_instrumental %}<p class="instrumental-note">The project includes an instrumental. Add a link or audio upload to preview it here.</p>
-            {% else %}<p class="instrumental-note">Add an instrumental preview from SoundCloud or upload an audio file.</p>{% endif %}
-          </div>
         </section>
 
         <details class="section edit-drawer" id="trackEditor">
@@ -325,15 +309,23 @@
         </details>
       </aside>
       <div class="detail-main">
+    <section class="section instrumental-section" id="instrumental">
+      <div class="section-head"><h2>Instrumental</h2><span class="sub">Listen to or download an available instrumental.</span></div>
+      {% if flp.instrumental_url %}
+        {% if 'soundcloud.com' in flp.instrumental_url %}<div class="instrumental-sc"><iframe title="Instrumental SoundCloud player" src="https://w.soundcloud.com/player/?url={{ flp.instrumental_url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" allow="autoplay"></iframe></div>
+        {% else %}<audio class="instrumental-audio" controls preload="none" src="{{ flp.instrumental_url }}">Your browser does not support audio playback.</audio>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="instrumental-download" href="{{ flp.instrumental_url }}" download>Download instrumental</a>{% endif %}{% endif %}
+      {% elif flp.has_instrumental %}<p class="instrumental-note">The project includes an instrumental, but no preview file has been added yet. If you have it, use Edit track to suggest an audio upload or SoundCloud link.</p>
+      {% else %}<p class="instrumental-note">No instrumental preview yet. Know where to find it? Use Edit track to suggest an audio upload or SoundCloud link.</p>{% endif %}
+    </section>
     <section class="section lyrics-section" id="lyrics">
       <div class="section-head"><h2>Lyrics</h2><span class="sub">Community supplied, with changes tracked.</span></div>
-      {% if flp.lyrics %}<div class="lyrics-text">{{ flp.lyrics }}</div>
+      {% if flp.lyrics %}<div class="lyrics-text{% if flp.lyrics|length > 1600 %} collapsed{% endif %}" id="lyricsText">{{ flp.lyrics }}</div>{% if flp.lyrics|length > 1600 %}<button type="button" class="lyrics-toggle" id="lyricsToggle" aria-expanded="false">Show full lyrics</button>{% endif %}
       {% else %}<div class="lyrics-empty">No lyrics have been added yet.</div>{% endif %}
       <button type="button" class="lyrics-edit" data-open-editor>{% if flp.lyrics %}Suggest a lyrics edit{% else %}Add lyrics{% endif %}</button>
     </section>
 
     <!-- Suggestions open like a contribution panel. -->
-    <details class="section contrib-panel">
+    <details class="section contrib-panel" id="suggestions">
       <summary class="section-head contrib-summary">
         <h2><svg class="i" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/></svg> Suggestions <span class="count">{{ pending|length }}</span></h2>
         <span class="sub">{{ pending|length }} waiting for review</span>
@@ -394,6 +386,7 @@
           <div class="comment-compose"><textarea id="commentBody" maxlength="1000" placeholder="Leave a comment…"></textarea><div class="mention-menu" id="mentionMenu" role="listbox" hidden></div></div>
           <button type="submit" id="commentSend">Post</button>
         </form>
+        <p class="mention-help">Type @ and part of a username to mention someone.</p>
         {% else %}
         <p class="empty-note" style="padding:8px 0">Log in to leave a comment.</p>
         {% endif %}
@@ -408,7 +401,7 @@
                 {% if c.can_delete %}<button type="button" class="c-del" data-cdel="{{ c.id }}">Delete</button>{% endif %}
                 <button type="button" class="c-rep" data-crep="{{ c.id }}">Report</button>
               </div>
-              <div class="c-text">{{ c.body }}</div>
+              <div class="c-text">{{ c.body|mention_links }}</div>
             </div>
           </div>
           {% else %}
@@ -604,17 +597,16 @@
         });
       });
 
-      // owner: verify toggle
-      var vb = $('#verifyBtn');
-      if (vb) vb.addEventListener('click', function () {
-        var now = vb.getAttribute('data-verified') === '1';
-        vb.disabled = true;
-        post('/api/drive/admin/override', { flp_id: FLP_ID, verified: !now })
-          .then(function (j) {
-            if (j.ok) { toast(now ? 'Verification removed.' : 'Marked as verified.'); setTimeout(function () { location.reload(); }, 700); }
-            else { toast(j.error || 'Something went wrong.', true); vb.disabled = false; }
-          });
+      // Expand and collapse long lyrics without making the whole page huge.
+      var lyricsText = $('#lyricsText'), lyricsToggle = $('#lyricsToggle');
+      if (lyricsText && lyricsToggle) lyricsToggle.addEventListener('click', function () {
+        var expanded = lyricsToggle.getAttribute('aria-expanded') === 'true';
+        lyricsText.classList.toggle('collapsed', expanded);
+        lyricsToggle.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+        lyricsToggle.textContent = expanded ? 'Show full lyrics' : 'Show less';
       });
+      var suggestionPanel = $('#suggestions');
+      if (suggestionPanel && location.hash === '#suggestions') suggestionPanel.open = true;
 
       // follow toggle
       var fb = $('#followBtn');
