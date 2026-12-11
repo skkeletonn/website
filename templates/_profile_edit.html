@@ -87,13 +87,21 @@
 
       <div class="pe-card">
         <div class="pe-cardhead">
-          <div class="pe-lbl"><span>Verify your SoundCloud</span><small>optional · proof it's you</small></div>
+          <div class="pe-lbl"><span>Discord verification</span><small>one-time · blue checkmark</small></div>
         </div>
-        <div class="pe-row" style="align-items:center">
-          <input type="text" id="peSc" maxlength="200" autocomplete="off" placeholder="https://soundcloud.com/you" style="flex:1">
-          <button type="button" class="pe-btn" id="peScVerify">Verify</button>
+        {% if user.discord_verified %}
+        <div class="pe-done">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          <span>Verified with Discord — {{ user.discord_username }}</span>
         </div>
-        <div id="peScStatus" class="pe-status"></div>
+        <div style="margin-top:10px"><button type="button" class="pe-btn" id="peDiscordRemove">Remove verification</button></div>
+        {% else %}
+        <p style="font-size:13px;color:#6e6e73;margin:0 0 12px;line-height:1.5">Verify your Discord to earn a blue checkmark next to your username. Only Discord accounts on the owner's verification list can verify.</p>
+        <a class="pe-btn solid" id="peDiscordVerify" href="/drive/auth/discord" style="display:inline-flex;align-items:center;text-decoration:none;gap:7px">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.2.4a14.5 14.5 0 0 1 4.3 2.2 13.1 13.1 0 0 0-11-.2l-.5.3A16.7 16.7 0 0 0 3.6 4.4 19.9 19.9 0 0 0 .5 17.2a19.6 19.6 0 0 0 5.9 2.9l.6-1a11.7 11.7 0 0 1-2-1l.5-.4a13.7 13.7 0 0 0 11.6 0l.5.4a11.7 11.7 0 0 1-2 1l.6 1a19.6 19.6 0 0 0 5.9-2.9 19.9 19.9 0 0 0-3.1-12.8zM8.2 14.6c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2zm7.6 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2z"/></svg>
+          Verify with Discord
+        </a>
+        {% endif %}
       </div>
 
       <div class="pe-card">
@@ -136,13 +144,13 @@
     username: {{ user.username|tojson }},
     email: {{ user.email|tojson }},
     email_verified: {{ user.email_verified|tojson }},
-    verified_sc: {{ user.verified_sc|tojson }},
+    discord_verified: {{ user.discord_verified|tojson }},
+    discord_username: {{ user.discord_username|tojson }},
     totp_verified: {{ user.totp_verified|tojson }},
     totp_secret: {{ user.totp_secret|tojson }}
   };
   var $ = function (id) { return document.getElementById(id); };
   var back = $('peBack'), errBox = $('peErr');
-  function on(id, event, handler) { var el = $(id); if (el) el.addEventListener(event, handler); }
 
   function showErr(m) { errBox.textContent = m; errBox.classList.add('show'); }
   function post(url, body) {
@@ -157,16 +165,10 @@
         box.innerHTML = '<div class="pe-card"><div class="pe-cardhead"><div class="pe-lbl"><span>Email</span><small>private, never shown</small></div></div><div class="pe-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>' + ME.email + ' — verified</span></div></div>';
       }
     }
-    $('peSc').value = ME.verified_sc || '';
-    paintSc(); paintEmail(); paintTotp();
+    paintEmail(); paintTotp();
     errBox.classList.remove('show');
     back.classList.add('open');
   };
-  function paintSc() {
-    var st = $('peScStatus');
-    if (ME.verified_sc) { st.textContent = '✓ Verified — ' + ME.verified_sc; st.className = 'pe-status ok'; }
-    else { st.textContent = ''; st.className = 'pe-status'; }
-  }
   function paintEmail() {
     var st = $('peEmailStatus');
     if (!st) return;
@@ -186,20 +188,17 @@
   back.addEventListener('mousedown', function (e) { if (e.target === back) closeIt(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && back.classList.contains('open')) closeIt(); });
 
-  $('peScVerify').addEventListener('click', function () {
-    var url = $('peSc').value.trim();
-    if (!url) { showErr('Paste your SoundCloud URL first.'); return; }
+  $('peDiscordRemove').addEventListener('click', function () {
     var btn = this; btn.disabled = true; errBox.classList.remove('show');
-    post('/api/drive/verify-sc', { url: url })
+    post('/api/drive/discord/unverify', {})
       .then(function (j) {
-        if (j.ok) { ME.verified_sc = j.verified_sc; $('peSc').value = j.verified_sc; paintSc(); }
-        else showErr(j.error || 'Could not verify.');
-        btn.disabled = false;
+        if (j.ok) location.reload();
+        else { showErr(j.error || 'Could not remove verification.'); btn.disabled = false; }
       })
       .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
   });
 
-  on('peEmailSend', 'click', function () {
+  $('peEmailSend').addEventListener('click', function () {
     var email = $('peEmail').value.trim();
     if (!email) { showErr('Enter your email first.'); return; }
     var btn = this; btn.disabled = true; errBox.classList.remove('show');
@@ -213,7 +212,7 @@
       })
       .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
   });
-  on('peEmailConfirm', 'click', function () {
+  $('peEmailConfirm').addEventListener('click', function () {
     var code = $('peEmailCode').value.trim();
     if (!code) { showErr('Enter the 6-digit code.'); return; }
     var btn = this; btn.disabled = true; errBox.classList.remove('show');
@@ -253,7 +252,7 @@
       })
       .catch(function () { $('peTotpStatus').textContent = 'Network error, try again.'; $('peTotpStatus').className = 'pe-status warn'; $('peTotpStatus').style.color = '#c00'; btn.disabled = false; });
   });
-  on('peTotpReset', 'click', function () {
+  $('peTotpReset').addEventListener('click', function () {
     if (!confirm("Turn off 2-step verification? You'll need to set it up again.")) return;
     post('/api/drive/verify/reset', {})
       .then(function (j) { if (j.ok) { ME.totp_verified = false; ME.totp_secret = ''; paintTotp(); } else showErr(j.error || 'Could not reset.'); });
