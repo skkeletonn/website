@@ -113,6 +113,11 @@ DISCORD_OAUTH_CLIENT_ID = (os.environ.get("DISCORD_OAUTH_CLIENT_ID") or "").stri
 DISCORD_OAUTH_CLIENT_SECRET = (os.environ.get("DISCORD_OAUTH_CLIENT_SECRET") or "").strip()
 DISCORD_OAUTH_ENABLED = bool(DISCORD_OAUTH_CLIENT_ID and DISCORD_OAUTH_CLIENT_SECRET)
 DISCORD_VERIFIED_USER_IDS = {x.strip() for x in (os.environ.get("DISCORD_VERIFIED_USER_IDS") or "").split(",") if x.strip().isdigit()}
+# Fixed redirect URI for the Discord OAuth callback. Hardcoded to the
+# deployed domain so the token exchange always sends exactly this value
+# (must match the URI registered in the Discord Developer Portal, char
+# for char). Override with DISCORD_OAUTH_REDIRECT_URI if the domain changes.
+DISCORD_OAUTH_REDIRECT_URI = (os.environ.get("DISCORD_OAUTH_REDIRECT_URI") or "https://vadrifts.onrender.com/drive/auth/discord/callback").rstrip("/")
 
 @app.context_processor
 def drive_discord_template_config():
@@ -3291,7 +3296,7 @@ def drive_usercard(username):
 # --------------------------------------------------------------------------
 
 def _discord_redirect_uri():
-    return request.host_url.rstrip("/") + "/drive/auth/discord/callback"
+    return DISCORD_OAUTH_REDIRECT_URI
 
 
 @app.route('/drive/auth/discord')
