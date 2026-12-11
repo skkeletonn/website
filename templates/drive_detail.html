@@ -319,7 +319,7 @@
     </section>
     <section class="section lyrics-section" id="lyrics">
       <div class="section-head"><h2>Lyrics</h2><span class="sub">Community supplied, with changes tracked.</span></div>
-      {% if flp.lyrics %}<div class="lyrics-text{% if flp.lyrics|length > 1600 %} collapsed{% endif %}" id="lyricsText">{{ flp.lyrics }}</div>{% if flp.lyrics|length > 1600 %}<button type="button" class="lyrics-toggle" id="lyricsToggle" aria-expanded="false">Show full lyrics</button>{% endif %}
+      {% if flp.lyrics %}<div class="lyrics-text" id="lyricsText">{{ flp.lyrics }}</div><button type="button" class="lyrics-toggle" id="lyricsToggle" aria-expanded="false" hidden>Show full lyrics</button>
       {% else %}<div class="lyrics-empty">No lyrics have been added yet.</div>{% endif %}
       <button type="button" class="lyrics-edit" data-open-editor>{% if flp.lyrics %}Suggest a lyrics edit{% else %}Add lyrics{% endif %}</button>
     </section>
@@ -597,14 +597,32 @@
         });
       });
 
-      // Expand and collapse long lyrics without making the whole page huge.
+      // Lyrics: collapse to a fixed height with a fade, expand to a scrollable
+      // view for huge walls of text, and toggle back. The toggle only appears
+      // when the lyrics actually overflow the collapsed height.
       var lyricsText = $('#lyricsText'), lyricsToggle = $('#lyricsToggle');
-      if (lyricsText && lyricsToggle) lyricsToggle.addEventListener('click', function () {
-        var expanded = lyricsToggle.getAttribute('aria-expanded') === 'true';
-        lyricsText.classList.toggle('collapsed', expanded);
-        lyricsToggle.setAttribute('aria-expanded', expanded ? 'false' : 'true');
-        lyricsToggle.textContent = expanded ? 'Show full lyrics' : 'Show less';
-      });
+      if (lyricsText && lyricsToggle) {
+        var LYRIC_CUTOFF = 340;
+        function refreshLyrics() {
+          var overflows = lyricsText.scrollHeight > LYRIC_CUTOFF + 8;
+          if (overflows) {
+            lyricsToggle.hidden = false;
+            if (!lyricsText.classList.contains('expanded')) lyricsText.classList.add('collapsed');
+          } else {
+            lyricsToggle.hidden = true;
+            lyricsText.classList.remove('collapsed', 'expanded');
+          }
+        }
+        refreshLyrics();
+        window.addEventListener('resize', refreshLyrics);
+        lyricsToggle.addEventListener('click', function () {
+          var isOpen = lyricsText.classList.contains('expanded');
+          lyricsText.classList.toggle('expanded', !isOpen);
+          lyricsText.classList.toggle('collapsed', isOpen);
+          lyricsToggle.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+          lyricsToggle.textContent = isOpen ? 'Show full lyrics' : 'Show less';
+        });
+      }
       var suggestionPanel = $('#suggestions');
       if (suggestionPanel && location.hash === '#suggestions') suggestionPanel.open = true;
 
@@ -801,5 +819,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
