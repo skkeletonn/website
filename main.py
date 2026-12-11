@@ -2059,7 +2059,7 @@ def drive_profile_page(username):
         "discord_review": bool(target.get("discord_review")),
         "discord_verified": bool(target.get("discord_verified")),
         "totp_verified": bool(target.get("totp_verified")),
-        "verified": bool(target.get("verified")),
+        "verified": bool(target.get("discord_verified")),
         "follow_count": flp_store.follow_count("user", target["username"]),
         "following_count": flp_store.user_following_count(target["username"]),
         "is_following": bool(viewer) and flp_store.is_following(viewer["uid"], "user", target["username"]),
@@ -3279,7 +3279,7 @@ def drive_usercard(username):
         "discord_review": bool(target.get("discord_review")),
         "discord_verified": bool(target.get("discord_verified")),
         "totp_verified": bool(target.get("totp_verified")),
-        "verified": bool(target.get("verified")),
+        "verified": bool(target.get("discord_verified")),
     })
 
 
@@ -3528,29 +3528,6 @@ def drive_avatar_approve():
                                "It's now visible on your profile." if approved else "It's hidden until you upload a new one.",
                                f"/drive/u/{target['username']}")
     return jsonify({"ok": True, "approved": approved})
-
-
-@app.route('/api/drive/user/verify', methods=['POST'])
-def drive_user_verify():
-    """Owner: manually grant or revoke an official account badge."""
-    if not _is_owner(_current_user()):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-    data = request.get_json(silent=True) or {}
-    target = flp_store.get_user_by_username(data.get("username") or "")
-    if not target:
-        return jsonify({"ok": False, "error": "User not found."}), 404
-    if target.get("role") == "owner":
-        return jsonify({"ok": False, "error": "That's you."}), 400
-    verified = bool(data.get("verified"))
-    flp_store.update_profile(target["uid"], {"verified": verified})
-    flp_store.add_notification(target["uid"], "moderation",
-                               "Your account is now verified" if verified else "Your account is no longer verified",
-                               "You have an official badge on your profile." if verified else "The official badge was removed.",
-                               f"/drive/u/{target['username']}")
-    _notify_discord_moderation(
-        f"User verification {'granted' if verified else 'revoked'}",
-        f"**{target['username']}** {'is now a verified account' if verified else 'is no longer verified'}.")
-    return jsonify({"ok": True, "verified": verified})
 
 
 @app.route('/api/drive/user/discord-review', methods=['POST'])
