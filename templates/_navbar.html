@@ -1,452 +1,266 @@
-{#
-  Vadrifts shared navbar — fully self-contained.
-
-  Contains the markup, all styling (desktop + tablet + mobile), the
-  slide-in keyframes, and the scroll-to-shrink behavior. Dropping
-  {% include '_navbar.html' %} into any page is enough — no extra
-  CSS or JS needs to live on the host page.
-
-  Active tab is auto-detected from request.path:
-    - "Projects" highlights ONLY on /projects (not /scripts, /script/<id>,
-      /plugins, /plugin/<id>, etc. — those are project sub-pages but the
-      tab should not look selected on them)
-
-  Adding a new tab? Add an <a class="nav-link"> below and (optionally)
-  extend the active-state logic. Every page that includes this file
-  picks up the change automatically.
-#}
+{# Wifiskeleton Drive account Settings panel.
+   Include once on any drive page where `user` is set:
+     {% if user %}{% include '_profile_edit.html' %}{% endif %}
+   Open it with window.openProfileEditor(). This panel holds account/security
+   settings only (email, 2-step). Appearance (name, bio, links,
+   picture) is edited inline on the profile page. #}
 <style>
-  .navbar {
-    position: fixed;
-    top: 20px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 100;
-    background: rgba(0, 0, 0, 0.1);
-    backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 20px;
-    padding: 24px 32px;
-    animation: slideInDown 0.8s ease-out;
-    max-width: 1000px;
-    width: 90%;
-    transition: all 0.3s ease;
-  }
-  .navbar.scrolled { top: 15px; }
-  .navbar.scrolled:hover { top: 20px; }
-  .navbar:hover {
-    background: rgba(0, 0, 0, 0.6);
-    border-color: rgba(255, 255, 255, 0.4);
-    transform: translateX(-50%) translateY(0);
-  }
-
-  @keyframes slideInDown {
-    from { opacity: 0; transform: translateX(-50%) translateY(-50px); }
-    to   { opacity: 1; transform: translateX(-50%) translateY(0); }
-  }
-  @keyframes slideInDownMobile {
-    from { opacity: 0; transform: translateY(-50px); }
-    to   { opacity: 1; transform: translateY(0); }
-  }
-
-  .nav-content {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    height: 100%;
-  }
-
-  .nav-logo {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 24px;
-    font-weight: 700;
-    background: linear-gradient(90deg, #ffffff 0%, #ffffff 40%, #7209b7 80%, #c478d4 100%);
-    background-clip: text;
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    text-decoration: none;
-    transition: all 0.3s ease;
-  }
-  .nav-logo:hover {
-    transform: translateY(-3px);
-    filter: drop-shadow(0 0 15px rgba(114, 9, 183, 0.6));
-  }
-  .nav-logo-img {
-    width: 28px;
-    height: 28px;
-    flex-shrink: 0;
-    transition: none;
-  }
-
-  .nav-links {
-    display: flex;
-    gap: 30px;
-    align-items: center;
-    height: 100%;
-  }
-  .nav-link {
-    position: relative;
-    color: #ccc;
-    text-decoration: none;
-    font-weight: 500;
-    font-size: 14px;
-    transition: all 0.3s ease;
-    padding: 8px 12px;
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    height: 100%;
-  }
-  .nav-link:hover {
-    color: #ffffff;
-    text-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
-  }
-  .nav-link.active { color: #ffffff; }
-  .nav-link.active::after {
-    content: '';
-    position: absolute;
-    bottom: -4px;
-    left: 12px;
-    right: 12px;
-    height: 2px;
-    background: #7209b7;
-    box-shadow: 0 0 10px rgba(114, 9, 183, 0.8);
-  }
-
-  @media (max-width: 768px) {
-    .navbar {
-      top: 25px;
-      left: 10px;
-      right: 10px;
-      width: auto;
-      transform: none;
-      padding: 16px 18px;
-      animation: slideInDownMobile 0.8s ease-out;
-    }
-    .navbar.scrolled { top: 20px; }
-    .navbar.scrolled:hover { top: 20px; }
-    .navbar:hover {
-      background: rgba(0, 0, 0, 0.6);
-      border-color: rgba(255, 255, 255, 0.4);
-      transform: none;
-    }
-    .nav-content { justify-content: space-between; gap: 15px; }
-    .nav-links { gap: 15px; }
-    .nav-link { font-size: 12px; padding: 6px 10px; }
-    .nav-logo { font-size: 20px; gap: 8px; }
-    .nav-logo-img { width: 24px; height: 24px; }
-  }
-
-  @media (max-width: 480px) {
-    .navbar {
-      left: 10px;
-      right: 10px;
-      padding: 10px 15px;
-      top: 30px;
-    }
-    .navbar.scrolled { top: 25px; }
-    .navbar.scrolled:hover { top: 25px; }
-    .nav-links { gap: 10px; }
-    .nav-link { font-size: 11px; padding: 5px 8px; }
-  }
-
-  .nav-search {
-    position: relative;
-    display: flex;
-    align-items: center;
-  }
-  .nav-search-toggle {
-    all: unset;
-    width: 34px;
-    height: 34px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 10px;
-    color: #cfd1d6;
-    cursor: pointer;
-    transition: background .2s ease, color .2s ease, transform .2s ease;
-  }
-  .nav-search-toggle:hover {
-    background: rgba(255,255,255,.08);
-    color: #ffffff;
-    transform: translateY(-1px);
-  }
-  .nav-search-toggle svg { width: 16px; height: 16px; }
-  .nav-search-panel {
-    position: absolute;
-    top: calc(100% + 14px);
-    right: 0;
-    width: min(360px, calc(100vw - 40px));
-    padding: 10px;
-    background: rgba(12, 12, 18, 0.92);
-    backdrop-filter: blur(22px);
-    border: 1px solid rgba(255,255,255,.12);
-    border-radius: 14px;
-    box-shadow: 0 18px 42px rgba(0,0,0,.55);
-    opacity: 0;
-    transform: translateY(-6px);
-    pointer-events: none;
-    transition: opacity .18s ease, transform .18s ease;
-    z-index: 110;
-  }
-  .nav-search.is-open .nav-search-panel {
-    opacity: 1;
-    transform: translateY(0);
-    pointer-events: auto;
-  }
-  .nav-search-input-wrap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    border: 1px solid rgba(255,255,255,.12);
-    border-radius: 10px;
-    background: rgba(255,255,255,.04);
-    transition: border-color .15s ease, box-shadow .15s ease;
-  }
-  .nav-search-input-wrap:focus-within {
-    border-color: rgba(114, 9, 183, .65);
-    box-shadow: 0 0 0 3px rgba(114, 9, 183, .22);
-  }
-  .nav-search-input-wrap svg { width: 14px; height: 14px; color: #9aa0aa; flex-shrink: 0; }
-  .nav-search-input-wrap input {
-    all: unset;
-    flex: 1;
-    min-width: 0;
-    color: #f4f5f7;
-    font-size: 13.5px;
-    font-weight: 500;
-  }
-  .nav-search-input-wrap input::placeholder { color: #8a8e98; }
-  .nav-search-input-wrap kbd {
-    font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace;
-    color: #cfd1d6;
-    background: rgba(255,255,255,.08);
-    border: 1px solid rgba(255,255,255,.12);
-    border-radius: 6px;
-    padding: 2px 6px;
-  }
-  .nav-search-results {
-    margin-top: 8px;
-    max-height: 320px;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .nav-search-group {
-    font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace;
-    letter-spacing: .08em;
-    text-transform: uppercase;
-    color: #7c818c;
-    padding: 8px 10px 4px;
-  }
-  .nav-search-result {
-    all: unset;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 10px;
-    border-radius: 9px;
-    color: #d6d8de;
-    cursor: pointer;
-    transition: background .12s ease, color .12s ease;
-  }
-  .nav-search-result:hover,
-  .nav-search-result.is-active {
-    background: rgba(114, 9, 183, .22);
-    color: #ffffff;
-  }
-  .nav-search-result-title { font-size: 13.5px; font-weight: 600; }
-  .nav-search-result-desc { font-size: 11.5px; color: #8a8e98; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin-left: auto; }
-  .nav-search-empty {
-    padding: 14px 12px;
-    color: #8a8e98;
-    font-size: 12.5px;
-    text-align: center;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  @media (max-width: 480px) {
-    .nav-search-panel { width: calc(100vw - 30px); right: -6px; }
-    .nav-search-input-wrap kbd { display: none; }
-  }
+  .pe-back{position:fixed;inset:0;z-index:400;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
+  .pe-back.open{opacity:1;visibility:visible}
+  .pe{position:relative;width:100%;max-width:480px;max-height:92vh;overflow:auto;background:#fff;color:#1d1d1f;border-radius:22px;overflow:hidden;box-shadow:0 40px 100px rgba(0,0,0,.35);font:400 15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Helvetica Neue",Arial,sans-serif;letter-spacing:-.01em;transform:translateY(14px) scale(.98);transition:transform .3s cubic-bezier(.28,.11,.32,1)}
+  .pe-back.open .pe{transform:none}
+  /* yellow "Settings" topbar */
+  .pe-top{display:flex;align-items:center;justify-content:space-between;gap:12px;height:58px;padding:0 22px;background:#ffd60a;color:#1d1d1f;flex-shrink:0}
+  .pe-top-label{font-size:17px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+  .pe-top-label svg{width:18px;height:18px}
+  .pe-x{width:32px;height:32px;border:0;border-radius:50%;background:rgba(0,0,0,.12);color:#1d1d1f;font-size:18px;line-height:1;cursor:pointer;flex-shrink:0;display:grid;place-items:center;transition:background .15s}
+  .pe-x:hover{background:rgba(0,0,0,.22)}
+  .pe-form{padding:22px 26px 26px;display:flex;flex-direction:column;gap:16px}
+  .pe-sub{margin:0;color:#6e6e73;font-size:13px;line-height:1.5}
+  /* section cards */
+  .pe-card{background:#f5f5f7;border:1px solid #e8e8ed;border-radius:14px;padding:16px 18px}
+  .pe-card + .pe-card{margin-top:0}
+  .pe-cardhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+  .pe-lbl{display:flex;justify-content:space-between;align-items:baseline;margin:0;font-size:12px;font-weight:700;color:#1d1d1f;text-transform:uppercase;letter-spacing:.05em}
+  .pe-lbl small{font-weight:500;text-transform:none;letter-spacing:0;color:#86868b}
+  .pe-row{display:flex;gap:8px}
+  .pe-btn{border:1px solid #d2d2d7;background:#fff;color:#1d1d1f;font:inherit;font-size:13px;font-weight:600;padding:8px 16px;border-radius:980px;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+  .pe-btn:hover{background:#f0f0f3;border-color:#bcbcc2}
+  .pe-btn:disabled{opacity:.5;cursor:default}
+  .pe-btn.solid{background:#0071e3;border-color:#0071e3;color:#fff}
+  .pe-btn.solid:hover{background:#0077ed}
+  .pe input[type=text]{display:block;width:100%;padding:10px 13px;border:1px solid #d2d2d7;border-radius:12px;background:#fff;color:#1d1d1f;font:inherit;font-size:15px;outline:0;transition:border-color .2s,box-shadow .2s}
+  .pe input:focus{border-color:#0071e3;box-shadow:0 0 0 4px rgba(0,113,227,.18)}
+  .pe input[readonly]{background:#f5f5f7;color:#1d1d1f}
+  .pe-status{margin-top:8px;font-size:13px;color:#6e6e73;min-height:18px}
+  .pe-status.ok{color:#1d8a3a;font-weight:600}
+  .pe-status.warn{color:#b8860b;font-weight:600}
+  .pe-done{display:flex;align-items:center;gap:8px;padding:11px 14px;border-radius:12px;background:#e7f6ec;color:#1d8a3a;font-size:14px;font-weight:600}
+  .pe-done svg{width:16px;height:16px;flex-shrink:0}
+  .pe-done button{margin-left:auto;border:0;background:none;color:#1d8a3a;font:inherit;font-weight:700;cursor:pointer}
+  .pe-err{display:none;margin-top:2px;padding:10px 14px;border-radius:10px;background:#fdeaea;color:#c00;font-size:14px}
+  .pe-err.show{display:block}
+  .pe-totp-idle{font-size:13px;color:#6e6e73;line-height:1.55}
+  .pe-totp-idle .pe-btn{margin-top:12px}
+  .pe-secret{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+  .pe-secret input{flex:1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+  .pe-code{font-size:20px;text-align:center;letter-spacing:.4em;font-weight:600}
+  @media(max-width:520px){.pe-form{padding:18px 18px 22px}.pe-card{padding:14px 16px}}
 </style>
 
-{% set _p = request.path %}
-<nav class="navbar">
-  <div class="nav-content">
-    <a href="/" class="nav-logo">
-      <img src="https://i.imgur.com/ePueN25.png" alt="Vadrifts Logo" class="nav-logo-img">
-      Vadrifts
-    </a>
-    <div class="nav-links">
-      <a href="/projects" class="nav-link{% if _p == '/projects' %} active{% endif %}">Projects</a>
-      <a href="/drive" class="nav-link{% if _p.startswith('/drive') %} active{% endif %}">Drive</a>
-      <a href="https://discord.com/invite/WDbJ5wE2cR" target="_blank" rel="noopener" class="nav-link">Discord</a>
-      <div class="nav-search" id="navSearch">
-        <button type="button" class="nav-search-toggle" id="navSearchToggle" aria-label="Search Vadrifts" aria-expanded="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        </button>
-        <div class="nav-search-panel" id="navSearchPanel" role="dialog" aria-label="Site search">
-          <div class="nav-search-input-wrap">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input type="search" id="navSearchInput" autocomplete="off" placeholder="Search pages, tools, scripts" aria-label="Search Vadrifts">
-            <kbd>esc</kbd>
+<div class="pe-back" id="peBack">
+  <div class="pe" role="dialog" aria-modal="true" aria-labelledby="peTitle">
+    <div class="pe-top">
+      <span class="pe-top-label" id="peTitle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>
+        Settings
+      </span>
+      <button type="button" class="pe-x" id="peX" aria-label="Close">&times;</button>
+    </div>
+
+    <div class="pe-form">
+      <p class="pe-sub">Manage your email and 2-step verification. Add SoundCloud and other public links from your profile page.</p>
+
+      <div id="peEmailBox">
+        <div class="pe-card">
+          <div class="pe-cardhead">
+            <div class="pe-lbl"><span>Email</span><small>private, never shown</small></div>
           </div>
-          <div class="nav-search-results" id="navSearchResults"></div>
+          {% if user.email_verified %}
+          <div class="pe-done">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span id="peVerifiedEmail">Verified email hidden</span><button type="button" id="peEmailReveal" aria-pressed="false">Show</button>
+          </div>
+          {% else %}
+          <div class="pe-row" style="align-items:center">
+            <input type="text" id="peEmail" maxlength="120" autocomplete="email" placeholder="you@example.com" style="flex:1">
+            <button type="button" class="pe-btn solid" id="peEmailSend">Send code</button>
+          </div>
+          <div class="pe-row" style="align-items:center;margin-top:8px">
+            <input type="text" id="peEmailCode" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" style="flex:1">
+            <button type="button" class="pe-btn" id="peEmailConfirm">Confirm</button>
+          </div>
+          <div id="peEmailStatus" class="pe-status"></div>
+          {% endif %}
         </div>
       </div>
+
+      <div class="pe-card">
+        <div class="pe-cardhead">
+          <div class="pe-lbl"><span>Discord verification</span><small>Account badges are tied to your Discord identity</small></div>
+        </div>
+        {% if user.discord_verified %}
+        <div class="pe-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Verified with Discord{% if user.discord_username %} · {{ user.discord_username }}{% endif %}</span></div>
+        {% elif user.discord_review %}
+        <div class="pe-status warn">Your Discord link is waiting for an owner review.</div>
+        {% elif user.discord_id %}
+        <div class="pe-status">Connected to Discord{% if user.discord_username %} · {{ user.discord_username }}{% endif %}. This account is not on the verified list.</div>
+        {% else %}
+        <div class="pe-status">Connect the Discord account used in the community server.</div>
+        {% endif %}
+        {% if discord_oauth_enabled %}
+        <a class="pe-btn{% if not user.discord_id %} solid{% endif %}" href="/drive/auth/discord">{{ 'Reconnect Discord' if user.discord_id else 'Connect Discord' }}</a>
+        {% else %}
+        <button type="button" class="pe-btn" disabled>Discord verification not configured yet</button>
+        {% endif %}
+      </div>
+
+      <div class="pe-card">
+        <div class="pe-cardhead">
+          <div class="pe-lbl"><span>2-step verification</span><small>free · no email or phone needed</small></div>
+        </div>
+        <div id="peTotpBox">
+          <div id="peTotpIdle" class="pe-totp-idle">
+            Add a 6-digit code from a free authenticator app (Google Authenticator, Authy, Bitwarden) to secure your account. No signup, no cost.
+            <div><button type="button" class="pe-btn solid" id="peTotpStart">Set up authenticator</button></div>
+          </div>
+          <div id="peTotpSetup" style="display:none">
+            <p style="font-size:13px;color:#6e6e73;margin:0 0 10px">Open your authenticator app, go to "add account", and either scan or <b>enter this key manually</b>:</p>
+            <div class="pe-secret">
+              <input type="text" id="peTotpSecret" readonly>
+              <button type="button" class="pe-btn" id="peTotpCopy">Copy</button>
+            </div>
+            <div class="pe-lbl" style="margin:0 0 6px"><span>Code from your app</span></div>
+            <div class="pe-row" style="align-items:center">
+              <input type="text" id="peTotpCode" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" style="flex:1" class="pe-code">
+              <button type="button" class="pe-btn solid" id="peTotpConfirm">Confirm</button>
+            </div>
+            <div id="peTotpStatus" class="pe-status"></div>
+          </div>
+          <div id="peTotpDone" style="display:none;font-size:13px">
+            <span class="pe-status ok" style="display:inline">✓ 2-step verification is on.</span>
+            <div style="margin-top:8px"><button type="button" class="pe-btn" id="peTotpReset">Reset authenticator</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pe-err" id="peErr"></div>
     </div>
   </div>
-</nav>
+</div>
 
 <script>
-  (function () {
-    var navbar = document.querySelector('.navbar');
-    if (!navbar) return;
-    function onScroll() {
-      var scrollTop = window.pageYOffset || document.documentElement.scrollTop;
-      if (scrollTop > 100) navbar.classList.add('scrolled');
-      else navbar.classList.remove('scrolled');
+(function () {
+  var ME = {
+    username: {{ user.username|tojson }},
+    email: {{ user.email|tojson }},
+    email_verified: {{ user.email_verified|tojson }},
+    totp_verified: {{ user.totp_verified|tojson }},
+    totp_secret: {{ user.totp_secret|tojson }}
+  };
+  var $ = function (id) { return document.getElementById(id); };
+  var back = $('peBack'), errBox = $('peErr');
+  var emailShown = false;
+  function on(id, event, handler) { var el = $(id); if (el) el.addEventListener(event, handler); }
+
+  function showErr(m) { errBox.textContent = m; errBox.classList.add('show'); }
+  function post(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Server error.' }; }); });
+  }
+
+  function setEmailShown(show) {
+    emailShown = !!show;
+    var label = $('peVerifiedEmail'), button = $('peEmailReveal');
+    if (label) label.textContent = emailShown ? ME.email : 'Verified email hidden';
+    if (button) { button.textContent = emailShown ? 'Hide' : 'Show'; button.setAttribute('aria-pressed', emailShown ? 'true' : 'false'); }
+  }
+  function renderVerifiedEmail() {
+    var box = $('peEmailBox');
+    if (!box) return;
+    box.innerHTML = '<div class="pe-card"><div class="pe-cardhead"><div class="pe-lbl"><span>Email</span><small>private, never shown</small></div></div><div class="pe-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span id="peVerifiedEmail">Verified email hidden</span><button type="button" id="peEmailReveal" aria-pressed="false">Show</button></div></div>';
+    $('peEmailReveal').addEventListener('click', function () { setEmailShown(!emailShown); });
+    setEmailShown(false);
+  }
+  if ($('peEmailReveal')) $('peEmailReveal').addEventListener('click', function () { setEmailShown(!emailShown); });
+
+  window.openProfileEditor = function () {
+    if (ME.email_verified) {
+      var box = $('peEmailBox');
+      if (box && !$('peVerifiedEmail')) renderVerifiedEmail();
+      setEmailShown(false);
     }
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-  })();
+    paintEmail(); paintTotp();
+    errBox.classList.remove('show');
+    back.classList.add('open');
+  };
+  function paintEmail() {
+    var st = $('peEmailStatus');
+    if (!st) return;
+    if (ME.email_verified) { st.textContent = 'Email confirmed and hidden.'; st.className = 'pe-status ok'; }
+    else if (ME.email) { st.textContent = 'Email saved — click Send code to confirm it.'; st.className = 'pe-status'; }
+    else { st.textContent = ''; st.className = 'pe-status'; }
+  }
+  function paintTotp() {
+    $('peTotpIdle').style.display = ME.totp_verified ? 'none' : (ME.totp_secret ? 'none' : 'block');
+    $('peTotpSetup').style.display = ME.totp_secret && !ME.totp_verified ? 'block' : 'none';
+    $('peTotpDone').style.display = ME.totp_verified ? 'block' : 'none';
+    if (ME.totp_secret && !ME.totp_verified) $('peTotpSecret').value = ME.totp_secret;
+  }
+  function closeIt() { back.classList.remove('open'); }
 
-  (function () {
-    const root = document.getElementById('navSearch');
-    const toggle = document.getElementById('navSearchToggle');
-    const panel = document.getElementById('navSearchPanel');
-    const input = document.getElementById('navSearchInput');
-    const results = document.getElementById('navSearchResults');
-    if (!root || !toggle || !panel || !input || !results) return;
+  $('peX').addEventListener('click', closeIt);
+  back.addEventListener('mousedown', function (e) { if (e.target === back) closeIt(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && back.classList.contains('open')) closeIt(); });
 
-    const INDEX = [
-      { group: 'Pages', title: 'Home', desc: '/', href: '/', keys: 'home landing main start' },
-      { group: 'Pages', title: 'Projects', desc: '/projects', href: '/projects', keys: 'projects portfolio work showcase' },
-      { group: 'Pages', title: 'Wifiskeleton Drive', desc: '/drive', href: '/drive', keys: 'drive flps fl studio projects archive instrumentals wifiskeleton flp music' },
-      { group: 'Pages', title: 'Scripts', desc: '/scripts', href: '/scripts', keys: 'scripts roblox lua executor games' },
-      { group: 'Pages', title: 'Image converter', desc: '/converter', href: '/converter', keys: 'converter image tool resize crop pixelate convert format png jpg webp gif bmp json' },
-      { group: 'Pages', title: 'TeenyTuning (audio editor)', desc: '/teenytuning', href: '/teenytuning', keys: 'teenytuning mintwave audio editor trim fade speed curve pitch cover art mp3 wav waveform' },
-      { group: 'Pages', title: 'Analytics', desc: '/analytics', href: '/analytics', keys: 'analytics stats usage data' },
-      { group: 'Pages', title: 'Discord', desc: 'discord.gg/WDbJ5wE2cR', href: 'https://discord.com/invite/WDbJ5wE2cR', keys: 'discord server community chat', external: true },
-      { group: 'Converter tools', title: 'All-in-one', desc: '/converter', href: '/converter', keys: 'all every step combined' },
-      { group: 'Converter tools', title: 'Convert format', desc: '/convert', href: '/convert', keys: 'convert format png jpg jpeg webp gif bmp json' },
-      { group: 'Converter tools', title: 'Resize image', desc: '/resize', href: '/resize', keys: 'resize size dimensions scale 4096' },
-      { group: 'Converter tools', title: 'Crop image', desc: '/crop', href: '/crop', keys: 'crop trim cut aspect ratio frame' },
-      { group: 'Converter tools', title: 'Pixelate', desc: '/pixelate', href: '/pixelate', keys: 'pixelate pixel art sprite mosaic blocky' },
-      { group: 'Converter tools', title: 'Pixel grid JSON', desc: '/pixel-grid', href: '/pixel-grid', keys: 'pixel grid json rgb array sprite api' },
-      { group: 'Converter tools', title: 'Invert colors', desc: '/invert', href: '/invert', keys: 'invert colors negative photo invert color flip' },
-      { group: 'Converter tools', title: 'Mirror image', desc: '/mirror', href: '/mirror', keys: 'mirror flip horizontal vertical reverse' }
-    ];
+  on('peEmailSend', 'click', function () {
+    var email = $('peEmail').value.trim();
+    if (!email) { showErr('Enter your email first.'); return; }
+    var btn = this; btn.disabled = true; errBox.classList.remove('show');
+    var st = $('peEmailStatus');
+    post('/api/drive/email/send', { email: email })
+      .then(function (j) {
+        if (j.sent) { st.textContent = 'Code sent — check your inbox.'; st.className = 'pe-status'; }
+        else if (j.code) { st.textContent = 'Email sending not configured — your code: ' + j.code; st.className = 'pe-status warn'; $('peEmailCode').value = j.code; }
+        else { showErr(j.error || 'Could not send code.'); }
+        btn.disabled = false;
+      })
+      .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
+  });
+  on('peEmailConfirm', 'click', function () {
+    var code = $('peEmailCode').value.trim();
+    if (!code) { showErr('Enter the 6-digit code.'); return; }
+    var btn = this; btn.disabled = true; errBox.classList.remove('show');
+    post('/api/drive/email/confirm', { code: code })
+      .then(function (j) {
+        if (j.ok) { ME.email_verified = true; ME.email = j.email; renderVerifiedEmail(); }
+        else showErr(j.error || 'Could not verify.');
+        btn.disabled = false;
+      })
+      .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
+  });
 
-    let activeIndex = -1;
-
-    function render(list) {
-      results.innerHTML = '';
-      activeIndex = -1;
-      if (!list.length) {
-        const empty = document.createElement('div');
-        empty.className = 'nav-search-empty';
-        empty.textContent = 'Nothing matches that search.';
-        results.appendChild(empty);
-        return;
-      }
-      let lastGroup = null;
-      list.forEach((entry, i) => {
-        if (entry.group !== lastGroup) {
-          const header = document.createElement('div');
-          header.className = 'nav-search-group';
-          header.textContent = entry.group;
-          results.appendChild(header);
-          lastGroup = entry.group;
-        }
-        const btn = document.createElement('a');
-        btn.className = 'nav-search-result';
-        btn.href = entry.href;
-        if (entry.external) {
-          btn.target = '_blank';
-          btn.rel = 'noopener';
-        }
-        btn.dataset.idx = i;
-        const t = document.createElement('span');
-        t.className = 'nav-search-result-title';
-        t.textContent = entry.title;
-        const d = document.createElement('span');
-        d.className = 'nav-search-result-desc';
-        d.textContent = entry.desc;
-        btn.appendChild(t);
-        btn.appendChild(d);
-        btn.addEventListener('mouseenter', () => setActive(parseInt(btn.dataset.idx, 10)));
-        results.appendChild(btn);
-      });
-    }
-
-    function getResultEls() {
-      return Array.from(results.querySelectorAll('.nav-search-result'));
-    }
-
-    function setActive(i) {
-      const els = getResultEls();
-      if (!els.length) { activeIndex = -1; return; }
-      activeIndex = (i + els.length) % els.length;
-      els.forEach((el, idx) => el.classList.toggle('is-active', idx === activeIndex));
-      const el = els[activeIndex];
-      if (el) el.scrollIntoView({ block: 'nearest' });
-    }
-
-    function runFilter() {
-      const q = input.value.trim().toLowerCase();
-      if (!q) { render(INDEX); return; }
-      const hits = INDEX.filter(e => {
-        const blob = (e.title + ' ' + e.desc + ' ' + e.keys + ' ' + e.group).toLowerCase();
-        return blob.includes(q);
-      });
-      render(hits);
-    }
-
-    function openPanel() {
-      root.classList.add('is-open');
-      toggle.setAttribute('aria-expanded', 'true');
-      runFilter();
-      setTimeout(() => input.focus(), 20);
-    }
-    function closePanel() {
-      root.classList.remove('is-open');
-      toggle.setAttribute('aria-expanded', 'false');
-      input.value = '';
-    }
-
-    toggle.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (root.classList.contains('is-open')) closePanel();
-      else openPanel();
-    });
-
-    input.addEventListener('input', runFilter);
-    input.addEventListener('keydown', (e) => {
-      const els = getResultEls();
-      if (e.key === 'Escape') { e.preventDefault(); closePanel(); toggle.focus(); }
-      else if (e.key === 'ArrowDown') { e.preventDefault(); setActive(activeIndex + 1); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(activeIndex - 1); }
-      else if (e.key === 'Enter') {
-        e.preventDefault();
-        const target = activeIndex >= 0 ? els[activeIndex] : els[0];
-        if (target) target.click();
-      }
-    });
-
-    document.addEventListener('click', (e) => {
-      if (!root.contains(e.target)) closePanel();
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === '/' && document.activeElement && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) && !document.activeElement.isContentEditable) {
-        e.preventDefault();
-        openPanel();
-      }
-    });
-  })();
+  $('peTotpStart').addEventListener('click', function () {
+    var btn = this; btn.disabled = true; errBox.classList.remove('show');
+    post('/api/drive/verify/setup', {})
+      .then(function (j) {
+        if (j.ok) { ME.totp_secret = j.secret; ME.totp_verified = false; $('peTotpSecret').value = j.secret; $('peTotpStatus').textContent = ''; $('peTotpStatus').className = 'pe-status'; paintTotp(); }
+        else showErr(j.error || 'Could not set up.');
+        btn.disabled = false;
+      })
+      .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
+  });
+  $('peTotpCopy').addEventListener('click', function () {
+    var inp = $('peTotpSecret'); inp.select();
+    try { document.execCommand('copy'); $('peTotpStatus').textContent = 'Key copied — paste it into your app.'; $('peTotpStatus').className = 'pe-status ok'; }
+    catch (e) { $('peTotpStatus').textContent = 'Copy failed — select and copy the key manually.'; $('peTotpStatus').className = 'pe-status warn'; }
+  });
+  $('peTotpConfirm').addEventListener('click', function () {
+    var code = $('peTotpCode').value.trim();
+    if (!code) { $('peTotpStatus').textContent = 'Enter the 6-digit code from your app.'; $('peTotpStatus').className = 'pe-status warn'; $('peTotpStatus').style.color = '#c00'; return; }
+    var btn = this; btn.disabled = true;
+    post('/api/drive/verify/confirm', { code: code })
+      .then(function (j) {
+        if (j.ok) { ME.totp_verified = true; $('peTotpCode').value = ''; $('peTotpStatus').textContent = ''; $('peTotpStatus').className = 'pe-status'; paintTotp(); }
+        else { $('peTotpStatus').textContent = j.error || "That code didn't work."; $('peTotpStatus').className = 'pe-status warn'; $('peTotpStatus').style.color = '#c00'; }
+        btn.disabled = false;
+      })
+      .catch(function () { $('peTotpStatus').textContent = 'Network error, try again.'; $('peTotpStatus').className = 'pe-status warn'; $('peTotpStatus').style.color = '#c00'; btn.disabled = false; });
+  });
+  on('peTotpReset', 'click', function () {
+    if (!confirm("Turn off 2-step verification? You'll need to set it up again.")) return;
+    post('/api/drive/verify/reset', {})
+      .then(function (j) { if (j.ok) { ME.totp_verified = false; ME.totp_secret = ''; paintTotp(); } else showErr(j.error || 'Could not reset.'); });
+  });
+})();
 </script>
