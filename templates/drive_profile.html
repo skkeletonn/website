@@ -53,8 +53,6 @@
     .hero-main{padding-bottom:6px;min-width:0}
     .namerow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
     h1{font:700 clamp(28px,4.5vw,42px)/1.05 var(--font);letter-spacing:-.035em;word-break:break-word}
-    /* blue Discord checkmark next to the username */
-    .dc-check{width:20px;height:20px;color:#5865F2;vertical-align:-3px;margin-left:7px;flex-shrink:0}
     /* small IQ right of the name, with a hover explanation */
     .iqmini{display:inline-flex;align-items:center;gap:5px;font:600 14px/1 var(--font);color:var(--c);background:color-mix(in srgb,var(--c) 14%,#fff);padding:7px 12px;border-radius:99px;cursor:help;position:relative}
     .iqmini b{font-size:16px}
@@ -149,24 +147,16 @@
     @media(max-width:880px){.layout{grid-template-columns:1fr}.side{position:static}}
     @media(max-width:560px){.links-grid{grid-template-columns:1fr}.kd{display:none}.cr{padding:14px 16px}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}}
+      {% include '_drive_theme.css' %}
   </style>
 </head>
 <body>
-  <nav class="gnav" id="gnav">
-    <div class="gin">
-      <div class="nlinks">
-        <a class="nlink on" href="/drive">Drive</a>
-        <a class="nlink" href="/drive/all">Projects</a>
-      </div>
-      <div class="gr">
-        {% if user %}<a class="gb" style="--c:{{ user.rank.color }}" href="/drive/u/{{ user.username|urlencode }}" aria-label="Your profile">{% if user.avatar_url %}<img src="{{ user.avatar_url }}" alt="">{% else %}{{ user.shown_name[:1]|upper }}{% endif %}</a>
-        {% else %}<a class="gb" href="/drive" aria-label="Log in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg></a>{% endif %}
-      </div>
-    </div>
-  </nav>
+{% include '_drive_report.html' %}
+{% include '_drive_connections.html' %}
+  {% include '_drive_nav.html' %}
 
   <header class="hero" style="--c:{{ p.rank.color }}">
-    <div class="banner"></div>
+    <div class="banner" aria-hidden="true">{% if p.avatar_url %}<img class="banner-art" src="{{ p.avatar_url }}" alt="">{% endif %}</div>
     <div class="hero-in">
       <div class="hero-card">
         <div class="hero-top">
@@ -175,18 +165,24 @@
           </div>
           <div class="hero-main">
             <div class="namerow">
-              <h1>{{ p.shown_name }}{% if p.discord_verified %}<svg class="dc-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>{% endif %}</h1>
+              <h1>{{ p.shown_name }}</h1>
               <span class="iqmini" tabindex="0"><b>{{ p.points }}</b> IQ<span class="tip">IQ is your contribution score — earned when name / cover / SoundCloud suggestions get approved.</span></span>
             </div>
             {% if p.has_display_name %}<p class="handle">@{{ p.username }}</p>{% endif %}
             <div class="htags">
-              {% if p.verified %}<span class="tag green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified</span>{% endif %}
+              {% if p.discord_verified %}<span class="tag blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified</span>{% endif %}
               {% if p.is_owner_account %}<span class="tag solid">Owner</span>{% endif %}
               {% if p.totp_verified %}<span class="tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>2-step verified</span>{% endif %}
               <span class="tag rank">{{ p.rank.name }}</span>
               <span class="tag">Level {{ p.rank.level }}</span>
               {% if p.joined %}<span class="tag">Joined {{ p.joined }}</span>{% endif %}
               {% if p.place %}<span class="tag">#{{ p.place }} on the board</span>{% endif %}
+            </div>
+            <div class="profile-metrics">
+              <button type="button" class="connection-metric" data-connection="followers"><b id="profileFollowCount">{{ p.follow_count }}</b><span>Followers</span></button>
+              <button type="button" class="connection-metric" data-connection="following"><b>{{ p.following_count }}</b><span>Following</span></button>
+              <div><b>{{ p.summary.approved }}</b><span>Approved edits</span></div>
+              {% if p.place %}<div><b>#{{ p.place }}</b><span>Contributor rank</span></div>{% endif %}
             </div>
           </div>
         </div>
@@ -200,16 +196,16 @@
     </div>
   </header>
 
-  <div class="layout">
+  <div class="layout" id="overview">
+    <nav class="profile-tabs" aria-label="Profile sections">
+      <a class="active" href="#overview" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z"/></svg>Overview</a>
+      <a href="#contributions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M8 15l3-4 3 2 5-7"/></svg>Contributions</a>
+      <a href="#about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg>About</a>
+      <a href="#rank-progress"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>Rank</a>
+    </nav>
     <aside class="side">
       <div class="card rv">
-        <div style="display:flex;gap:14px;align-items:center">
-          <div class="side-av">{% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% else %}{{ p.shown_name[:1]|upper }}{% endif %}</div>
-          <div>
-            <div class="side-name">{{ p.shown_name }}</div>
-            <div class="side-rank">{{ p.rank.name }} · {{ p.points }} IQ</div>
-          </div>
-        </div>
+        <h3>Contribution stats</h3>
         <div class="side-stats">
           <div class="side-stat"><b>{{ p.summary.approved }}</b><span>Approved</span></div>
           <div class="side-stat"><b>{{ p.summary.pending }}</b><span>Pending</span></div>
@@ -219,7 +215,7 @@
 
       {% if p.is_me %}
       <div class="card editable rv" id="appearanceCard">
-        <h3>Appearance</h3>
+        <h3 id="about">Appearance</h3>
         <div class="field">
           <label>Display name</label>
           <input type="text" id="pfName" maxlength="32" value="{{ p.display_name or p.username }}">
@@ -250,8 +246,8 @@
         <div class="errmsg" id="pfErr"></div>
       </div>
       {% else %}
-      <div class="card rv">
-        <h3>Bio</h3>
+      <div class="card rv" id="about">
+        <h3>About</h3>
         <div class="readonly">{% if p.bio %}{{ p.bio }}{% else %}<span style="color:var(--sec)">No bio yet.</span>{% endif %}</div>
         {% if p.links %}
         <div style="margin-top:14px">
@@ -263,7 +259,7 @@
       {% endif %}
 
       <div class="card rv">
-        <h3>Rank progress</h3>
+        <h3 id="rank-progress">Rank progress</h3>
         {% if p.rank.next %}
         <div class="pbar"><i data-pct="{{ p.rank.pct }}"></i></div>
         <p class="cap" style="margin-top:8px;font-size:13px;color:var(--sec)">{{ p.rank.to_next }} IQ to {{ p.rank.next }}</p>
@@ -274,12 +270,13 @@
 
     <main class="main">
       <div class="contrib-tags rv">
-        {% if p.verified %}<span class="ctag verified"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified account</span>{% endif %}
+        {% if p.discord_verified %}<span class="ctag verified"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified account</span>{% endif %}
         <span class="ctag rank">{{ p.rank.name }}</span>
         <span class="ctag rank">{{ p.points }} IQ</span>
       </div>
       <div class="sec-head rv">
-        <h2>Contributions.</h2>
+        <h2 id="contributions">Contributions</h2>
+        {% if p.is_me %}<span class="section-caption">Your project activity</span>{% else %}<span class="section-caption">Project activity from {{ p.shown_name }}</span>{% endif %}
       </div>
       <div class="feed rv">
         {% if p.contribs %}
@@ -303,25 +300,22 @@
   (function () {
     var $ = function (s) { return document.querySelector(s); }, $$ = function (s) { return [].slice.call(document.querySelectorAll(s)); };
     var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    // Discord verification success toast (landed here from the OAuth callback)
-    if (/[?&]discord=verified/.test(location.search)) {
-      (function () {
-        var t = document.createElement('div');
-        t.textContent = '✓ Discord verified — blue checkmark added.';
-        t.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#1d1d1f;color:#fff;padding:12px 20px;border-radius:99px;font:600 14px -apple-system,BlinkMacSystemFont,"Inter",sans-serif;box-shadow:0 20px 50px rgba(0,0,0,.3);z-index:9999;opacity:0;transition:opacity .3s';
-        document.body.appendChild(t);
-        requestAnimationFrame(function () { t.style.opacity = '1'; });
-        setTimeout(function () { t.style.opacity = '0'; setTimeout(function () { t.remove(); }, 400); }, 3200);
-        history.replaceState(null, '', location.pathname);
-      })();
-    }
     var gnav = $('#gnav');
     window.addEventListener('scroll', function () { gnav.classList.toggle('s', scrollY > 8); }, { passive: true });
     setTimeout(function () { $$('.pbar i').forEach(function (i) { i.style.width = i.dataset.pct + '%'; }); }, 50);
 
     if ($('#settingsBtn')) $('#settingsBtn').addEventListener('click', function () {
       if (window.openProfileEditor) window.openProfileEditor(false);
+    });
+
+    if ($('#profileSettingsNav')) $('#profileSettingsNav').addEventListener('click', function () {
+      var appearance = $('#appearanceCard'), name = $('#pfName');
+      if (appearance) {
+        appearance.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+        if (name) setTimeout(function () { name.focus({ preventScroll: true }); }, reduce ? 0 : 350);
+      } else if (window.openProfileEditor) {
+        window.openProfileEditor();
+      }
     });
 
     // hero profile picture: click (or Enter/Space) opens the image picker
@@ -431,6 +425,8 @@
               btn.classList.toggle('primary', !on);
               btn.setAttribute('data-on', on ? '1' : '0');
               btn.querySelector('#followLabel').textContent = on ? 'Following' : 'Follow';
+              var followerCount = document.getElementById('profileFollowCount');
+              if (followerCount && typeof j.count === 'number') followerCount.textContent = j.count;
             } else { alert(j.error || 'Failed.'); }
             btn.disabled = false;
           })
@@ -438,18 +434,10 @@
       });
     })();
 
-    // report
+    // Report with a reason picker and optional context.
     (function () {
       var rb = document.getElementById('reportBtn'); if (!rb) return;
-      rb.addEventListener('click', function () {
-        var who = rb.dataset.u;
-        var reason = prompt('Report ' + who + ' for what?', '');
-        if (reason === null) return;
-        if (!reason.trim()) { alert('Add a reason.'); return; }
-        fetch('/api/drive/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target_type: 'user', target_id: who, reason: reason.trim() }) })
-          .then(function (r) { return r.json(); })
-          .then(function (j) { if (j.ok) alert('Reported. Thanks.'); else alert(j.error || 'Could not report.'); });
-      });
+      rb.addEventListener('click', function () { window.openDriveReport('user', rb.dataset.u); });
     })();
 
     // scroll reveal
@@ -483,8 +471,7 @@
             (j.avatar_url ? '<img src="' + esc(j.avatar_url) + '" style="width:100%;height:100%;object-fit:cover">' : esc(j.shown_name.charAt(0).toUpperCase())) +
           '</div>' +
           '<div style="min-width:0"><div style="font-weight:700;font-size:15px">' + esc(j.shown_name) +
-          (j.verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1d8a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
-          (j.discord_verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#5865F2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
+            (j.discord_verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1d8a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
           '</div><div style="font-size:12px;color:#6e6e73">' + esc(j.rank) + ' · ' + j.points + ' IQ</div></div></div>' +
         (j.bio ? '<div style="font-size:13px;line-height:1.4;color:#1d1d1f;margin:4px 0 6px;white-space:pre-line">' + esc(j.bio) + '</div>' : '') +
         (links ? '<div>' + links + '</div>' : '');
@@ -537,5 +524,5 @@
     window.addEventListener('resize', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6866a125f5e1bee',t:'MTc5NzAxMjI5Mw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6866a125f5e1bee',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a66dfb0bcedf3bac',t:'MTc5Njc1NjA4Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a66dfb0bcedf3bac',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
