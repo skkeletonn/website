@@ -2,7 +2,7 @@
    Include once on any drive page where `user` is set:
      {% if user %}{% include '_profile_edit.html' %}{% endif %}
    Open it with window.openProfileEditor(). This panel holds account/security
-   settings only (email, SoundCloud, 2-step). Appearance (name, bio, links,
+   settings only (email, 2-step). Appearance (name, bio, links,
    picture) is edited inline on the profile page. #}
 <style>
   .pe-back{position:fixed;inset:0;z-index:400;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
@@ -59,7 +59,7 @@
     </div>
 
     <div class="pe-form">
-      <p class="pe-sub">Manage your email, SoundCloud and 2-step verification. Appearance is edited on your profile page.</p>
+      <p class="pe-sub">Manage your email and 2-step verification. Appearance is edited on your profile page.</p>
 
       <div id="peEmailBox">
         <div class="pe-card">
@@ -83,17 +83,6 @@
           <div id="peEmailStatus" class="pe-status"></div>
           {% endif %}
         </div>
-      </div>
-
-      <div class="pe-card">
-        <div class="pe-cardhead">
-          <div class="pe-lbl"><span>Verify your SoundCloud</span><small>optional · proof it's you</small></div>
-        </div>
-        <div class="pe-row" style="align-items:center">
-          <input type="text" id="peSc" maxlength="200" autocomplete="off" placeholder="https://soundcloud.com/you" style="flex:1">
-          <button type="button" class="pe-btn" id="peScVerify">Verify</button>
-        </div>
-        <div id="peScStatus" class="pe-status"></div>
       </div>
 
       <div class="pe-card">
@@ -136,7 +125,6 @@
     username: {{ user.username|tojson }},
     email: {{ user.email|tojson }},
     email_verified: {{ user.email_verified|tojson }},
-    verified_sc: {{ user.verified_sc|tojson }},
     totp_verified: {{ user.totp_verified|tojson }},
     totp_secret: {{ user.totp_secret|tojson }}
   };
@@ -157,16 +145,10 @@
         box.innerHTML = '<div class="pe-card"><div class="pe-cardhead"><div class="pe-lbl"><span>Email</span><small>private, never shown</small></div></div><div class="pe-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>' + ME.email + ' — verified</span></div></div>';
       }
     }
-    $('peSc').value = ME.verified_sc || '';
-    paintSc(); paintEmail(); paintTotp();
+    paintEmail(); paintTotp();
     errBox.classList.remove('show');
     back.classList.add('open');
   };
-  function paintSc() {
-    var st = $('peScStatus');
-    if (ME.verified_sc) { st.textContent = '✓ Verified — ' + ME.verified_sc; st.className = 'pe-status ok'; }
-    else { st.textContent = ''; st.className = 'pe-status'; }
-  }
   function paintEmail() {
     var st = $('peEmailStatus');
     if (!st) return;
@@ -185,19 +167,6 @@
   $('peX').addEventListener('click', closeIt);
   back.addEventListener('mousedown', function (e) { if (e.target === back) closeIt(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && back.classList.contains('open')) closeIt(); });
-
-  $('peScVerify').addEventListener('click', function () {
-    var url = $('peSc').value.trim();
-    if (!url) { showErr('Paste your SoundCloud URL first.'); return; }
-    var btn = this; btn.disabled = true; errBox.classList.remove('show');
-    post('/api/drive/verify-sc', { url: url })
-      .then(function (j) {
-        if (j.ok) { ME.verified_sc = j.verified_sc; $('peSc').value = j.verified_sc; paintSc(); }
-        else showErr(j.error || 'Could not verify.');
-        btn.disabled = false;
-      })
-      .catch(function () { showErr('Network error, try again.'); btn.disabled = false; });
-  });
 
   on('peEmailSend', 'click', function () {
     var email = $('peEmail').value.trim();
