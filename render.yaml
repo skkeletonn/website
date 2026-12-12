@@ -1,0 +1,28 @@
+# Render service definition.
+#
+# The Drive app persists all user data (accounts, points, requests,
+# overrides, notifications, comments, follows, changelog) through
+# flp_store.py. That store uses Postgres when DATABASE_URL is set and
+# falls back to JSON files in ./data otherwise. Render's filesystem is
+# ephemeral, so JSON files are wiped on every restart/redeploy.
+#
+# This file provisions a managed Postgres and auto-wires DATABASE_URL
+# into the web service, so Drive data survives restarts and redeploys.
+# Existing dashboard env vars (Discord, etc.) are left untouched.
+
+services:
+  - type: web
+    name: vadrifts
+    env:
+      - FLP_DATA_DIR: data
+    # Render auto-detects Flask and runs `python main.py`.
+    # depends_on keeps the web service from starting before the DB is ready.
+    depends_on:
+      - vadrifts-db
+
+  - type: postgres
+    name: vadrifts-db
+    plan: free
+    # Render automatically injects DATABASE_URL into the web service
+    # once this database is attached, which is exactly what flp_store.py
+    # reads to switch into durable Postgres mode.
