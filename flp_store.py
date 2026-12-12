@@ -186,6 +186,12 @@ if psycopg2 and DATABASE_URL:
         logger.info("Drive store: Postgres ready")
     except Exception as e:
         logger.warning(f"Drive store: Postgres unavailable ({e}), using JSON files")
+        logger.warning(
+            "Drive store: DATABASE_URL is not set or Postgres is unreachable. "
+            "Data is being stored in ephemeral JSON files under FLP_DATA_DIR and "
+            "WILL BE WIPED on every restart/redeploy. Set DATABASE_URL to a "
+            "managed Postgres to keep accounts and progress durable."
+        )
 
 
 # --------------------------------------------------------------------------
