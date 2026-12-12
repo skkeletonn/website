@@ -29,7 +29,7 @@ from image_tools import (
     rotate_endpoint, format_endpoint, remove_bg_endpoint,
 )
 from scripts_data import scripts_data, process_script_data
-from flps_data import flps_data, FLP_CATEGORIES, process_flp_data, get_flp_by_id, FLP_DRIVE_FILE_ID
+from flps_data import flps_data, FLP_CATEGORIES, process_flp_data, get_flp_by_id, FLP_DRIVE_FILE_ID, FLP_DRIVE_FOLDER_IDS
 from drive_ranks import DRIVE_RANKS, rank_info
 import flp_store
 import moderation
@@ -113,6 +113,11 @@ GOOGLE_CLIENT_ID = (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
 GOOGLE_CLIENT_SECRET = (os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
 GOOGLE_AUTH_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
 GOOGLE_AUTH_SCOPE = "openid email profile"
+
+# Google Drive API key. Optional — enables folder-zip downloads (a single
+# .flp downloads fine without it, but zipping the whole FLP folder
+# (flp + backups + audio/vocals) requires listing the folder via the API).
+DRIVE_API_KEY = (os.environ.get("DRIVE_API_KEY") or "").strip()
 
 # Discord OAuth is used to prove which Discord account a Drive profile controls.
 # Verified identities are an explicit allowlist of immutable Discord user IDs.
@@ -2447,6 +2452,169 @@ def drive_download(flp_id):
 def drive_download_full():
     """Download the entire Drive as one zip (the full-drive bundle)."""
     return _proxy_drive_download(FLP_DRIVE_FILE_ID, "wifiskeleton drive.zip", "full-drive")
+
+
+def _drive_api(path, params=None):
+    """Call the Drive API v3 with the configured API key."""
+    if not DRIVE_API_KEY:
+        return None
+    params = dict(params or {})
+    params["key"] = DRIVE_API_KEY
+    r = requests.get(f"https://www.googleapis.com/drive/v3/{path}", params=params, timeout=30)
+    if r.status_code != 200:
+        return None
+    return r.json()
+
+
+def _find_parent_folder(file_id):
+    """Return the folder ID that contains this file (via the Drive API)."""
+    data = _drive_api(f"files/{file_id}", {"fields": "parents"})
+    if not data:
+        return None
+    parents = data.get("parents") or []
+    return parents[0] if parents else None
+
+
+def _enumerate_folder(folder_id, base_path=""):
+    """Recursively list all files in a folder with their zip-relative paths.
+
+    Returns list of (relative_path, file_id). Skips subfolders themselves
+    (only their contents are included, preserving the directory structure
+    via the relative path).
+    """
+    items = []
+    token = None
+    while True:
+        params = {
+            "q": f"'{folder_id}' in parents",
+            "supportsAllDrives": "true",
+            "includeItemsFromAllDrives": "true",
+            "pageSize": "1000",
+            "fields": "nextPageToken,files(id,name,mimeType)",
+        }
+        if token:
+            params["pageToken"] = token
+        data = _drive_api("files", params)
+        if not data:
+            break
+        for f in data.get("files", []):
+            if not isinstance(f, dict):
+                continue
+            name = f.get("name") or ""
+            rel = f"{base_path}/{name}" if base_path else name
+            if f.get("mimeType") == "application/vnd.google-apps.folder":
+                items.extend(_enumerate_folder(f["id"], rel))
+            else:
+                items.append((rel, f["id"]))
+        token = data.get("nextPageToken")
+        if not token:
+            break
+    return items
+
+
+def _download_folder_zip(flp_id):
+    """Zip an entire FLP folder (flp + backups + audio) via the Drive API.
+
+    Google Drive can't download a folder as a zip via a simple URL - it only
+    works for individual files. So we enumerate the folder with the API,
+    download each file, and build a zip on the server, streaming it to the
+    user. The zip is written to a temp file (Render has ephemeral disk) and
+    streamed in chunks, then deleted.
+    """
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
+    if not flp:
+        return jsonify({"error": "FLP not found."}), 404
+    file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
+
+    if not DRIVE_API_KEY:
+        # No API key - fall back to the single .flp file so the download
+        # still works, just without backups/audio.
+        filename = (flp.get("filename") or "flp") + ".flp"
+        return _proxy_drive_download(file_id, filename, flp_id)
+
+    # Use the stored folder ID directly (the Drive API doesn't reliably
+    # return the parents field for shared-drive files).
+    folder_id = FLP_DRIVE_FOLDER_IDS.get(flp_id)
+    if not folder_id:
+        # No folder recorded for this FLP - serve the .flp directly.
+        filename = (flp.get("filename") or "flp") + ".flp"
+        return _proxy_drive_download(file_id, filename, flp_id)
+
+    files = _enumerate_folder(folder_id)
+    if not files:
+        filename = (flp.get("filename") or "flp") + ".flp"
+        return _proxy_drive_download(file_id, filename, flp_id)
+
+    import zipfile, tempfile, io
+
+    base_name = flp.get("filename") or flp_id
+    zip_name = f"{base_name}.zip"
+
+    # Build the zip on a temp file (streaming each file in, never loading
+    # the whole archive into memory).
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    tmp_path = tmp.name
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as zf:
+            sess = requests.Session()
+            sess.headers.update({
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                              "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+            })
+            for rel_path, fid in files:
+                try:
+                    dl = sess.get(
+                        f"https://drive.usercontent.google.com/download?id={fid}&export=download",
+                        stream=True, timeout=120, allow_redirects=True,
+                    )
+                    # Skip confirm/error HTML pages - only real files go in.
+                    ct = dl.headers.get("Content-Type", "")
+                    if "text/html" in ct:
+                        dl.close()
+                        continue
+                    with zf.open(rel_path, "w") as zdest:
+                        for chunk in dl.iter_content(chunk_size=65536):
+                            if chunk:
+                                zdest.write(chunk)
+                    dl.close()
+                except Exception as e:
+                    logger.warning(f"Drive folder-zip: skipped {rel_path} for {flp_id}: {e}")
+        tmp.close()
+    except Exception as e:
+        logger.error(f"Drive folder-zip build failed for {flp_id}: {e}")
+        import os as _os
+        try:
+            _os.unlink(tmp_path)
+        except Exception:
+            pass
+        filename = (flp.get("filename") or "flp") + ".flp"
+        return _proxy_drive_download(file_id, filename, flp_id)
+
+    # Stream the finished zip to the user, then clean up the temp file
+    # once the response is fully sent (call_on_close fires after download).
+    resp = send_file(
+        tmp_path,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=zip_name,
+        conditional=True,
+    )
+
+    @resp.call_on_close
+    def _cleanup_tmp():
+        try:
+            import os as _os
+            _os.unlink(tmp_path)
+        except Exception:
+            pass
+
+    return resp
+
+
+@app.route('/drive/download-folder/<flp_id>')
+def drive_download_folder(flp_id):
+    """Download the whole FLP folder (flp + backups + audio) as one zip."""
+    return _download_folder_zip(flp_id)
 
 
 def _parse_drive_confirm(html):
