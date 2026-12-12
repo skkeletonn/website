@@ -18,6 +18,7 @@ import re
 import json
 import logging
 import threading
+import time
 import secrets
 from datetime import datetime, timedelta
 
@@ -232,9 +233,39 @@ def _put_conn(conn):
         except Exception:
             pass
     try:
-        _put_conn(conn)
+        conn.close()
     except Exception:
         pass
+
+
+# Short-TTL in-memory cache for read-heavy, rarely-changing data. Every
+# page load calls get_overrides() and get_drive_file_ids(); each is a
+# separate round-trip to a remote database (Supabase). Caching them cuts
+# most of the per-page DB latency. Writes (save_override,
+# set_drive_file_ids) invalidate the cache so edits stay instant.
+_CACHE_TTL = 30  # seconds
+_cache = {}  # key -> (expires_at, value)
+_cache_lock = threading.Lock()
+
+
+def _cache_get(key):
+    with _cache_lock:
+        entry = _cache.get(key)
+        if entry and entry[0] > time.time():
+            return entry[1]
+        _cache.pop(key, None)
+    return None
+
+
+def _cache_set(key, value):
+    with _cache_lock:
+        _cache[key] = (time.time() + _CACHE_TTL, value)
+
+
+def _cache_invalidate(*keys):
+    with _cache_lock:
+        for k in keys:
+            _cache.pop(k, None)
 
 
 # --------------------------------------------------------------------------
@@ -650,6 +681,9 @@ def reset_profile(uid):
 
 def get_overrides():
     """Return {flp_id: {name, cover, soundcloud, has_instrumental}}."""
+    cached = _cache_get("overrides")
+    if cached is not None:
+        return cached
     if _pg_available:
         try:
             conn = _get_conn()
@@ -658,16 +692,20 @@ def get_overrides():
             rows = cur.fetchall()
             cur.close()
             _put_conn(conn)
-            return {
+            result = {
                 r[0]: {"name": r[1], "cover": r[2], "soundcloud": r[3],
                        "about": r[4], "lyrics": r[5],
                        "has_instrumental": r[6], "verified": r[7]}
                 for r in rows
             }
+            _cache_set("overrides", result)
+            return result
         except Exception as e:
             logger.error(f"Drive store: get_overrides failed: {e}")
             return {}
-    return _json_load("drive_overrides.json", {})
+    result = _json_load("drive_overrides.json", {})
+    _cache_set("overrides", result)
+    return result
 
 
 def save_override(flp_id, data):
@@ -698,6 +736,7 @@ def save_override(flp_id, data):
                 conn.commit()
                 cur.close()
                 _put_conn(conn)
+                _cache_invalidate("overrides")
                 return True
             except Exception as e:
                 logger.error(f"Drive store: save_override failed: {e}")
@@ -708,6 +747,7 @@ def save_override(flp_id, data):
             if key in data and data[key] is not None:
                 entry[key] = data[key]
         _json_save("drive_overrides.json", overrides)
+        _cache_invalidate("overrides")
         return True
 
 
@@ -721,6 +761,7 @@ def delete_override(flp_id):
                 conn.commit()
                 cur.close()
                 _put_conn(conn)
+                _cache_invalidate("overrides")
                 return True
             except Exception as e:
                 logger.error(f"Drive store: delete_override failed: {e}")
@@ -729,6 +770,7 @@ def delete_override(flp_id):
         if flp_id in overrides:
             del overrides[flp_id]
             _json_save("drive_overrides.json", overrides)
+            _cache_invalidate("overrides")
         return True
 
 
@@ -743,6 +785,9 @@ def get_drive_file_ids():
     data store (PG table or JSON file) layer sits on top so runtime imports
     via the admin endpoint add/override entries without editing code.
     """
+    cached = _cache_get("drive_file_ids")
+    if cached is not None:
+        return cached
     static = {}
     try:
         from flps_data import FLP_DRIVE_FILE_IDS
@@ -759,6 +804,7 @@ def get_drive_file_ids():
             _put_conn(conn)
             merged = dict(static)
             merged.update({r[0]: r[1] for r in rows})
+            _cache_set("drive_file_ids", merged)
             return merged
         except Exception as e:
             logger.error(f"Drive store: get_drive_file_ids failed: {e}")
@@ -766,6 +812,7 @@ def get_drive_file_ids():
     stored = _json_load("drive_file_ids.json", {}) or {}
     merged = dict(static)
     merged.update(stored)
+    _cache_set("drive_file_ids", merged)
     return merged
 
 
@@ -793,6 +840,7 @@ def set_drive_file_ids(mapping, merge=True):
                 conn.commit()
                 cur.close()
                 _put_conn(conn)
+                _cache_invalidate("drive_file_ids")
                 return True
             except Exception as e:
                 logger.error(f"Drive store: set_drive_file_ids failed: {e}")
@@ -804,6 +852,7 @@ def set_drive_file_ids(mapping, merge=True):
         else:
             existing = dict(mapping)
         _json_save("drive_file_ids.json", existing)
+        _cache_invalidate("drive_file_ids")
         return True
 
 
@@ -822,6 +871,7 @@ def set_drive_file_id(flp_id, drive_id):
                 conn.commit()
                 cur.close()
                 _put_conn(conn)
+                _cache_invalidate("drive_file_ids")
                 return True
             except Exception as e:
                 logger.error(f"Drive store: set_drive_file_id failed: {e}")
@@ -829,6 +879,7 @@ def set_drive_file_id(flp_id, drive_id):
         ids = _json_load("drive_file_ids.json", {})
         ids[flp_id] = drive_id
         _json_save("drive_file_ids.json", ids)
+        _cache_invalidate("drive_file_ids")
         return True
 
 
@@ -842,6 +893,7 @@ def delete_drive_file_id(flp_id):
                 conn.commit()
                 cur.close()
                 _put_conn(conn)
+                _cache_invalidate("drive_file_ids")
                 return True
             except Exception as e:
                 logger.error(f"Drive store: delete_drive_file_id failed: {e}")
@@ -850,6 +902,7 @@ def delete_drive_file_id(flp_id):
         if flp_id in ids:
             del ids[flp_id]
             _json_save("drive_file_ids.json", ids)
+            _cache_invalidate("drive_file_ids")
         return True
 
 
