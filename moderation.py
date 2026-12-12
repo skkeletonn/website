@@ -90,6 +90,12 @@ def has_slur(text, strict=False):
     extra = _extra_terms_regex()
     if extra and extra.search(folded):
         return True
+    # Block adult/porn site references even when obfuscated with spaces,
+    # dots, dashes or leetspeak ("porn hub . com" -> "pornhubcom").
+    stripped = re.sub(r"[^a-z0-9]", "", folded)
+    for term in _ADULT_TERMS:
+        if term in stripped:
+            return True
     return False
 
 
@@ -121,6 +127,15 @@ BLOCKED_HOSTS = {
 }
 
 _IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+
+# Adult / porn site identifiers. Checked after stripping all separators, so
+# "porn hub . com", "p0rn-huB", "p.o.r.n hub" etc. all collapse to a match.
+_ADULT_TERMS = (
+    "porn", "porno", "porne", "pornhub", "xvideos", "xnxx", "xhamster",
+    "youporn", "tube8", "beeg", "tnaflix", "hqporner", "eporner", "gotporn",
+    "cumlouder", "perfectgirls", "extremetube", "manyvids", "onlyfans",
+    "chaturbate", "bongacams", "livejasmin", "camshow", "fapdu",
+)
 
 # Things that look like a link: scheme URLs, www., or bare domains with a real TLD.
 _TLDS = (
