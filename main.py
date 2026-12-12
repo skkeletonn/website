@@ -29,7 +29,13 @@ from image_tools import (
     rotate_endpoint, format_endpoint, remove_bg_endpoint,
 )
 from scripts_data import scripts_data, process_script_data
-from flps_data import flps_data, FLP_CATEGORIES, process_flp_data, get_flp_by_id, FLP_DRIVE_FILE_ID, FLP_DRIVE_FOLDER_IDS
+from flps_data import flps_data, FLP_CATEGORIES, process_flp_data, get_flp_by_id, FLP_DRIVE_FILE_ID
+try:
+    from flps_data import FLP_DRIVE_FOLDER_IDS
+except ImportError:
+    # Older flps_data.py without the folder map - folder-zip downloads
+    # fall back to .flp-only. Don't let this crash the whole app.
+    FLP_DRIVE_FOLDER_IDS = {}
 from drive_ranks import DRIVE_RANKS, rank_info
 import flp_store
 import moderation
