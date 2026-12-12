@@ -3731,6 +3731,30 @@ def drive_admin_override_delete():
     return jsonify({"ok": True})
 
 
+@app.route('/api/drive/admin/cache/warm', methods=['POST'])
+def drive_admin_cache_warm():
+    """Owner-only: manually prime the read cache so pages are fast right after a deploy.
+
+    The in-memory cache is lost on every Render restart/redeploy. Hitting this
+    once after deploying forces get_overrides() and get_drive_file_ids() to
+    fetch from Postgres and cache the result, so the first real page loads don't
+    pay the DB round-trip cost. Safe to hit whenever; it just refreshes the cache.
+    """
+    if not _is_owner(_current_user()):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
+    try:
+        overrides = flp_store.get_overrides()
+        file_ids = flp_store.get_drive_file_ids()
+        return jsonify({
+            "ok": True,
+            "overrides_cached": len(overrides),
+            "file_ids_cached": len(file_ids),
+        })
+    except Exception as e:
+        logger.error(f"Cache warm failed: {e}")
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 @app.route('/api/drive/admin/import-ids', methods=['POST'])
 def drive_admin_import_ids():
     """Bulk-import per-FLP Drive file IDs from a pasted list.
@@ -3949,4 +3973,18 @@ if __name__ == '__main__':
     # default, so one slow request (YouTube scrape, image processing, Discord
     # API, DB connect) would block every other page load and cause timeouts/503s.
     threading.Thread(target=server_pinger, daemon=True).start()
+
+    # Prime the read cache right after startup so the first page loads after a
+    # deploy don't pay the DB round-trip cost. Runs in a background thread so
+    # it never blocks the server from accepting requests.
+    def _warm_cache():
+        try:
+            flp_store.get_overrides()
+            flp_store.get_drive_file_ids()
+            logger.info("Drive store: read cache warmed at startup")
+        except Exception as e:
+            logger.warning(f"Drive store: cache warm at startup failed ({e})")
+
+    threading.Thread(target=_warm_cache, daemon=True).start()
+
     app.run(host='0.0.0.0', port=port, debug=False, threaded=True)
