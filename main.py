@@ -2436,7 +2436,10 @@ def drive_download(flp_id):
     if not flp:
         return jsonify({"error": "FLP not found."}), 404
     file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
-    filename = (flp.get("filename") or "flp") + ".zip"
+    # Individual FLPs are FL Studio project files (.flp), not zip archives.
+    # Serving them as .zip made browsers/unzip tools reject the download as
+    # invalid. The full-drive bundle (download-full) is the actual zip.
+    filename = (flp.get("filename") or "flp") + ".flp"
     return _proxy_drive_download(file_id, filename, flp_id)
 
 
