@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from collections import defaultdict
 from urllib.parse import urlparse, urlencode, parse_qs
 from werkzeug.utils import secure_filename
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import *
 from discord_keys_db import load_discord_keys, save_discord_keys
@@ -69,6 +70,12 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
+# Render proxies traffic to the container over HTTP and marks the real
+# scheme/host with X-Forwarded-* headers. Trust those so request.host_url
+# (used to build Google OAuth callback URLs) resolves to https:// —
+# without this, the callback is built as http:// and Google refuses it
+# ("site doesn't have a secure connection").
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 @app.template_filter("mention_links")
 def mention_links(text):
     escaped = html_lib.escape(str(text or ""), quote=True)
