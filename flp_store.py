@@ -194,6 +194,49 @@ if psycopg2 and DATABASE_URL:
         )
 
 
+# Persistent connection pool. Opening a new Postgres connection per query
+# means a full TLS handshake for every read/write — with a remote database
+# (Supabase) that's tens of ms each, which multiplied into dozens of calls
+# per page load made the whole site feel very slow. A small thread-safe
+# pool keeps connections alive and reuses them.
+_pg_pool = None
+if _pg_available:
+    try:
+        from psycopg2.pool import ThreadedConnectionPool
+        _pg_pool = ThreadedConnectionPool(
+            minconn=2, maxconn=10,
+            dsn=DATABASE_URL,
+            sslmode="require",
+        )
+        logger.info("Drive store: connection pool initialized")
+    except Exception as e:
+        logger.warning(f"Drive store: connection pool failed ({e}); falling back to per-call connects")
+
+
+def _get_conn():
+    """Return a pooled connection, or open a fresh one if the pool is gone."""
+    if _pg_pool is not None:
+        try:
+            return _pg_pool.getconn()
+        except Exception:
+            pass
+    return psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+
+
+def _put_conn(conn):
+    """Return a connection to the pool (or close it if no pool)."""
+    if _pg_pool is not None:
+        try:
+            _pg_pool.putconn(conn)
+            return
+        except Exception:
+            pass
+    try:
+        _put_conn(conn)
+    except Exception:
+        pass
+
+
 # --------------------------------------------------------------------------
 # JSON fallback helpers
 # --------------------------------------------------------------------------
@@ -232,12 +275,12 @@ def get_user_by_username(username):
         return None
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT uid, username, points, created_at, role FROM drive_users WHERE LOWER(username) = LOWER(%s)", (username,))
             row = cur.fetchone()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return {"uid": row[0], "username": row[1], "points": row[2], "created_at": row[3], "role": row[4]} if row else None
         except Exception as e:
             logger.error(f"Drive store: get_user_by_username failed: {e}")
@@ -260,12 +303,12 @@ def register_user(username, password):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("SELECT 1 FROM drive_users WHERE username = %s", (username,))
                 if cur.fetchone():
                     cur.close()
-                    conn.close()
+                    _put_conn(conn)
                     return None, "That username is taken."
                 cur.execute(
                     "INSERT INTO drive_users (uid, username, password_hash, points, created_at) VALUES (%s, %s, %s, 0, %s)",
@@ -273,7 +316,7 @@ def register_user(username, password):
                 )
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return {"uid": uid, "username": username, "points": 0}, None
             except Exception as e:
                 logger.error(f"Drive store: register_user failed: {e}")
@@ -295,7 +338,7 @@ def verify_user(username, password):
     username = (username or "").strip()[:40]
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute(
                 "SELECT uid, username, password_hash, points, role FROM drive_users WHERE username = %s",
@@ -303,7 +346,7 @@ def verify_user(username, password):
             )
             row = cur.fetchone()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             if row and check_password_hash(row[2], password):
                 return {"uid": row[0], "username": row[1], "points": row[3], "role": row[4]}
             return None
@@ -322,12 +365,12 @@ def get_user(uid):
         return None
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT uid, username, points, role FROM drive_users WHERE uid = %s", (uid,))
             row = cur.fetchone()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return {"uid": row[0], "username": row[1], "points": row[2], "role": row[3]} if row else None
         except Exception as e:
             logger.error(f"Drive store: get_user failed: {e}")
@@ -352,19 +395,19 @@ def link_google_id(uid, google_id):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 # If the google_id is already bound to someone else, don't steal it.
                 cur.execute("SELECT uid FROM drive_users WHERE google_id = %s", (google_id,))
                 existing = cur.fetchone()
                 if existing and existing[0] != uid:
                     cur.close()
-                    conn.close()
+                    _put_conn(conn)
                     return False
                 cur.execute("UPDATE drive_users SET google_id = %s WHERE uid = %s", (google_id, uid))
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: link_google_id failed: {e}")
@@ -393,7 +436,7 @@ def get_user_by_google_id(google_id):
         return None
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute(
                 "SELECT uid, username, points, role FROM drive_users WHERE google_id = %s",
@@ -401,7 +444,7 @@ def get_user_by_google_id(google_id):
             )
             row = cur.fetchone()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return {"uid": row[0], "username": row[1], "points": row[2], "role": row[3]} if row else None
         except Exception as e:
             logger.error(f"Drive store: get_user_by_google_id failed: {e}")
@@ -422,7 +465,7 @@ def get_user_by_discord_id(discord_id):
         return None
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute(
                 "SELECT uid, username, points, role FROM drive_users WHERE discord_id = %s",
@@ -430,7 +473,7 @@ def get_user_by_discord_id(discord_id):
             )
             row = cur.fetchone()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return {"uid": row[0], "username": row[1], "points": row[2], "role": row[3]} if row else None
         except Exception as e:
             logger.error(f"Drive store: get_user_by_discord_id failed: {e}")
@@ -466,12 +509,12 @@ def get_profile(uid):
         return out
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT display_name, bio, links, avatar_v, profile_done, email, email_verified, verified_sc, totp_secret, totp_verified, avatar_approved, verified, discord_id, discord_username, discord_review FROM drive_users WHERE uid = %s", (uid,))
             row = cur.fetchone()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             if row:
                 try:
                     links = json.loads(row[2]) if row[2] else {}
@@ -509,7 +552,7 @@ def update_profile(uid, fields):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 sets, params = [], []
                 for k, v in allowed.items():
@@ -521,7 +564,7 @@ def update_profile(uid, fields):
                 cur.execute(f"UPDATE drive_users SET {', '.join(sets)} WHERE uid = %s", params)
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: update_profile failed: {e}")
@@ -542,13 +585,13 @@ def set_avatar(uid, data):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("UPDATE drive_users SET avatar = %s, avatar_v = %s, avatar_approved = FALSE WHERE uid = %s",
                             (psycopg2.Binary(data) if data else None, version, uid))
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: set_avatar failed: {e}")
@@ -578,12 +621,12 @@ def get_avatar(uid):
         return None
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT avatar FROM drive_users WHERE uid = %s", (uid,))
             row = cur.fetchone()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return bytes(row[0]) if row and row[0] else None
         except Exception as e:
             logger.error(f"Drive store: get_avatar failed: {e}")
@@ -609,12 +652,12 @@ def get_overrides():
     """Return {flp_id: {name, cover, soundcloud, has_instrumental}}."""
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT flp_id, name, cover, soundcloud, about, lyrics, has_instrumental, verified FROM drive_overrides")
             rows = cur.fetchall()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return {
                 r[0]: {"name": r[1], "cover": r[2], "soundcloud": r[3],
                        "about": r[4], "lyrics": r[5],
@@ -632,7 +675,7 @@ def save_override(flp_id, data):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("""
                     INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, about, lyrics, has_instrumental, verified, updated_at)
@@ -654,7 +697,7 @@ def save_override(flp_id, data):
                 ))
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: save_override failed: {e}")
@@ -672,12 +715,12 @@ def delete_override(flp_id):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("DELETE FROM drive_overrides WHERE flp_id = %s", (flp_id,))
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: delete_override failed: {e}")
@@ -708,12 +751,12 @@ def get_drive_file_ids():
         static = {}
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT flp_id, drive_id FROM drive_file_ids")
             rows = cur.fetchall()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             merged = dict(static)
             merged.update({r[0]: r[1] for r in rows})
             return merged
@@ -737,7 +780,7 @@ def set_drive_file_ids(mapping, merge=True):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 if not merge:
                     cur.execute("DELETE FROM drive_file_ids")
@@ -749,7 +792,7 @@ def set_drive_file_ids(mapping, merge=True):
                     )
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: set_drive_file_ids failed: {e}")
@@ -769,7 +812,7 @@ def set_drive_file_id(flp_id, drive_id):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute(
                     "INSERT INTO drive_file_ids (flp_id, drive_id) VALUES (%s, %s) "
@@ -778,7 +821,7 @@ def set_drive_file_id(flp_id, drive_id):
                 )
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: set_drive_file_id failed: {e}")
@@ -793,12 +836,12 @@ def delete_drive_file_id(flp_id):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("DELETE FROM drive_file_ids WHERE flp_id = %s", (flp_id,))
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: delete_drive_file_id failed: {e}")
@@ -818,7 +861,7 @@ def add_request(flp_id, kind, value, notes, user_uid, username, points):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("""
                     INSERT INTO drive_requests
@@ -829,7 +872,7 @@ def add_request(flp_id, kind, value, notes, user_uid, username, points):
                 rid = cur.fetchone()[0]
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return rid
             except Exception as e:
                 logger.error(f"Drive store: add_request failed: {e}")
@@ -849,7 +892,7 @@ def add_request(flp_id, kind, value, notes, user_uid, username, points):
 def list_requests(status=None, flp_id=None, user_uid=None):
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             query = "SELECT id, flp_id, kind, value, notes, status, user_uid, username, points, created_at FROM drive_requests"
             params = []
@@ -870,7 +913,7 @@ def list_requests(status=None, flp_id=None, user_uid=None):
             cols = [d[0] for d in cur.description]
             rows = [dict(zip(cols, r)) for r in cur.fetchall()]
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return rows
         except Exception as e:
             logger.error(f"Drive store: list_requests failed: {e}")
@@ -890,12 +933,12 @@ def set_request_status(rid, status):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("UPDATE drive_requests SET status = %s WHERE id = %s", (status, rid))
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: set_request_status failed: {e}")
@@ -926,7 +969,7 @@ def award_points(user_uid, points, username=None):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 if username:
                     cur.execute("UPDATE drive_users SET points = points + %s, username = %s WHERE uid = %s",
@@ -936,7 +979,7 @@ def award_points(user_uid, points, username=None):
                                 (points, user_uid))
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: award_points failed: {e}")
@@ -954,12 +997,12 @@ def get_leaderboard(limit=50):
     """[{username, points, display_name, avatar_v}] best first."""
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT username, points, display_name, avatar_v FROM drive_users ORDER BY points DESC, username LIMIT %s", (limit,))
             rows = cur.fetchall()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return [{"username": r[0], "points": r[1], "display_name": r[2] or "", "avatar_v": int(r[3] or 0)} for r in rows]
         except Exception as e:
             logger.error(f"Drive store: get_leaderboard failed: {e}")
@@ -981,7 +1024,7 @@ def award_points_legacy(uid, username, points):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("""
                     INSERT INTO drive_points (uid, username, points, updated_at)
@@ -993,7 +1036,7 @@ def award_points_legacy(uid, username, points):
                 """, (uid, username, points, datetime.utcnow()))
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: award_points_legacy failed: {e}")
@@ -1009,12 +1052,12 @@ def award_points_legacy(uid, username, points):
 def get_points_legacy(uid):
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT username, points FROM drive_points WHERE uid = %s", (uid,))
             row = cur.fetchone()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return {"username": row[0], "points": row[1]} if row else {"username": "", "points": 0}
         except Exception as e:
             logger.error(f"Drive store: get_points_legacy failed: {e}")
@@ -1040,7 +1083,7 @@ def ensure_owner(username, password):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("SELECT uid, password_hash FROM drive_users WHERE LOWER(username) = LOWER(%s)", (username,))
                 row = cur.fetchone()
@@ -1060,7 +1103,7 @@ def ensure_owner(username, password):
                 cur.execute("UPDATE drive_users SET role = 'user' WHERE role = 'owner' AND uid <> %s", (uid,))
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return uid
             except Exception as e:
                 logger.error(f"Drive store: ensure_owner failed: {e}")
@@ -1083,12 +1126,12 @@ def ensure_owner(username, password):
 def get_owner_uids():
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT uid FROM drive_users WHERE role = 'owner'")
             rows = cur.fetchall()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return [r[0] for r in rows]
         except Exception as e:
             logger.error(f"Drive store: get_owner_uids failed: {e}")
@@ -1108,7 +1151,7 @@ def add_notification(user_uid, kind, title, body="", link=""):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute(
                     "INSERT INTO drive_notifications (user_uid, kind, title, body, link, created_at) "
@@ -1118,7 +1161,7 @@ def add_notification(user_uid, kind, title, body="", link=""):
                 nid = cur.fetchone()[0]
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return nid
             except Exception as e:
                 logger.error(f"Drive store: add_notification failed: {e}")
@@ -1136,14 +1179,14 @@ def list_notifications(user_uid, limit=30):
         return []
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute(
                 "SELECT id, kind, title, body, link, is_read, created_at FROM drive_notifications "
                 "WHERE user_uid = %s ORDER BY id DESC LIMIT %s", (user_uid, limit))
             rows = cur.fetchall()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return [{"id": r[0], "kind": r[1], "title": r[2], "body": r[3], "link": r[4],
                      "read": r[5], "created_at": r[6]} for r in rows]
         except Exception as e:
@@ -1158,12 +1201,12 @@ def count_unread(user_uid):
         return 0
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT COUNT(*) FROM drive_notifications WHERE user_uid = %s AND NOT is_read", (user_uid,))
             n = cur.fetchone()[0]
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return n
         except Exception as e:
             logger.error(f"Drive store: count_unread failed: {e}")
@@ -1176,12 +1219,12 @@ def mark_notifications_read(user_uid):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("UPDATE drive_notifications SET is_read = TRUE WHERE user_uid = %s AND NOT is_read", (user_uid,))
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: mark_notifications_read failed: {e}")
@@ -1205,7 +1248,7 @@ def add_comment(flp_id, user_uid, username, body):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute(
                     "INSERT INTO drive_comments (flp_id, user_uid, username, body, created_at) "
@@ -1214,7 +1257,7 @@ def add_comment(flp_id, user_uid, username, body):
                 cid = cur.fetchone()[0]
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return cid
             except Exception as e:
                 logger.error(f"Drive store: add_comment failed: {e}")
@@ -1232,14 +1275,14 @@ def list_comments(flp_id, limit=100):
         return []
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT id, flp_id, user_uid, username, body, created_at FROM drive_comments "
                         "WHERE flp_id = %s ORDER BY id DESC LIMIT %s", (flp_id, limit))
             cols = [d[0] for d in cur.description]
             rows = [dict(zip(cols, r)) for r in cur.fetchall()]
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return rows
         except Exception as e:
             logger.error(f"Drive store: list_comments failed: {e}")
@@ -1256,22 +1299,22 @@ def delete_comment(cid, user_uid=None, is_owner=False):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("SELECT user_uid FROM drive_comments WHERE id = %s", (cid,))
                 row = cur.fetchone()
                 if not row:
                     cur.close()
-                    conn.close()
+                    _put_conn(conn)
                     return False
                 if not is_owner and row[0] != user_uid:
                     cur.close()
-                    conn.close()
+                    _put_conn(conn)
                     return False
                 cur.execute("DELETE FROM drive_comments WHERE id = %s", (cid,))
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: delete_comment failed: {e}")
@@ -1305,7 +1348,7 @@ def toggle_follow(follower_uid, target_type, target_id):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("SELECT 1 FROM drive_follows WHERE follower_uid = %s AND target_type = %s AND target_id = %s",
                             (follower_uid, target_type, target_id))
@@ -1315,14 +1358,14 @@ def toggle_follow(follower_uid, target_type, target_id):
                                 (follower_uid, target_type, target_id))
                     conn.commit()
                     cur.close()
-                    conn.close()
+                    _put_conn(conn)
                     return False
                 cur.execute(
                     "INSERT INTO drive_follows (follower_uid, target_type, target_id, created_at) VALUES (%s, %s, %s, %s)",
                     (follower_uid, target_type, target_id, datetime.utcnow()))
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: toggle_follow failed: {e}")
@@ -1345,13 +1388,13 @@ def is_following(follower_uid, target_type, target_id):
         return False
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT 1 FROM drive_follows WHERE follower_uid = %s AND target_type = %s AND target_id = %s",
                         (follower_uid, target_type, target_id))
             row = cur.fetchone()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return bool(row)
         except Exception as e:
             logger.error(f"Drive store: is_following failed: {e}")
@@ -1368,13 +1411,13 @@ def follow_count(target_type, target_id):
         return 0
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT COUNT(*) FROM drive_follows WHERE target_type = %s AND target_id = %s",
                         (target_type, target_id))
             n = cur.fetchone()[0]
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return n
         except Exception as e:
             logger.error(f"Drive store: follow_count failed: {e}")
@@ -1391,7 +1434,7 @@ def list_user_connections(username, relation="followers", limit=50):
     limit = max(1, min(int(limit or 50), 100))
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             if relation == "followers":
                 cur.execute(
@@ -1409,7 +1452,7 @@ def list_user_connections(username, relation="followers", limit=50):
                     "ORDER BY f.created_at DESC LIMIT %s", (username, limit))
             rows = cur.fetchall()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return [{"uid": row[0], "username": row[1]} for row in rows]
         except Exception as e:
             logger.error("Drive store: list_user_connections failed: %s", e)
@@ -1437,12 +1480,12 @@ def user_following_count(username):
         return 0
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT COUNT(*) FROM drive_follows WHERE follower_uid=%s AND target_type='user'", (profile["uid"],))
             count = cur.fetchone()[0]
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return count
         except Exception as e:
             logger.error("Drive store: user_following_count failed: %s", e)
@@ -1461,7 +1504,7 @@ def add_changelog(flp_id, user_uid, username, kind, detail=""):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute(
                     "INSERT INTO drive_changelog (flp_id, user_uid, username, kind, detail, created_at) "
@@ -1470,7 +1513,7 @@ def add_changelog(flp_id, user_uid, username, kind, detail=""):
                 cid = cur.fetchone()[0]
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return cid
             except Exception as e:
                 logger.error(f"Drive store: add_changelog failed: {e}")
@@ -1488,14 +1531,14 @@ def list_changelog(flp_id, limit=50):
         return []
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT id, flp_id, user_uid, username, kind, detail, created_at FROM drive_changelog "
                         "WHERE flp_id = %s ORDER BY id DESC LIMIT %s", (flp_id, limit))
             cols = [d[0] for d in cur.description]
             rows = [dict(zip(cols, r)) for r in cur.fetchall()]
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return rows
         except Exception as e:
             logger.error(f"Drive store: list_changelog failed: {e}")
@@ -1512,7 +1555,7 @@ def flag_avatar(uid, flagged, reason=""):
     with _lock:
         if _pg_available:
             try:
-                conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute(
                     "INSERT INTO drive_avatar_flags (uid, flagged, reason) VALUES (%s, %s, %s) "
@@ -1520,7 +1563,7 @@ def flag_avatar(uid, flagged, reason=""):
                     (uid, bool(flagged), reason[:300]))
                 conn.commit()
                 cur.close()
-                conn.close()
+                _put_conn(conn)
                 return True
             except Exception as e:
                 logger.error(f"Drive store: flag_avatar failed: {e}")
@@ -1536,12 +1579,12 @@ def get_avatar_flag(uid):
         return {"flagged": False, "reason": ""}
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT flagged, reason FROM drive_avatar_flags WHERE uid = %s", (uid,))
             row = cur.fetchone()
             cur.close()
-            conn.close()
+            _put_conn(conn)
             return {"flagged": bool(row[0]), "reason": row[1] or ""} if row else {"flagged": False, "reason": ""}
         except Exception as e:
             logger.error(f"Drive store: get_avatar_flag failed: {e}")
@@ -1554,7 +1597,7 @@ def list_users_moderation():
     out = []
     if _pg_available:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT uid, username, role, points, avatar_v, avatar_approved, verified FROM drive_users ORDER BY points DESC, username")
             users = [{"uid": r[0], "username": r[1], "role": r[2], "points": r[3],
@@ -1562,7 +1605,7 @@ def list_users_moderation():
                       "verified": bool(r[6])}
                      for r in cur.fetchall()]
             cur.close()
-            conn.close()
+            _put_conn(conn)
         except Exception as e:
             logger.error(f"Drive store: list_users_moderation failed: {e}")
             return []
