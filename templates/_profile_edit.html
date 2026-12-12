@@ -29,11 +29,6 @@
   .pe-btn:disabled{opacity:.5;cursor:default}
   .pe-btn.solid{background:#0071e3;border-color:#0071e3;color:#fff}
   .pe-btn.solid:hover{background:#0077ed}
-  .pe-eye{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;flex-shrink:0;border:1px solid #d2d2d7;background:#fff;border-radius:980px;cursor:pointer;color:#6e6e73;transition:background .15s,color .15s}
-  .pe-eye:hover{background:#f0f0f3;color:#1d1d1f}
-  .pe-eye svg{width:18px;height:18px}
-  .pe-done .pe-eye{background:transparent;border-color:transparent;color:#1d8a3a}
-  .pe-done .pe-eye:hover{background:rgba(29,138,58,.12);color:#1d8a3a}
   .pe input[type=text]{display:block;width:100%;padding:10px 13px;border:1px solid #d2d2d7;border-radius:12px;background:#fff;color:#1d1d1f;font:inherit;font-size:15px;outline:0;transition:border-color .2s,box-shadow .2s}
   .pe input:focus{border-color:#0071e3;box-shadow:0 0 0 4px rgba(0,113,227,.18)}
   .pe input[readonly]{background:#f5f5f7;color:#1d1d1f}
@@ -74,13 +69,11 @@
           {% if user.email_verified %}
           <div class="pe-done">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-            <span id="peEmailShown" data-hidden="1">•••••• — verified</span>
-            <button type="button" class="pe-eye" id="peEmailReveal" aria-label="Show email" title="Show email"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            <span>{{ user.email }} — verified</span>
           </div>
           {% else %}
           <div class="pe-row" style="align-items:center">
-            <input type="password" id="peEmail" maxlength="120" autocomplete="off" placeholder="you@example.com" style="flex:1">
-            <button type="button" class="pe-eye" id="peEmailEye" aria-label="Show email" title="Show email"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            <input type="text" id="peEmail" maxlength="120" autocomplete="email" placeholder="you@example.com" style="flex:1">
             <button type="button" class="pe-btn solid" id="peEmailSend">Send code</button>
           </div>
           <div class="pe-row" style="align-items:center;margin-top:8px">
@@ -178,7 +171,7 @@
     if (ME.email_verified) {
       var box = $('peEmailBox');
       if (box && !$('peEmail')) {
-        box.innerHTML = '<div class="pe-card"><div class="pe-cardhead"><div class="pe-lbl"><span>Email</span><small>private, never shown</small></div></div><div class="pe-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span id="peEmailShown" data-hidden="1">•••••• — verified</span><button type="button" class="pe-eye" id="peEmailReveal" aria-label="Show email" title="Show email"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>';
+        box.innerHTML = '<div class="pe-card"><div class="pe-cardhead"><div class="pe-lbl"><span>Email</span><small>private, never shown</small></div></div><div class="pe-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>' + ME.email + ' — verified</span></div></div>';
       }
     }
     paintEmail(); paintTotp();
@@ -193,31 +186,6 @@
     else { st.textContent = ''; st.className = 'pe-status'; }
   }
 
-  // Email visibility: the address is masked by default; the eye button
-  // reveals or hides it (both the edit field and the verified display).
-  var EYE_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
-  var EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.9 4.2A10.9 10.9 0 0 1 12 4c6.5 0 10 8 10 8a18 18 0 0 1-2.2 3.2M6.6 6.6A18 18 0 0 0 2 12s3.5 8 10 8a10.9 10.9 0 0 0 4.2-.9"/><path d="m3 3 18 18"/></svg>';
-  function setEye(btn, shown) {
-    if (!btn) return;
-    btn.innerHTML = shown ? EYE_OFF : EYE_OPEN;
-    btn.setAttribute('aria-label', shown ? 'Hide email' : 'Show email');
-    btn.setAttribute('title', shown ? 'Hide email' : 'Show email');
-  }
-  function toggleEmailField() {
-    var input = $('peEmail'), btn = $('peEmailEye');
-    if (!input || !btn) return;
-    var show = input.type === 'password';
-    input.type = show ? 'text' : 'password';
-    setEye(btn, show);
-  }
-  function toggleEmailShown() {
-    var span = $('peEmailShown'), btn = $('peEmailReveal');
-    if (!span || !btn) return;
-    var show = span.dataset.hidden === '1';
-    span.dataset.hidden = show ? '0' : '1';
-    span.textContent = show ? (ME.email || 'verified') + ' — verified' : '•••••• — verified';
-    setEye(btn, show);
-  }
   function paintTotp() {
     $('peTotpIdle').style.display = ME.totp_verified ? 'none' : (ME.totp_secret ? 'none' : 'block');
     $('peTotpSetup').style.display = ME.totp_secret && !ME.totp_verified ? 'block' : 'none';
@@ -226,8 +194,6 @@
   }
   function closeIt() { back.classList.remove('open'); }
 
-  on('peEmailEye', 'click', toggleEmailField);
-  on('peEmailReveal', 'click', toggleEmailShown);
   $('peX').addEventListener('click', closeIt);
   back.addEventListener('mousedown', function (e) { if (e.target === back) closeIt(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && back.classList.contains('open')) closeIt(); });
