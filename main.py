@@ -2347,24 +2347,15 @@ def drive_cover_palette(flp_id):
                     "color": palette["color"] if palette else None})
 
 
-@app.route('/drive/download/<flp_id>')
-def drive_download(flp_id):
-    """Download an FLP. Try to proxy it through the site; if that fails,
-    redirect to Google Drive so the browser completes the download itself.
+def _proxy_drive_download(file_id, filename, log_label):
+    """Proxy a Google Drive file download through the site; redirect to Drive on failure.
 
-    Google Drive shows a "virus scan warning" confirm page for large files.
-    We attempt the two-step flow (fetch page, extract token, resubmit). But if
-    the proxy can't get the real file bytes (HTML confirm/quota/error page,
-    network failure, etc.), we NEVER serve that HTML as a .zip - we redirect
-    the browser to Drive's own download URL instead. That way the user always
-    gets a valid file, never a corrupt zip. The proxyed file is streamed in
-    chunks (never loaded fully into memory) for Render's limited RAM.
+    Shared by the per-FLP download route and the full-zip download route. Google
+    Drive shows a "virus scan warning" confirm page for large files; we attempt
+    the two-step flow (fetch page, extract token, resubmit). If the proxy can't
+    get the real file bytes, we NEVER serve HTML as a .zip - we redirect the
+    browser to Drive's own URL. Files are streamed in chunks for Render's RAM.
     """
-    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
-    if not flp:
-        return jsonify({"error": "FLP not found."}), 404
-    file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
-    filename = (flp.get("filename") or "flp") + ".zip"
     # The URL the browser is sent to if the proxy can't fetch the file.
     drive_url = f"https://drive.usercontent.google.com/download?id={file_id}&export=download"
 
@@ -2388,7 +2379,7 @@ def drive_download(flp_id):
             resp.close()
             resp = None
             if confirm is None:
-                logger.warning(f"Drive confirm page unreadable for {flp_id}, redirecting to Drive")
+                logger.warning(f"Drive confirm page unreadable for {log_label}, redirecting to Drive")
                 return redirect(drive_url, code=302)
             action = confirm.get("action") or drive_url
             # Google's confirm form is a GET: all hidden fields (id, export,
@@ -2399,7 +2390,7 @@ def drive_download(flp_id):
             resp = sess.get(action, params=params, stream=True, timeout=120, allow_redirects=True)
             resp.raise_for_status()
     except requests.RequestException as exc:
-        logger.warning(f"Drive download fetch failed for {flp_id}: {exc}, redirecting to Drive")
+        logger.warning(f"Drive download fetch failed for {log_label}: {exc}, redirecting to Drive")
         if resp is not None:
             try:
                 resp.close()
@@ -2411,7 +2402,7 @@ def drive_download(flp_id):
     # proxy didn't get the real file. Redirect to Drive so the browser gets it.
     final_ct = resp.headers.get("Content-Type", "")
     if "text/html" in final_ct:
-        logger.warning(f"Drive download returned HTML for {flp_id} (ct={final_ct}), redirecting to Drive")
+        logger.warning(f"Drive download returned HTML for {log_label} (ct={final_ct}), redirecting to Drive")
         try:
             resp.close()
         except Exception:
@@ -2436,6 +2427,23 @@ def drive_download(flp_id):
             resp.close()
 
     return Response(generate(), status=200, headers=resp_headers)
+
+
+@app.route('/drive/download/<flp_id>')
+def drive_download(flp_id):
+    """Download a single FLP via the shared Drive proxy."""
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
+    if not flp:
+        return jsonify({"error": "FLP not found."}), 404
+    file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
+    filename = (flp.get("filename") or "flp") + ".zip"
+    return _proxy_drive_download(file_id, filename, flp_id)
+
+
+@app.route('/drive/download-full')
+def drive_download_full():
+    """Download the entire Drive as one zip (the full-drive bundle)."""
+    return _proxy_drive_download(FLP_DRIVE_FILE_ID, "wifiskeleton drive.zip", "full-drive")
 
 
 def _parse_drive_confirm(html):
