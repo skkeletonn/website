@@ -507,7 +507,7 @@
           <div class="err" id="authErr"></div>
           <form id="authForm" autocomplete="off">
             <label class="auth-label" for="authUser">Username</label>
-            <input type="text" id="authUser" placeholder="Your username" autocomplete="off" autocapitalize="none">
+            <input type="text" id="authUser" placeholder="Your username" autocomplete="username" autocapitalize="none">
             <label class="auth-label" for="authPass">Password</label>
             <input type="password" id="authPass" placeholder="Your password" autocomplete="current-password">
             <div id="turnstileBox" {% if not turnstile_site_key %}style="display:none"{% endif %}></div>
