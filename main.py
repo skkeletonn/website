@@ -92,13 +92,20 @@ def mention_links(text):
         return f'<a href="/drive/u/{username}" data-user="{username}">@{username}</a>'
     return Markup(pattern.sub(replace, escaped))
 
-# Sessions (Wifiskeleton Drive accounts) need a secret key. Prefer an explicit
-# env var; fall back to a stable per-deploy value so logins survive restarts
-# without re-registering. On Render, set SECRET_KEY in the environment.
-app.secret_key = os.environ.get(
-    "SECRET_KEY",
-    os.environ.get("FLP_ADMIN_KEY", "wifiskeleton-drive-dev-secret") + "-drive",
-)
+# Sessions (Wifiskeleton Drive accounts) need a secret key. Set SECRET_KEY in
+# the environment (Render) so logins survive restarts. If it is NOT set we
+# generate a random per-process key instead of using a hardcoded default — a
+# known default would let anyone forge a signed session cookie and take over
+# owner commands. Random means sessions don't survive a restart (users just
+# re-login), which is far safer than a guessable constant.
+if os.environ.get("SECRET_KEY"):
+    app.secret_key = os.environ["SECRET_KEY"]
+else:
+    app.secret_key = secrets.token_hex(32)
+    logging.getLogger(__name__).warning(
+        "SECRET_KEY is not set — using a random per-process key. Sessions will "
+        "not survive restarts and owner access depends on this. Set SECRET_KEY "
+        "in Render to make it stable.")
 
 # The owner account lives in env vars (set them in Render). It is created or
 # refreshed on every startup, so changing OWNER_PASSWORD + redeploying resets it.
@@ -3676,6 +3683,7 @@ def drive_usercard(username):
         "discord_verified": bool(target.get("discord_verified")),
         "totp_verified": bool(target.get("totp_verified")),
         "verified": bool(target.get("verified")),
+        "is_owner": _is_owner(target),
     })
 
 
