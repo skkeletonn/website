@@ -372,6 +372,12 @@ def check_request_value(kind, value, flp_id=None):
         if internal and safe_id and internal.group(1) == safe_id:
             return value, None
         return clean_soundcloud_url(value)
+    if kind in ("about", "lyrics"):
+        # Longer free-text fields: full check (slur + links + hosted moderation).
+        ok, why = check_free_text(value, f"That {kind}")
+        if not ok:
+            return None, why
+        return value, None
     # name: plain text only — skip hosted moderation so legitimate titles
     # aren't flagged as harassment; the slur filter still blocks real hate.
     ok, why = check_free_text(value, "That name", light=True)
