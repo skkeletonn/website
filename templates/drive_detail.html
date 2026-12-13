@@ -180,8 +180,17 @@
     .mention-avatar img{width:100%;height:100%;object-fit:cover}
     .mention-meta{display:grid;line-height:1.25}.mention-handle{font-size:11px;color:var(--sec)}
     .mention-help{margin-top:6px;color:var(--sec);font-size:11px}
-    .instrumental-download{display:inline-flex;margin-top:8px;color:var(--btn);font-size:12px;font-weight:650}
-    .instrumental-download:hover{text-decoration:underline}
+    .audio-player{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);margin-top:8px}
+    .ap-play{width:44px;height:44px;flex-shrink:0;border-radius:50%;border:none;background:var(--btn);color:#fff;display:grid;place-items:center;cursor:pointer;transition:transform .12s,background .2s}
+    .ap-play:hover{background:var(--btnh)}
+    .ap-play:active{transform:scale(.94)}
+    .ap-play .i{width:20px;height:20px}
+    .ap-track{flex:1;height:6px;border-radius:99px;background:var(--line);position:relative;cursor:pointer;min-width:80px}
+    .ap-fill{height:100%;width:0;border-radius:99px;background:var(--btn);transition:width .1s linear}
+    .ap-time{font-size:12px;color:var(--sec);font-variant-numeric:tabular-nums;flex-shrink:0;min-width:78px;text-align:right}
+    .ap-dl{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:650;color:var(--btn);text-decoration:none;flex-shrink:0;padding:6px 10px;border-radius:99px;background:rgba(0,113,227,.08)}
+    .ap-dl:hover{text-decoration:underline}
+    .audio-player audio{display:none}
 
     /* changelog */
     .cl-item{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -312,7 +321,7 @@
             <input type="text" id="ed-instrumental" maxlength="500" placeholder="https://soundcloud.com/artist/instrumental">
             <label for="instFile">Or upload an instrumental audio file</label>
             <div class="upload-row"><input type="file" id="instFile" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac,.mp3,.wav,.ogg,.m4a,.flac"><button type="button" class="btn ghost" id="instUpload">Upload audio</button></div>
-            <p class="hint" id="instUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 25 MB.</p>
+            <p class="hint" id="instUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 100 MB.</p>
             <div class="actions">
               <button type="button" class="btn primary" id="saveEdits">{{ 'Save updates' if can_direct else 'Submit suggestions' }}</button>
               <button type="button" class="btn ghost" id="clearEdits">Clear fields</button>
@@ -329,7 +338,7 @@
       <div class="section-head"><h2>Instrumental</h2><span class="sub">Listen to or download an available instrumental.</span></div>
       {% if flp.instrumental_url %}
         {% if 'soundcloud.com' in flp.instrumental_url %}<div class="instrumental-sc"><iframe title="Instrumental SoundCloud player" src="https://w.soundcloud.com/player/?url={{ flp.instrumental_url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" allow="autoplay"></iframe></div>
-        {% else %}<audio class="instrumental-audio" controls preload="none" src="{{ flp.instrumental_url }}">Your browser does not support audio playback.</audio>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="instrumental-download" href="{{ flp.instrumental_url }}" download>Download instrumental</a>{% endif %}{% endif %}
+        {% else %}<div class="audio-player" data-src="{{ flp.instrumental_url }}"><button type="button" class="ap-play" aria-label="Play"><svg class="i" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button><div class="ap-track" role="slider" aria-label="Seek" tabindex="0"><div class="ap-fill"></div></div><span class="ap-time">0:00 / 0:00</span>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="ap-dl" href="{{ flp.instrumental_url }}" download>Download</a>{% endif %}<audio preload="metadata" src="{{ flp.instrumental_url }}"></audio></div>{% endif %}
       {% elif flp.has_instrumental %}<p class="instrumental-note">The project includes an instrumental, but no preview file has been added yet. If you have it, use Edit track to suggest an audio upload or SoundCloud link.</p>
       {% else %}<p class="instrumental-note">No instrumental preview yet. Know where to find it? Use Edit track to suggest an audio upload or SoundCloud link.</p>{% endif %}
     </section>
@@ -692,6 +701,50 @@
           .catch(function () { toast('Network error.', true); vb.disabled = false; });
       });
 
+      // Discord-style audio player for uploaded instrumentals
+      function fmtTime(sec) {
+        if (!sec || isNaN(sec) || sec < 0) return '0:00';
+        var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+        return m + ':' + (s < 10 ? '0' : '') + s;
+      }
+      document.querySelectorAll('.audio-player').forEach(function (player) {
+        var audio = player.querySelector('audio');
+        var playBtn = player.querySelector('.ap-play');
+        var track = player.querySelector('.ap-track');
+        var fill = player.querySelector('.ap-fill');
+        var timeEl = player.querySelector('.ap-time');
+        if (!audio || !playBtn) return;
+        var playing = false;
+        function setIcon(on) {
+          playBtn.innerHTML = on
+            ? '<svg class="i" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>'
+            : '<svg class="i" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+        }
+        function seek(e) {
+          var r = track.getBoundingClientRect();
+          var ratio = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+          if (audio.duration) audio.currentTime = ratio * audio.duration;
+        }
+        playBtn.addEventListener('click', function () {
+          if (audio.paused) { audio.play().catch(function () {}); } else { audio.pause(); }
+        });
+        track.addEventListener('click', seek);
+        track.addEventListener('keydown', function (e) {
+          if (e.key === 'ArrowLeft') { audio.currentTime = Math.max(0, audio.currentTime - 5); }
+          else if (e.key === 'ArrowRight') { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5); }
+        });
+        audio.addEventListener('play', function () { playing = true; setIcon(true); });
+        audio.addEventListener('pause', function () { playing = false; setIcon(false); });
+        audio.addEventListener('ended', function () { playing = false; setIcon(false); });
+        audio.addEventListener('loadedmetadata', function () {
+          if (timeEl) timeEl.textContent = '0:00 / ' + fmtTime(audio.duration);
+        });
+        audio.addEventListener('timeupdate', function () {
+          if (timeEl) timeEl.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+          if (audio.duration) fill.style.width = (audio.currentTime / audio.duration * 100) + '%';
+        });
+      });
+
       // comment: post
       var cf = $('#commentForm');
       var mentionInput = $('#commentBody'), mentionMenu = $('#mentionMenu'), mentionTimer = 0, mentionSerial = 0, mentionRange = null, mentionActive = -1;
@@ -957,5 +1010,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6968ef08983dd30',t:'MTc5NzE4MTU3NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6968ef08983dd30',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a696aa9af8db2259',t:'MTc5NzE4MjcwOA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a696aa9af8db2259',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
