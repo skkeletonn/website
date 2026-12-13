@@ -145,8 +145,6 @@ if psycopg2 and DATABASE_URL:
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS instrumental_url TEXT")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS instrumental_filename TEXT")
         _cur.execute("ALTER TABLE drive_requests ADD COLUMN IF NOT EXISTS extra TEXT")
-        _cur.execute("ALTER TABLE drive_instrumental_files ADD COLUMN IF NOT EXISTS mimetype TEXT")
-        _cur.execute("ALTER TABLE drive_instrumental_files ADD COLUMN IF NOT EXISTS size INT")
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_notifications (
                 id         SERIAL PRIMARY KEY,
