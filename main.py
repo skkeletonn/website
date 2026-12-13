@@ -126,6 +126,14 @@ GOOGLE_AUTH_SCOPE = "openid email profile"
 # (flp + backups + audio/vocals) requires listing the folder via the API).
 DRIVE_API_KEY = (os.environ.get("DRIVE_API_KEY") or "").strip()
 
+# GitHub Releases-backed folder zips. Pre-built zips of each FLP folder are
+# uploaded to a GitHub release once (locally, via build_github_releases.py).
+# Downloads then 302-redirect to GitHub's CDN - instant, no Drive throttling,
+# no Render disk, no build on demand. Format of GITHUB_REPO_FULL: "owner/repo".
+GITHUB_REPO_FULL = (os.environ.get("GITHUB_REPO_FULL") or "").strip()
+GITHUB_RELEASE_TAG = (os.environ.get("GITHUB_RELEASE_TAG") or "flp-zips").strip()
+GITHUB_TOKEN = (os.environ.get("GITHUB_TOKEN") or "").strip()
+
 # Discord OAuth is used to prove which Discord account a Drive profile controls.
 # Verified identities are an explicit allowlist of immutable Discord user IDs.
 DISCORD_OAUTH_CLIENT_ID = (os.environ.get("DISCORD_OAUTH_CLIENT_ID") or "").strip()
@@ -2683,6 +2691,16 @@ def _download_folder_zip(flp_id):
     file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
     base_name = flp.get("filename") or flp_id
     zip_name = f"{base_name}.zip"
+
+    # GitHub Releases backend: if configured, redirect to the pre-built zip
+    # on GitHub's CDN. Instant, no Drive, no build, no Render disk.
+    if GITHUB_REPO_FULL:
+        # Assets are uploaded as {flp_id}.zip by build_github_releases.py.
+        asset_url = (
+            f"https://github.com/{GITHUB_REPO_FULL}"
+            f"/releases/download/{GITHUB_RELEASE_TAG}/{flp_id}.zip"
+        )
+        return redirect(asset_url)
 
     if not DRIVE_API_KEY:
         filename = (flp.get("filename") or "flp") + ".flp"
