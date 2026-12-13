@@ -2352,13 +2352,23 @@ def _smtp_send_one(acct, to, subject, html_body):
         # resolved IPv4 but pass the real hostname to starttls for the TLS
         # SNI/cert so Gmail still validates the connection.
         ip, host = _resolve_ipv4(SMTP_HOST)
-        with smtplib.SMTP(ip or SMTP_HOST, SMTP_PORT, timeout=15) as s:
-            s.ehlo(host)
-            s.starttls(host=host)
-            s.ehlo(host)
-            s.login(acct["user"], acct["pass"])
-            s.sendmail(acct["user"], [to], msg.as_string())
-        return True, None
+        # Retry once on timeout: Render's outbound connections can be slow,
+        # and a 15s timeout on the first attempt can fail even when the
+        # second attempt succeeds. Gmail SMTP is reliable once connected.
+        for attempt in range(2):
+            try:
+                with smtplib.SMTP(ip or SMTP_HOST, SMTP_PORT, timeout=30) as s:
+                    s.ehlo(host)
+                    s.starttls(host=host)
+                    s.ehlo(host)
+                    s.login(acct["user"], acct["pass"])
+                    s.sendmail(acct["user"], [to], msg.as_string())
+                return True, None
+            except (smtplib.SMTPException, OSError) as e:
+                if attempt == 0:
+                    time.sleep(2)
+                    continue
+                raise
     except smtplib.SMTPException as e:
         return False, f"smtp_{type(e).__name__}: {e}"
     except Exception as e:
@@ -2402,7 +2412,14 @@ _pending_logins = {}
 def drive_detail_page(flp_id):
     overrides = flp_store.get_overrides()
     drive_ids = flp_store.get_drive_file_ids()
-    flp = get_flp_by_id(flps_data, flp_id, overrides, drive_ids)
+    # Build the vocals-files map for this FLP so the vocals tab can show
+    # every vocal stem (multi-vocals support), not just the first one.
+    vocals_map = None
+    if flp_id in {f.get("id") for f in flps_data}:
+        vfiles = flp_store.list_audio_files("vocals", flp_id)
+        if vfiles:
+            vocals_map = {flp_id: vfiles}
+    flp = get_flp_by_id(flps_data, flp_id, overrides, drive_ids, vocals_map)
     if not flp:
         return jsonify({"error": "FLP not found"}), 404
     try:
@@ -2772,26 +2789,40 @@ def _sync_vocals_from_drive(force=False):
             candidates = audio_in_audio_folder or audio_anywhere
             if not candidates:
                 continue
-            rel, fid = candidates[0]
-            original_name = os.path.basename(rel)
+            # Collect ALL audio files from the folder (not just the first),
+            # so every vocal stem gets synced, not just one.
+            for rel, fid in candidates:
+                original_name = os.path.basename(rel)
+                ext = os.path.splitext(original_name)[1].lower()
+                stored_name = secrets.token_hex(16) + ext
+                mimetype = mimetypes.guess_type(original_name)[0] or "application/octet-stream"
+                tmpdir = tempfile.mkdtemp(prefix="vsync_")
+                ok_rel, tmp_path = _download_one_file(session, rel, fid, tmpdir, 0)
+                if not tmp_path:
+                    logger.warning(f"Drive vocals sync: could not download {flp_id} ({rel})")
+                    continue
+                # Skip files over 50MB: a single large audio file loaded fully
+                # into memory can OOM-kill Render's 512MB free tier (shows as
+                # a 503). The user can manually upload larger stems if needed.
+                file_size = os.path.getsize(tmp_path)
+                if file_size > 50 * 1024 * 1024:
+                    logger.warning(f"Drive vocals sync: skipping {flp_id} ({rel}) - file is {file_size // (1024*1024)}MB (over 50MB limit)")
+                    continue
+                with open(tmp_path, "rb") as f:
+                    data = f.read()
+                if not flp_store.save_audio_file("vocals", flp_id, stored_name, mimetype, data):
+                    logger.warning(f"Drive vocals sync: store failed for {flp_id} ({rel})")
+                    del data  # free memory promptly (avoids OOM on 512MB Render)
+                    continue
+                del data
+                url = f"/drive/media/vocals/{flp_id}/{stored_name}"
+                flp_store.save_override(flp_id, {"vocals_url": url,
+                                                 "vocals_filename": original_name,
+                                                 "has_vocals": True})
+                synced += 1
+                time.sleep(0.3)  # small pause between multiple files in a folder
+            continue
             ext = os.path.splitext(original_name)[1].lower()
-            stored_name = secrets.token_hex(16) + ext
-            mimetype = mimetypes.guess_type(original_name)[0] or "application/octet-stream"
-            tmpdir = tempfile.mkdtemp(prefix="vsync_")
-            ok_rel, tmp_path = _download_one_file(session, rel, fid, tmpdir, 0)
-            if not tmp_path:
-                logger.warning(f"Drive vocals sync: could not download {flp_id} ({rel})")
-                continue
-            with open(tmp_path, "rb") as f:
-                data = f.read()
-            if not flp_store.save_audio_file("vocals", flp_id, stored_name, mimetype, data):
-                logger.warning(f"Drive vocals sync: store failed for {flp_id}")
-                continue
-            url = f"/drive/media/vocals/{flp_id}/{stored_name}"
-            flp_store.save_override(flp_id, {"vocals_url": url,
-                                             "vocals_filename": original_name,
-                                             "has_vocals": True})
-            synced += 1
             if synced % 10 == 0:
                 logger.info(f"Drive vocals sync: {synced} synced so far ({i + 1}/{total})")
         except Exception as e:
