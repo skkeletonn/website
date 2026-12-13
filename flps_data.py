@@ -2218,7 +2218,10 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
         name = ov.get("name") or flp.get("name")
         instrumental_url = ov.get("instrumental_url") or flp.get("instrumental_url") or ""
         instrumental_filename = ov.get("instrumental_filename") or flp.get("instrumental_filename") or ""
+        vocals_url = ov.get("vocals_url") or flp.get("vocals_url") or ""
+        vocals_filename = ov.get("vocals_filename") or flp.get("vocals_filename") or ""
         has_inst = bool(ov.get("has_instrumental", flp.get("has_instrumental", False)) or instrumental_url)
+        has_voc = bool(ov.get("has_vocals", flp.get("has_vocals", False)) or vocals_url)
         cover = ov.get("cover") or flp.get("cover")
         sc = ov.get("soundcloud") or flp.get("soundcloud")
         # Per-project Drive file ID if set; otherwise fall back to the whole zip.
@@ -2232,6 +2235,9 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
             "has_instrumental": bool(has_inst),
             "instrumental_url": instrumental_url,
             "instrumental_filename": instrumental_filename,
+            "vocals_url": vocals_url,
+            "vocals_filename": vocals_filename,
+            "has_vocals": bool(has_voc),
             "about": ov.get("about", flp.get("about", "")) or "",
             "lyrics": ov.get("lyrics", flp.get("lyrics", "")) or "",
             "category": "instrumental" if has_inst else "song",
