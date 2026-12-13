@@ -105,8 +105,14 @@
           {% if discord_oauth_enabled %}
             {% if user.discord_review %}
             <div class="pe-status warn">Your Discord link is flagged and under review by an admin.</div>
+            <div class="pe-row" style="align-items:center;margin-top:10px">
+              <button type="button" class="pe-btn" id="peDiscordUnlink">Unlink Discord</button>
+            </div>
             {% elif user.discord_id %}
             <div class="pe-status">Connected to <b>{{ user.discord_username or user.discord_id }}</b> (ID: {{ user.discord_id }}) — not on the verified list yet.</div>
+            <div class="pe-row" style="align-items:center;margin-top:10px">
+              <button type="button" class="pe-btn" id="peDiscordUnlink">Unlink Discord</button>
+            </div>
             {% else %}
             <div class="pe-row" style="align-items:center">
               <a class="pe-btn solid" href="/drive/auth/discord" id="peDiscordVerify">Verify with Discord</a>
@@ -130,6 +136,23 @@
               panel.style.display = 'block';
               btn.textContent = 'Hide request info';
               panel.innerHTML = 'No Discord, or your ID not on file? DM <b>witheredbatsy</b> (SoundCloud handle <b>2011gutwrench</b>) and ask to be verified. The owner can verify accounts manually.';
+            });
+          })();
+
+          (function () {
+            var btn = document.getElementById('peDiscordUnlink');
+            if (!btn) return;
+            btn.addEventListener('click', function () {
+              if (!confirm('Unlink your Discord account? You will need to reconnect and re-verify.')) return;
+              btn.disabled = true;
+              btn.textContent = 'Unlinking…';
+              fetch('/api/drive/discord/unlink', { method: 'POST' })
+                .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+                .then(function (res) {
+                  if (res.ok && res.j.ok) { location.reload(); }
+                  else { btn.disabled = false; btn.textContent = 'Unlink Discord'; alert(res.j.error || 'Could not unlink.'); }
+                })
+                .catch(function () { btn.disabled = false; btn.textContent = 'Unlink Discord'; alert('Network error.'); });
             });
           })();
           </script>
@@ -274,7 +297,7 @@
     post('/api/drive/email/send', { email: email })
       .then(function (j) {
         if (j.sent) { st.textContent = 'Code sent — check your inbox.'; st.className = 'pe-status'; }
-        else if (j.code) { st.textContent = 'Email sending not configured — your code: ' + j.code; st.className = 'pe-status warn'; $('peEmailCode').value = j.code; }
+        else if (j.code) { st.textContent = (j.note || 'Here is your code: ') + j.code; st.className = 'pe-status warn'; $('peEmailCode').value = j.code; }
         else { showErr(j.error || 'Could not send code.'); }
         btn.disabled = false;
       })
