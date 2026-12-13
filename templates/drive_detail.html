@@ -751,21 +751,16 @@
     // while to package). The first click may return 202 "building" - poll
     // until the zip is ready, then trigger the actual download.
     (function () {
-      function triggerDownload(url, filename) {
-        fetch(url).then(function (r) {
-          if (!r.ok) throw new Error('Download failed');
-          return r.blob().then(function (b) {
-            var a = document.createElement('a');
-            a.href = URL.createObjectURL(b);
-            a.download = filename || 'download.zip';
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-          });
-        }).catch(function (e) {
-          alert('Download failed: ' + e.message);
-        });
+      function doNativeDownload(url, filename) {
+        // Native anchor navigation: follows the 302 to GitHub (or streams
+        // the Render-built zip) without CORS issues. fetch+blob breaks on
+        // cross-origin GitHub redirects, so we never read the body in JS.
+        var d = document.createElement('a');
+        d.href = url;
+        d.download = filename || 'download.zip';
+        document.body.appendChild(d);
+        d.click();
+        d.remove();
       }
 
       function folderZipClick(e) {
@@ -778,14 +773,16 @@
         var origText = a.innerHTML;
         a.setAttribute('data-folderzip-ready', '0');
         a.style.opacity = '0.6';
-        a.innerHTML = 'Packaging…';
+        a.innerHTML = 'Checking…';
 
         var attempts = 0;
         var maxAttempts = 120; // poll for up to ~10 minutes
-        var timer = setInterval(function () {
+
+        function poll() {
           attempts++;
           fetch(url).then(function (r) {
             if (r.status === 202) {
+              // Still building on the server - keep polling.
               if (attempts >= maxAttempts) {
                 clearInterval(timer);
                 a.style.opacity = '';
@@ -794,30 +791,36 @@
                 alert('Packaging is taking long. Try again in a moment.');
                 return;
               }
-              return; // still building, keep polling
+              a.innerHTML = 'Packaging…';
+              return;
             }
-            if (r.ok) {
-              clearInterval(timer);
-              a.style.opacity = '';
-              a.innerHTML = 'Downloading…';
-              triggerDownload(url, flpId + '.zip');
-              setTimeout(function () {
-                a.innerHTML = origText;
-                a.removeAttribute('data-folderzip-ready');
-              }, 3000);
-            } else {
-              clearInterval(timer);
-              a.style.opacity = '';
-              a.innerHTML = origText;
-              a.removeAttribute('data-folderzip-ready');
-            }
-          }).catch(function () {
+            // Ready: either Render streams the zip (r.ok) or we've been
+            // redirected to GitHub (fetch follows it; r.ok on GitHub).
             clearInterval(timer);
             a.style.opacity = '';
-            a.innerHTML = origText;
-            a.removeAttribute('data-folderzip-ready');
+            a.innerHTML = 'Downloading…';
+            doNativeDownload(url, flpId + '.zip');
+            setTimeout(function () {
+              a.innerHTML = origText;
+              a.removeAttribute('data-folderzip-ready');
+            }, 3000);
+          }).catch(function () {
+            // fetch rejected (CORS on the GitHub redirect) - the download
+            // is still fine via native navigation.
+            clearInterval(timer);
+            a.style.opacity = '';
+            a.innerHTML = 'Downloading…';
+            doNativeDownload(url, flpId + '.zip');
+            setTimeout(function () {
+              a.innerHTML = origText;
+              a.removeAttribute('data-folderzip-ready');
+            }, 3000);
           });
-        }, 5000);
+        }
+
+        // Check immediately, then poll every 5s if still building.
+        var timer = setInterval(poll, 5000);
+        poll();
       }
 
       document.addEventListener('click', function (e) {
@@ -901,5 +904,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a690c9188be64eb0',t:'MTc5NzEyMTA0Mw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a690c9188be64eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a69524417887a398',t:'MTc5NzE2NjcyMA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a69524417887a398',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
