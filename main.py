@@ -2251,13 +2251,10 @@ def _totp_otpauth_uri(secret, username):
 # --------------------------------------------------------------------------
 # Email sending. Primary: Gmail SMTP (free, no monthly bill - you bring your own
 # Gmail account(s) and use an app password). Multiple SMTP accounts rotate with
-# failover so one hitting its daily cap doesn't stop all mail. Resend is kept as
-# a fallback if SMTP isn't configured. Set SMTP_USER/SMTP_PASS (single account)
+# failover so one hitting its daily cap doesn't stop all mail.
+# Set SMTP_USER/SMTP_PASS (single account)
 # or SMTP_ACCOUNTS (JSON list) to enable Gmail SMTP.
 # --------------------------------------------------------------------------
-
-RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
-RESEND_FROM = os.environ.get("RESEND_FROM", "Vadrifts <onboarding@resend.dev>").strip()
 
 SMTP_HOST = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip()
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
@@ -2344,9 +2341,9 @@ def _smtp_send_one(acct, to, subject, html_body):
 
 
 def _send_email(to, subject, html_body):
-    """Send an email. Gmail SMTP (primary, with account rotation) first, then
-    Resend (fallback). Returns (ok, error_or_None). If neither is configured,
-    returns (False, 'no_resend') so the caller can surface that clearly."""
+    """Send an email via Gmail SMTP (with account rotation).
+    Returns (ok, error_or_None). If no SMTP is configured, returns
+    (False, 'no_smtp') so the caller can surface that clearly."""
     smtp_err = None
     if _SMTP_ACCOUNTS:
         picked = _smtp_pick_account()
@@ -2363,28 +2360,9 @@ def _send_email(to, subject, html_body):
             logger.warning(f"SMTP send failed via {acct['user']}: {err}")
         else:
             smtp_err = "all_smtp_accounts_exhausted"
-    if RESEND_API_KEY:
-        try:
-            r = requests.post(
-                "https://api.resend.com/emails",
-                headers={"Authorization": f"Bearer {RESEND_API_KEY}",
-                         "Content-Type": "application/json"},
-                json={"from": RESEND_FROM, "to": to, "subject": subject, "html": html_body},
-                timeout=10,
-            )
-            if r.status_code in (200, 202):
-                return True, None
-            try:
-                err = r.json().get("message") or r.text[:200]
-            except Exception:
-                err = r.text[:200]
-            return False, f"resend_{r.status_code}: {err}"
-        except requests.RequestException as e:
-            logger.warning(f"Resend email failed: {e}")
-            return False, f"resend_error: {e}"
-    # Neither SMTP nor Resend delivered. If SMTP was tried, surface its error;
-    # otherwise nothing is configured at all.
-    return False, smtp_err or "no_resend"
+    # No SMTP account delivered. Surface the error (or a clear
+    # "not configured" message if no SMTP accounts were set up at all).
+    return False, smtp_err or "no_smtp"
 
 
 # in-memory email verification codes: {uid: (code, email, expiry_timestamp)}
@@ -4125,7 +4103,7 @@ def drive_verify_reset():
 
 
 # --------------------------------------------------------------------------
-# Email verification (2-step) via Resend, with a UI fallback if not configured
+# Email verification (2-step) via Gmail SMTP, with a UI fallback if not configured
 # --------------------------------------------------------------------------
 
 @app.route('/api/drive/email/send', methods=['POST'])
@@ -4148,18 +4126,18 @@ def drive_email_send():
         f"<p style='color:#666'>It expires in 15 minutes.</p></div>")
     if sent:
         return jsonify({"ok": True, "sent": True})
-    # Email sending isn't configured, or Resend rejected/failed the send.
+    # Email sending isn't configured, or SMTP rejected/failed the send.
     # We deliberately do NOT return the code: showing it in the UI defeats
     # the purpose of verification (it proves nothing if anyone can read the
     # code from the page). Surface the real reason instead so the user knows
     # to fix the sender config / use a deliverable address.
     logger.warning(f"drive_email_send: email send failed for {user['username']}: {err}")
-    if err == "no_resend":
+    if err == "no_smtp":
         return jsonify({"ok": False, "sent": False,
-                        "error": "Email sending isn't configured on this server. Set Gmail SMTP (SMTP_USER/SMTP_PASS or SMTP_ACCOUNTS with an app password) or RESEND_API_KEY to enable verification."}), 503
+                        "error": "Email sending isn't configured on this server. Set Gmail SMTP (SMTP_USER/SMTP_PASS or SMTP_ACCOUNTS with an app password) to enable verification."}), 503
     hint = " Check your SMTP account credentials and app password (Gmail requires an app password, not your login password) and that the account hasn't hit its daily send cap."
     return jsonify({"ok": False, "sent": False,
-                    "error": "Email send failed - " + (err or "resend rejected it") + hint}), 502
+                    "error": "Email send failed - " + (err or "SMTP rejected it") + hint}), 502
 
 
 @app.route('/api/drive/email/confirm', methods=['POST'])
