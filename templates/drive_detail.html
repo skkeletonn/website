@@ -190,6 +190,7 @@
     .ap-time{font-size:12px;color:var(--sec);font-variant-numeric:tabular-nums;flex-shrink:0;min-width:78px;text-align:right}
     .ap-dl{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:650;color:var(--btn);text-decoration:none;flex-shrink:0;padding:6px 10px;border-radius:99px;background:rgba(0,113,227,.08)}
     .ap-dl:hover{text-decoration:underline}
+    .ap-dl.is-busy{pointer-events:none;opacity:.65;cursor:default}
     .audio-player audio{display:none}
 
     /* changelog */
@@ -322,6 +323,9 @@
             <label for="instFile">Or upload an instrumental audio file</label>
             <div class="upload-row"><input type="file" id="instFile" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac,.mp3,.wav,.ogg,.m4a,.flac"><button type="button" class="btn ghost" id="instUpload">Upload audio</button></div>
             <p class="hint" id="instUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 100 MB.</p>
+            <label for="ed-instrumental-filename">Instrumental file name</label>
+            <input type="text" id="ed-instrumental-filename" maxlength="300" placeholder="Auto-filled from the uploaded file · edit to match the .flp">
+            <p class="hint" id="instNameHint">FL Studio matches the instrumental to the project <b>by file name</b>. If this doesn't match the missing audio file in the .flp, rename your file to match it before uploading — otherwise the project won't find the instrumental.</p>
             <div class="actions">
               <button type="button" class="btn primary" id="saveEdits">{{ 'Save updates' if can_direct else 'Submit suggestions' }}</button>
               <button type="button" class="btn ghost" id="clearEdits">Clear fields</button>
@@ -338,7 +342,7 @@
       <div class="section-head"><h2>Instrumental</h2><span class="sub">Listen to or download an available instrumental.</span></div>
       {% if flp.instrumental_url %}
         {% if 'soundcloud.com' in flp.instrumental_url %}<div class="instrumental-sc"><iframe title="Instrumental SoundCloud player" src="https://w.soundcloud.com/player/?url={{ flp.instrumental_url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" allow="autoplay"></iframe></div>
-        {% else %}<div class="audio-player" data-src="{{ flp.instrumental_url }}"><button type="button" class="ap-play" aria-label="Play"><svg class="i" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button><div class="ap-track" role="slider" aria-label="Seek" tabindex="0"><div class="ap-fill"></div></div><span class="ap-time">0:00 / 0:00</span>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="ap-dl" href="{{ flp.instrumental_url }}" download>Download</a>{% endif %}<audio preload="metadata" src="{{ flp.instrumental_url }}"></audio></div>{% endif %}
+        {% else %}<div class="audio-player" data-src="{{ flp.instrumental_url }}"><button type="button" class="ap-play" aria-label="Play"><svg class="i" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button><div class="ap-track" role="slider" aria-label="Seek" tabindex="0"><div class="ap-fill"></div></div><span class="ap-time">0:00 / 0:00</span>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="ap-dl" href="{{ flp.instrumental_url }}?download=1" download="{{ flp.instrumental_filename or 'instrumental' }}">Download</a>{% endif %}<audio preload="metadata" src="{{ flp.instrumental_url }}"></audio></div>{% endif %}
       {% elif flp.has_instrumental %}<p class="instrumental-note">The project includes an instrumental, but no preview file has been added yet. If you have it, use Edit track to suggest an audio upload or SoundCloud link.</p>
       {% else %}<p class="instrumental-note">No instrumental preview yet. Know where to find it? Use Edit track to suggest an audio upload or SoundCloud link.</p>{% endif %}
     </section>
@@ -576,6 +580,12 @@
         if ($('#ed-about').value.trim()) edits.about = $('#ed-about').value.trim();
         if ($('#ed-lyrics').value.trim()) edits.lyrics = $('#ed-lyrics').value.trim();
         if ($('#ed-instrumental').value.trim()) edits.instrumental = $('#ed-instrumental').value.trim();
+        // File name rides with the instrumental upload so the download saves
+        // under the uploader's original name. Only send it when there's an
+        // instrumental URL to attach it to.
+        if (edits.instrumental && $('#ed-instrumental-filename').value.trim()) {
+          edits.instrumental_filename = $('#ed-instrumental-filename').value.trim();
+        }
         if (!Object.keys(edits).length) { toast('Fill in at least one field.', true); return; }
         saveBtn.disabled = true;
         post('/api/drive/edit', { flp_id: FLP_ID, edits: edits })
@@ -592,7 +602,7 @@
       // clear
       var clearBtn = $('#clearEdits');
       if (clearBtn) clearBtn.addEventListener('click', function () {
-        ['ed-name','ed-sc','ed-about','ed-lyrics','ed-instrumental'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
+        ['ed-name','ed-sc','ed-about','ed-lyrics','ed-instrumental','ed-instrumental-filename'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
         var file=$('#instFile');if(file)file.value='';
       });
 
@@ -604,7 +614,7 @@
         uploadBtn.disabled = true; hint.textContent = 'Uploading audio…';
         fetch('/api/drive/instrumental/upload', { method: 'POST', body: body })
           .then(function(r){return r.json();})
-          .then(function(j){if(!j.ok)throw Error(j.error||'Upload failed.');$('#ed-instrumental').value=j.url;hint.textContent='Uploaded and attached to this update. Submit the form to send it for review.';toast('Instrumental uploaded.');})
+          .then(function(j){if(!j.ok)throw Error(j.error||'Upload failed.');$('#ed-instrumental').value=j.url;var nf=$('#ed-instrumental-filename');if(nf)nf.value=j.filename||'';hint.textContent='Uploaded and attached to this update. Submit the form to send it for review.';toast('Instrumental uploaded.');})
           .catch(function(e){hint.textContent=e.message||'Upload failed. Try again.';toast(hint.textContent,true);})
           .then(function(){uploadBtn.disabled=false;});
       });
@@ -742,6 +752,24 @@
         audio.addEventListener('timeupdate', function () {
           if (timeEl) timeEl.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
           if (audio.duration) fill.style.width = (audio.currentTime / audio.duration * 100) + '%';
+        });
+      });
+
+      // Prevent rapid multi-clicks from stacking duplicate downloads (large
+      // instrumental files can take a moment to start, so users often click
+      // again). Lock the button for a few seconds after the first click.
+      document.querySelectorAll('.ap-dl').forEach(function (a) {
+        a.addEventListener('click', function (e) {
+          if (a.dataset.downloading === '1') { e.preventDefault(); return; }
+          a.dataset.downloading = '1';
+          a.classList.add('is-busy');
+          var orig = a.textContent;
+          a.textContent = 'Downloading…';
+          setTimeout(function () {
+            a.dataset.downloading = '';
+            a.classList.remove('is-busy');
+            a.textContent = orig;
+          }, 6000);
         });
       });
 
@@ -1010,5 +1038,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a696aa9af8db2259',t:'MTc5NzE4MjcwOA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a696aa9af8db2259',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a697b1180f882a09',t:'MTc5NzE5MzQ2MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a697b1180f882a09',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
