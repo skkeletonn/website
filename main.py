@@ -87,13 +87,16 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 @app.errorhandler(500)
 def _handle_500(exc):
-    """Return JSON for API routes so a hidden server error surfaces a real
-    message instead of an HTML page the client can't parse (which the JS
-    turns into a generic 'Server error.')."""
+    """Return JSON for API routes so a hidden server error surfaces the REAL
+    cause instead of an HTML page the client can't parse (which the JS turns
+    into a generic 'Server error.')."""
     import traceback
-    logger.error("Unhandled 500 on %s: %s\n%s", request.path, exc, traceback.format_exc())
+    # Flask wraps unhandled exceptions in InternalServerError; surface the
+    # actual underlying exception so the client (and logs) show what failed.
+    real = getattr(exc, "original_exception", None) or exc.__cause__ or exc
+    logger.error("Unhandled 500 on %s: %s: %s\n%s", request.path, type(real).__name__, real, traceback.format_exc())
     if request.path.startswith("/api/"):
-        return jsonify({"ok": False, "error": f"Server error: {exc}"}), 500
+        return jsonify({"ok": False, "error": f"Server error: {type(real).__name__}: {real}"}), 500
     return "Internal server error", 500
 
 
