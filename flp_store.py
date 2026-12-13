@@ -52,7 +52,21 @@ except ImportError:
 _pg_available = False
 if psycopg2 and DATABASE_URL:
     try:
-        _conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+        # Retry the initial connection: a single transient failure (DB still
+        # spinning up, a network blip, sslmode hiccup) must NOT permanently
+        # switch the whole app to ephemeral JSON storage — that silently wipes
+        # all data on the next deploy. Retry with backoff before giving up.
+        _conn = None
+        for _pg_attempt in range(6):
+            try:
+                _conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+                break
+            except Exception as _e:
+                logger.warning(
+                    f"Drive store: Postgres connect attempt {_pg_attempt + 1}/6 failed ({_e}); retrying in 3s...")
+                time.sleep(3)
+        if not _conn:
+            raise RuntimeError("Postgres unreachable after 6 connect attempts")
         _cur = _conn.cursor()
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_users (
@@ -208,14 +222,14 @@ if psycopg2 and DATABASE_URL:
         _cur.close()
         _conn.close()
         _pg_available = True
-        logger.info("Drive store: Postgres ready")
+        logger.info("Drive store: Postgres ready (durable storage active)")
     except Exception as e:
-        logger.warning(f"Drive store: Postgres unavailable ({e}), using JSON files")
-        logger.warning(
-            "Drive store: DATABASE_URL is not set or Postgres is unreachable. "
-            "Data is being stored in ephemeral JSON files under FLP_DATA_DIR and "
-            "WILL BE WIPED on every restart/redeploy. Set DATABASE_URL to a "
-            "managed Postgres to keep accounts and progress durable."
+        logger.error(f"Drive store: Postgres unavailable ({e}); falling back to ephemeral JSON")
+        logger.error(
+            "*** CRITICAL: Postgres is unreachable. ALL data (accounts, points, "
+            "requests, overrides, comments, instrumentals) is being stored in "
+            "EPHEMERAL JSON files that WILL BE WIPED on every restart/redeploy. "
+            "Reconnect the database and redeploy immediately to avoid data loss. ***"
         )
 
 
