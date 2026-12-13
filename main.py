@@ -2518,49 +2518,31 @@ def _enumerate_folder(folder_id, base_path=""):
     return items
 
 
-def _download_folder_zip(flp_id):
-    """Zip an entire FLP folder (flp + backups + audio) via the Drive API.
+# Folder-zip build cache. Building a folder zip means downloading every
+# file in the folder (flp + backups + audio) one-by-one from Drive, which
+# takes a long time for big folders. Doing it inside the download request
+# made the user wait minutes. Instead, build in a background thread and
+# cache the finished zip on disk; downloads then stream instantly.
+# flp_id -> {"status": "building"/"ready"/"failed", "path": str, "error": str, "built_at": float}
+_folder_zip_cache = {}
+_folder_zip_lock = threading.Lock()
+_FOLDER_ZIP_TTL = 2 * 60 * 60  # keep built zips for 2 hours
 
-    Google Drive can't download a folder as a zip via a simple URL - it only
-    works for individual files. So we enumerate the folder with the API,
-    download each file, and build a zip on the server, streaming it to the
-    user. The zip is written to a temp file (Render has ephemeral disk) and
-    streamed in chunks, then deleted.
-    """
-    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
-    if not flp:
-        return jsonify({"error": "FLP not found."}), 404
-    file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
 
-    if not DRIVE_API_KEY:
-        # No API key - fall back to the single .flp file so the download
-        # still works, just without backups/audio.
-        filename = (flp.get("filename") or "flp") + ".flp"
-        return _proxy_drive_download(file_id, filename, flp_id)
+def _build_folder_zip_bg(flp_id, folder_id, file_id, base_name, zip_name):
+    """Background thread: build the folder zip and cache it on disk."""
+    import zipfile, tempfile, os as _os
 
-    # Use the stored folder ID directly (the Drive API doesn't reliably
-    # return the parents field for shared-drive files).
-    folder_id = FLP_DRIVE_FOLDER_IDS.get(flp_id)
-    if not folder_id:
-        # No folder recorded for this FLP - serve the .flp directly.
-        filename = (flp.get("filename") or "flp") + ".flp"
-        return _proxy_drive_download(file_id, filename, flp_id)
-
-    files = _enumerate_folder(folder_id)
-    if not files:
-        filename = (flp.get("filename") or "flp") + ".flp"
-        return _proxy_drive_download(file_id, filename, flp_id)
-
-    import zipfile, tempfile, io
-
-    base_name = flp.get("filename") or flp_id
-    zip_name = f"{base_name}.zip"
-
-    # Build the zip on a temp file (streaming each file in, never loading
-    # the whole archive into memory).
-    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
-    tmp_path = tmp.name
+    tmp_path = None
     try:
+        files = _enumerate_folder(folder_id)
+        if not files:
+            with _folder_zip_lock:
+                _folder_zip_cache[flp_id] = {"status": "failed", "error": "folder empty"}
+            return
+
+        tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+        tmp_path = tmp.name
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as zf:
             sess = requests.Session()
             sess.headers.update({
@@ -2573,7 +2555,6 @@ def _download_folder_zip(flp_id):
                         f"https://drive.usercontent.google.com/download?id={fid}&export=download",
                         stream=True, timeout=120, allow_redirects=True,
                     )
-                    # Skip confirm/error HTML pages - only real files go in.
                     ct = dl.headers.get("Content-Type", "")
                     if "text/html" in ct:
                         dl.close()
@@ -2586,35 +2567,89 @@ def _download_folder_zip(flp_id):
                 except Exception as e:
                     logger.warning(f"Drive folder-zip: skipped {rel_path} for {flp_id}: {e}")
         tmp.close()
+        with _folder_zip_lock:
+            _folder_zip_cache[flp_id] = {
+                "status": "ready", "path": tmp_path, "built_at": time.time(),
+            }
+        logger.info(f"Drive folder-zip built for {flp_id} ({len(files)} files)")
     except Exception as e:
         logger.error(f"Drive folder-zip build failed for {flp_id}: {e}")
-        import os as _os
-        try:
-            _os.unlink(tmp_path)
-        except Exception:
-            pass
+        if tmp_path:
+            try:
+                _os.unlink(tmp_path)
+            except Exception:
+                pass
+        with _folder_zip_lock:
+            _folder_zip_cache[flp_id] = {"status": "failed", "error": str(e)}
+
+
+def _download_folder_zip(flp_id):
+    """Download the whole FLP folder (flp + backups + audio) as one zip.
+
+    Returns the cached zip if it's already built (instant). Otherwise
+    triggers a background build and returns 202 - the user retries (or
+    the page polls) until the zip is ready, then it streams instantly.
+    """
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
+    if not flp:
+        return jsonify({"error": "FLP not found."}), 404
+    file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
+    base_name = flp.get("filename") or flp_id
+    zip_name = f"{base_name}.zip"
+
+    if not DRIVE_API_KEY:
         filename = (flp.get("filename") or "flp") + ".flp"
         return _proxy_drive_download(file_id, filename, flp_id)
 
-    # Stream the finished zip to the user, then clean up the temp file
-    # once the response is fully sent (call_on_close fires after download).
-    resp = send_file(
-        tmp_path,
-        mimetype="application/zip",
-        as_attachment=True,
-        download_name=zip_name,
-        conditional=True,
-    )
+    folder_id = FLP_DRIVE_FOLDER_IDS.get(flp_id)
+    if not folder_id:
+        filename = (flp.get("filename") or "flp") + ".flp"
+        return _proxy_drive_download(file_id, filename, flp_id)
 
-    @resp.call_on_close
-    def _cleanup_tmp():
-        try:
-            import os as _os
-            _os.unlink(tmp_path)
-        except Exception:
-            pass
+    with _folder_zip_lock:
+        entry = _folder_zip_cache.get(flp_id)
+        # Expire stale builds
+        if entry and entry["status"] == "ready" and time.time() - entry.get("built_at", 0) > _FOLDER_ZIP_TTL:
+            try:
+                import os as _os
+                _os.unlink(entry["path"])
+            except Exception:
+                pass
+            entry = None
+            _folder_zip_cache[flp_id] = None
 
-    return resp
+    # Zip is ready - stream it instantly.
+    if entry and entry["status"] == "ready":
+        resp = send_file(
+            entry["path"],
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=zip_name,
+            conditional=True,
+        )
+        return resp
+
+    # Not built yet - start the build in the background and tell the user.
+    if not entry or entry["status"] == "failed":
+        with _folder_zip_lock:
+            _folder_zip_cache[flp_id] = {"status": "building"}
+        threading.Thread(
+            target=_build_folder_zip_bg,
+            args=(flp_id, folder_id, file_id, base_name, zip_name),
+            daemon=True,
+        ).start()
+        return jsonify({
+            "ok": False,
+            "status": "building",
+            "message": "Folder is being packaged. Retry in a few seconds to download.",
+        }), 202
+
+    # Already building.
+    return jsonify({
+        "ok": False,
+        "status": "building",
+        "message": "Folder is still being packaged. Retry in a few seconds to download.",
+    }), 202
 
 
 @app.route('/drive/download-folder/<flp_id>')
