@@ -8,6 +8,7 @@ import random
 import time
 import socket
 import io
+import tempfile
 import mimetypes
 import colorsys
 import requests
@@ -2733,6 +2734,67 @@ def _download_one_file(sess, rel_path, fid, tmpdir, idx):
     return rel_path, None
 
 
+def _sync_vocals_from_drive(force=False):
+    """One-time background sync: pull vocal audio from each FLP's Google Drive
+    folder into durable Postgres storage, so vocals appear automatically
+    without manual upload. Skips FLPs that already have vocals (stored data is
+    durable, so this only runs once per FLP).
+
+    Mirrors how the FLPs themselves were sourced from Drive: enumerate the
+    folder, find the audio file (preferring an 'Audio' subfolder), download
+    it, and store it via the same save_audio_file path used by uploads.
+    """
+    if not DRIVE_API_KEY:
+        logger.warning("Drive vocals sync: DRIVE_API_KEY not set, skipping")
+        return 0
+    synced = 0
+    session = requests.Session()
+    total = len(FLP_DRIVE_FOLDER_IDS)
+    for i, (flp_id, folder_id) in enumerate(FLP_DRIVE_FOLDER_IDS.items()):
+        try:
+            ov = flp_store.get_overrides().get(flp_id) or {}
+            if ov.get("vocals_url") and not force:
+                continue  # already synced/uploaded - durable, don't redo
+            items = _enumerate_folder(folder_id)
+            # Prefer audio inside an 'Audio' subfolder; fall back to any audio.
+            audio_in_audio_folder = [(rel, fid) for rel, fid in items
+                                     if rel.lower().startswith("audio/")
+                                     and os.path.splitext(rel)[1].lower() in _DRIVE_AUDIO_EXTENSIONS]
+            audio_anywhere = [(rel, fid) for rel, fid in items
+                              if os.path.splitext(rel)[1].lower() in _DRIVE_AUDIO_EXTENSIONS]
+            candidates = audio_in_audio_folder or audio_anywhere
+            if not candidates:
+                continue
+            rel, fid = candidates[0]
+            original_name = os.path.basename(rel)
+            ext = os.path.splitext(original_name)[1].lower()
+            stored_name = secrets.token_hex(16) + ext
+            mimetype = mimetypes.guess_type(original_name)[0] or "application/octet-stream"
+            tmpdir = tempfile.mkdtemp(prefix="vsync_")
+            ok_rel, tmp_path = _download_one_file(session, rel, fid, tmpdir, 0)
+            if not tmp_path:
+                logger.warning(f"Drive vocals sync: could not download {flp_id} ({rel})")
+                continue
+            with open(tmp_path, "rb") as f:
+                data = f.read()
+            if not flp_store.save_audio_file("vocals", flp_id, stored_name, mimetype, data):
+                logger.warning(f"Drive vocals sync: store failed for {flp_id}")
+                continue
+            url = f"/drive/media/vocals/{flp_id}/{stored_name}"
+            flp_store.save_override(flp_id, {"vocals_url": url,
+                                             "vocals_filename": original_name,
+                                             "has_vocals": True})
+            synced += 1
+            if synced % 10 == 0:
+                logger.info(f"Drive vocals sync: {synced} synced so far ({i + 1}/{total})")
+        except Exception as e:
+            logger.warning(f"Drive vocals sync: error on {flp_id}: {e}")
+        finally:
+            time.sleep(0.4)  # be gentle with Drive rate limits
+    logger.info(f"Drive vocals sync complete: {synced} vocals synced from Drive")
+    return synced
+
+
 def _build_folder_zip_bg(flp_id, folder_id, file_id, base_name, zip_name):
     """Background thread: build the folder zip and cache it on disk.
 
@@ -4629,6 +4691,18 @@ if __name__ == '__main__':
         logger.error("Drive store: STORAGE MODE = EPHEMERAL JSON — all data will be wiped on redeploy!")
 
     threading.Thread(target=_warm_cache, daemon=True).start()
+
+    # Auto-sync vocals from Google Drive into durable storage. Runs in a
+    # background thread so it never blocks the server; skips FLPs that already
+    # have vocals (one-time per FLP since the data is durable). Gated by
+    # SYNC_VOCALS_FROM_DRIVE (default on) and only when Postgres is available.
+    if flp_store._pg_available and os.environ.get("SYNC_VOCALS_FROM_DRIVE", "1") != "0":
+        def _sync_vocals():
+            try:
+                _sync_vocals_from_drive()
+            except Exception as e:
+                logger.warning(f"Drive vocals sync crashed: {e}")
+        threading.Thread(target=_sync_vocals, daemon=True).start()
 
     # On Render, the previous instance can still be holding the assigned port
     # when the new one starts (deploy race). Werkzeug swallows the bind error,
