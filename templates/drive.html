@@ -518,6 +518,14 @@
             <p class="hint" id="authHint"></p>
             <button type="submit" class="full" id="authSubmit">Log in</button>
           </form>
+          <form id="codeForm" style="display:none">
+            <p class="ms" id="codeMsg">Enter the code we sent you.</p>
+            <label class="auth-label" for="authCode">Verification code</label>
+            <input type="text" id="authCode" placeholder="6-digit code" autocapitalize="none" inputmode="numeric" maxlength="8" autocomplete="one-time-code">
+            <div class="err" id="codeErr"></div>
+            <button type="submit" class="full" id="codeSubmit">Verify &amp; log in</button>
+            <button type="button" class="full ghost" id="codeBack">&larr; Back to login</button>
+          </form>
           {% if google_auth_enabled %}
           <div class="gdiv"><span>or continue with</span></div>
           <a class="full gbtn" id="googleAuthBtn" href="/drive/auth/google">
@@ -821,7 +829,7 @@
 
     /* auth */
     var authErr = $('#authErr');
-    function setAuth(m) { pick($('#authKinds'), m); $('#authT').textContent = m === 'login' ? 'Welcome back.' : 'Create your profile.'; $('#authSubmit').textContent = m === 'login' ? 'Log in' : 'Create account'; $('#authPass').autocomplete = m === 'login' ? 'current-password' : 'new-password'; authBack.dataset.mode = m; authErr.classList.remove('show'); $('#authHint').textContent = m === 'register' ? 'Usernames are 3–24 characters: letters, numbers, . _ -' : ''; }
+    function setAuth(m) { pick($('#authKinds'), m); $('#authT').textContent = m === 'login' ? 'Welcome back.' : 'Create your profile.'; $('#authSubmit').textContent = m === 'login' ? 'Log in' : 'Create account'; $('#authPass').autocomplete = m === 'login' ? 'current-password' : 'new-password'; authBack.dataset.mode = m; authErr.classList.remove('show'); $('#authHint').textContent = m === 'register' ? 'Usernames are 3–24 characters: letters, numbers, . _ -' : ''; $('#codeForm').style.display = 'none'; $('#authForm').style.display = ''; $('#codeErr').classList.remove('show'); }
     function openAuth(m) {
       setAuth(m || 'login');
       if (window.__renderTurnstile) window.__renderTurnstile();
@@ -891,16 +899,54 @@
       fetch('/api/drive/account/' + mode, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: p, turnstile: token }) })
         .then(function (r) { return r.json(); })
         .then(function (j) {
-          if (j.ok) {
-            toast((mode === 'login' ? 'Welcome back, ' : 'Account created. Welcome, ') + j.username);
-            close(authBack);
-            // New accounts go straight to their profile to finish setup.
-            if (j.redirect) { setTimeout(function () { location.href = j.redirect; }, 700); }
-            else setTimeout(function () { location.reload(); }, 800);
-          } else bad(j.error || 'Something went wrong.');
+          if (!j.ok) { bad(j.error || 'Something went wrong.'); return; }
+          // 2-step login: credentials passed but a code is required.
+          if (j.needs_code) {
+            $('#authForm').style.display = 'none';
+            $('#codeForm').style.display = '';
+            $('#authT').textContent = 'Enter your code';
+            $('#codeMsg').textContent = j.method === 'email'
+              ? 'A code was sent to your email. Enter it below.'
+              : 'Enter the 6-digit code from your authenticator app.';
+            $('#codeErr').classList.remove('show');
+            setTimeout(function () { $('#authCode').focus(); }, 400);
+            // Kick off the code send (email) or just confirm TOTP method.
+            fetch('/api/drive/login/send-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u }) })
+              .then(function (r) { return r.json(); })
+              .then(function (sj) {
+                if (!sj.ok && sj.error) {
+                  $('#codeMsg').textContent = sj.error;
+                }
+              })
+              .catch(function () {});
+            return;
+          }
+          toast((mode === 'login' ? 'Welcome back, ' : 'Account created. Welcome, ') + j.username);
+          close(authBack);
+          if (j.redirect) { setTimeout(function () { location.href = j.redirect; }, 700); }
+          else setTimeout(function () { location.reload(); }, 800);
         })
         .catch(function () { bad('Network error. Try again.'); });
     });
+
+    /* 2-step login: code entry */
+    $('#codeForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var u = $('#authUser').value.trim(), code = $('#authCode').value.trim();
+      function badc(m) { $('#codeErr').textContent = m; $('#codeErr').classList.remove('show'); void $('#codeErr').offsetWidth; $('#codeErr').classList.add('show'); }
+      if (!code) { badc('Enter the code.'); return; }
+      fetch('/api/drive/login/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, code: code }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (j.ok) {
+            toast('Welcome back, ' + j.username);
+            close(authBack);
+            setTimeout(function () { location.reload(); }, 700);
+          } else { badc(j.error || 'That code didn\'t work.'); }
+        })
+        .catch(function () { badc('Network error. Try again.'); });
+    });
+    $('#codeBack').addEventListener('click', function () { setAuth(picked($('#authKinds'))); $('#authUser').focus(); });
 
     /* notifications: bell badge refreshes every minute, opening the inbox marks everything read */
     var IS_OWNER = {{ 'true' if user and user.is_owner else 'false' }};
@@ -942,7 +988,7 @@
       if (markBtn) markBtn.addEventListener('click', function () {
         fetch('/api/drive/notifications/read', { method: 'POST' }).then(function () { setBadge(0); loadNotes(true); });
       });
-      setInterval(function () { if (!document.hidden) loadNotes(false); }, 60000);
+      setInterval(function () { if (!document.hidden) loadNotes(noteBack && noteBack.classList.contains('open')); }, 300000);
     }
 
     /* suggestion */
@@ -1222,5 +1268,5 @@
     });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a624c7894d1e9af0',t:'MTc5NTk4ODUxNw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a624c7894d1e9af0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a687d973898cdd30',t:'MTc5NzAyNzM0MQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a687d973898cdd30',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a687f8ac5e9cdd30',t:'MTc5NzAyODYyMA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a687f8ac5e9cdd30',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a688256c39f42a09',t:'MTc5NzAzMDQ1Mw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a688256c39f42a09',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a696427e3ee3dd30',t:'MTc5NzE3ODQ0NA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a696427e3ee3dd30',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a624c7894d1e9af0',t:'MTc5NTk4ODUxNw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a624c7894d1e9af0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a687d973898cdd30',t:'MTc5NzAyNzM0MQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a687d973898cdd30',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a687f8ac5e9cdd30',t:'MTc5NzAyODYyMA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a687f8ac5e9cdd30',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a688256c39f42a09',t:'MTc5NzAzMDQ1Mw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a688256c39f42a09',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a698c207fa292a09',t:'MTc5NzIwNDYzOQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a698c207fa292a09',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
