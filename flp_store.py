@@ -222,10 +222,13 @@ if psycopg2 and DATABASE_URL:
                 created_at TIMESTAMP NOT NULL
             )
         """)
-        # Vocals stored the same way as instrumentals (durable BYTEA).
+        # Vocals stored as BYTEA (durable). Unlike instrumentals (one per FLP),
+        # a folder can contain multiple vocal stems, so this table allows many
+        # rows per flp_id. Uses an auto-increment id as PK; flp_id is indexed.
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_vocals_files (
-                flp_id     TEXT PRIMARY KEY,
+                id         SERIAL PRIMARY KEY,
+                flp_id     TEXT NOT NULL,
                 filename  TEXT NOT NULL,
                 mimetype  TEXT,
                 size      INT NOT NULL,
@@ -233,6 +236,16 @@ if psycopg2 and DATABASE_URL:
                 created_at TIMESTAMP NOT NULL
             )
         """)
+        # Migration for existing DBs: the old table used flp_id as PK (one row
+        # per FLP). Add an id column, drop the old PK, re-key, and index flp_id
+        # so multiple vocal stems per FLP are supported.
+        try:
+            _cur.execute("ALTER TABLE drive_vocals_files ADD COLUMN IF NOT EXISTS id SERIAL")
+            _cur.execute("ALTER TABLE drive_vocals_files DROP CONSTRAINT IF EXISTS drive_vocals_files_pkey")
+            _cur.execute("ALTER TABLE drive_vocals_files ADD PRIMARY KEY (id)")
+            _cur.execute("CREATE INDEX IF NOT EXISTS drive_vocals_files_flp_id_idx ON drive_vocals_files(flp_id)")
+        except Exception as e:
+            logger.warning(f"Drive store: vocals table migration note: {e}")
         _conn.commit()
         _cur.close()
         _conn.close()
@@ -864,6 +877,14 @@ def save_audio_file(slot, flp_id, filename, mimetype, data):
     if not meta:
         return False
     table = meta["table"]
+    # Instrumental: one file per FLP (ON CONFLICT replaces it).
+    # Vocals: multiple stems per FLP (plain INSERT adds a new row each time).
+    conflict_clause = (
+        " ON CONFLICT (flp_id) DO UPDATE SET "
+        "filename = EXCLUDED.filename, mimetype = EXCLUDED.mimetype, "
+        "size = EXCLUDED.size, data = EXCLUDED.data, created_at = EXCLUDED.created_at"
+        if slot == "instrumental" else ""
+    )
     with _lock:
         if _pg_available:
             try:
@@ -872,13 +893,7 @@ def save_audio_file(slot, flp_id, filename, mimetype, data):
                 cur.execute(f"""
                     INSERT INTO {table}
                         (flp_id, filename, mimetype, size, data, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (flp_id) DO UPDATE SET
-                        filename = EXCLUDED.filename,
-                        mimetype = EXCLUDED.mimetype,
-                        size = EXCLUDED.size,
-                        data = EXCLUDED.data,
-                        created_at = EXCLUDED.created_at
+                    VALUES (%s, %s, %s, %s, %s, %s){conflict_clause}
                 """, (flp_id, filename, mimetype, len(data),
                       psycopg2.Binary(data), datetime.utcnow()))
                 conn.commit()
@@ -914,9 +929,14 @@ def get_audio_file(slot, flp_id, filename=None):
             try:
                 conn = _get_conn()
                 cur = conn.cursor()
-                cur.execute(
-                    f"SELECT filename, mimetype, data FROM {table} WHERE flp_id = %s",
-                    (flp_id,))
+                if slot == "vocals" and filename:
+                    cur.execute(
+                        f"SELECT filename, mimetype, data FROM {table} WHERE flp_id = %s AND filename = %s",
+                        (flp_id, filename))
+                else:
+                    cur.execute(
+                        f"SELECT filename, mimetype, data FROM {table} WHERE flp_id = %s ORDER BY created_at DESC LIMIT 1",
+                        (flp_id,))
                 row = cur.fetchone()
                 cur.close()
                 _put_conn(conn)
@@ -943,6 +963,56 @@ def get_audio_file(slot, flp_id, filename=None):
         mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
         with open(path, "rb") as f:
             return name, mime, f.read()
+
+
+def list_audio_files(slot, flp_id):
+    """Return a list of {filename, mimetype, size, url} for all audio files in
+    a slot for one FLP. Used for the vocals tab to show every stem.
+    Instrumental still returns at most one (one-per-FLP design)."""
+    meta = _AUDIO_SLOTS.get(slot)
+    if not meta:
+        return []
+    table = meta["table"]
+    results = []
+    if _pg_available:
+        try:
+            conn = _get_conn()
+            cur = conn.cursor()
+            if slot == "vocals":
+                cur.execute(
+                    f"SELECT filename, mimetype, size, created_at FROM {table} "
+                    f"WHERE flp_id = %s ORDER BY created_at ASC", (flp_id,))
+            else:
+                cur.execute(
+                    f"SELECT filename, mimetype, size, created_at FROM {table} "
+                    f"WHERE flp_id = %s LIMIT 1", (flp_id,))
+            rows = cur.fetchall()
+            cur.close()
+            _put_conn(conn)
+            for r in rows:
+                results.append({
+                    "filename": r[0], "mimetype": r[1], "size": r[2],
+                    "url": f"/drive/media/{slot}/{flp_id}/{r[0]}",
+                })
+            return results
+        except Exception as e:
+            logger.error(f"Drive store: list_audio_files ({slot}) failed: {e}")
+            return []
+    # JSON/disk fallback
+    directory = os.path.join(DATA_DIR, meta["dir"], flp_id)
+    if not os.path.isdir(directory):
+        return []
+    files = [f for f in os.listdir(directory)
+             if os.path.splitext(f)[1].lower() in _AUDIO_EXTS]
+    for fname in sorted(files):
+        size = os.path.getsize(os.path.join(directory, fname))
+        results.append({
+            "filename": fname,
+            "mimetype": mimetypes.guess_type(fname)[0] or "application/octet-stream",
+            "size": size,
+            "url": f"/drive/media/{slot}/{flp_id}/{fname}",
+        })
+    return results
 
 
 # Backward-compat wrappers (instrumental-only).
