@@ -1009,9 +1009,18 @@ def set_request_status(rid, status):
 
 def request_count_today(user_uid):
     """Count requests submitted by this user in the last 24h (anti-farm cap)."""
-    since = (datetime.utcnow() - timedelta(hours=24)).isoformat()
+    since = datetime.utcnow() - timedelta(hours=24)
+    def _created(r):
+        v = r.get("created_at", "")
+        # Postgres returns datetime objects; the JSON fallback stores ISO strings.
+        if isinstance(v, datetime):
+            return v
+        try:
+            return datetime.fromisoformat(v) if v else None
+        except (ValueError, TypeError):
+            return None
     return len([r for r in list_requests(user_uid=user_uid)
-                if r.get("created_at", "") >= since])
+                if (_created(r) or since - timedelta(days=1)) >= since])
 
 
 # --------------------------------------------------------------------------
