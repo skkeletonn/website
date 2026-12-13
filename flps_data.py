@@ -2177,10 +2177,27 @@ flps_data = [
 ]
 
 FLP_CATEGORIES = [
-    {"id": "all", "label": "All FLPs"},
-    {"id": "instrumentals", "label": "Instrumentals"},
-    {"id": "unnamed", "label": "Needs a name"},
+    {"id": "all", "label": "ALL FLPS"},
+    {"id": "wifiskeleton", "label": "Wifiskeleton"},
+    {"id": "star", "label": "*67"},
+    {"id": "july", "label": "July"},
 ]
+
+
+def flp_content_category(name):
+    """Content-based category for an FLP, derived from its name.
+
+    Priority: Wifiskeleton > *67/star > July > song. The owner can add more
+    later by extending FLP_CATEGORIES + this function.
+    """
+    n = (name or "").lower()
+    if "wifiskeleton" in n:
+        return "wifiskeleton"
+    if "*67" in n or "star" in n:
+        return "star"
+    if "july" in n:
+        return "july"
+    return "song"
 
 
 def _slugify(fn):
@@ -2215,6 +2232,7 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
             "about": ov.get("about", flp.get("about", "")) or "",
             "lyrics": ov.get("lyrics", flp.get("lyrics", "")) or "",
             "category": "instrumental" if has_inst else "song",
+            "content_cat": flp_content_category(name),
             "cover": cover,
             "soundcloud": sc,
             "drive_id": fid,
