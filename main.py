@@ -1852,7 +1852,7 @@ def _with_profile(u):
     u["totp_verified"] = bool(prof.get("totp_verified"))
     u["totp_secret"] = prof.get("totp_secret") or ""
     u["avatar_approved"] = bool(prof.get("avatar_approved"))
-    u["verified"] = bool(prof.get("verified"))
+    u["verified"] = bool(prof.get("verified")) or _is_owner(u)
     return u
 
 
@@ -2094,7 +2094,7 @@ def drive_profile_page(username):
         "discord_review": bool(target.get("discord_review")),
         "discord_verified": bool(target.get("discord_verified")),
         "totp_verified": bool(target.get("totp_verified")),
-        "verified": bool(target.get("discord_verified")),
+        "verified": bool(target.get("verified")),
         "follow_count": flp_store.follow_count("user", target["username"]),
         "following_count": flp_store.user_following_count(target["username"]),
         "is_following": bool(viewer) and flp_store.is_following(viewer["uid"], "user", target["username"]),
@@ -3431,6 +3431,62 @@ def drive_admin_profile_reset():
     return jsonify({"ok": True})
 
 
+@app.route('/api/drive/admin/user/delete', methods=['POST'])
+def drive_admin_user_delete():
+    """Owner moderation: delete a user account and all its data."""
+    if not _is_owner(_current_user()):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
+    data = request.get_json(silent=True) or {}
+    target = flp_store.get_user_by_username(data.get("username") or "")
+    if not target:
+        return jsonify({"ok": False, "error": "User not found."}), 404
+    if target.get("role") == "owner":
+        return jsonify({"ok": False, "error": "Owner accounts can't be deleted."}), 400
+    if not flp_store.delete_user(target["uid"]):
+        return jsonify({"ok": False, "error": "Could not delete user."}), 500
+    return jsonify({"ok": True})
+
+
+@app.route('/api/drive/admin/user/verify', methods=['POST'])
+def drive_admin_user_verify():
+    """Owner moderation: manually verify or unverify a user's account."""
+    if not _is_owner(_current_user()):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
+    data = request.get_json(silent=True) or {}
+    target = flp_store.get_user_by_username(data.get("username") or "")
+    if not target:
+        return jsonify({"ok": False, "error": "User not found."}), 404
+    flag = bool(data.get("verified", True))
+    flp_store.update_profile(target["uid"], {"verified": flag})
+    return jsonify({"ok": True, "verified": flag})
+
+
+@app.route('/api/drive/sizes')
+def drive_sizes():
+    """Per-FLP folder sizes, sourced from GitHub release asset sizes when
+    GITHUB_REPO_FULL is configured. Returns {flp_id: size_in_bytes}."""
+    out = {}
+    repo = (os.environ.get("GITHUB_REPO_FULL") or "").strip()
+    token = (os.environ.get("GITHUB_TOKEN") or "").strip()
+    tag = (os.environ.get("GITHUB_RELEASE_TAG") or "flp-zips").strip()
+    if not repo:
+        return jsonify({"ok": True, "sizes": out})
+    try:
+        headers = {"Accept": "application/vnd.github+json"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
+        r = requests.get(url, headers=headers, timeout=15)
+        if r.status_code == 200:
+            for asset in (r.json().get("assets") or []):
+                name = asset.get("name") or ""
+                if name.endswith(".zip"):
+                    out[name[:-4]] = int(asset.get("size") or 0)
+    except Exception as e:
+        logger.warning(f"drive_sizes: GitHub fetch failed: {e}")
+    return jsonify({"ok": True, "sizes": out})
+
+
 @app.route('/api/drive/notifications')
 def drive_notifications_route():
     user = _current_user()
@@ -3619,7 +3675,7 @@ def drive_usercard(username):
         "discord_review": bool(target.get("discord_review")),
         "discord_verified": bool(target.get("discord_verified")),
         "totp_verified": bool(target.get("totp_verified")),
-        "verified": bool(target.get("discord_verified")),
+        "verified": bool(target.get("verified")),
     })
 
 
