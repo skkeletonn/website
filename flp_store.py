@@ -110,7 +110,10 @@ if psycopg2 and DATABASE_URL:
                 lyrics           TEXT,
                 instrumental_url TEXT,
                 instrumental_filename TEXT,
+                vocals_url       TEXT,
+                vocals_filename  TEXT,
                 has_instrumental BOOLEAN,
+                has_vocals       BOOLEAN,
                 verified         BOOLEAN,
                 updated_at       TIMESTAMP NOT NULL
             )
@@ -144,6 +147,9 @@ if psycopg2 and DATABASE_URL:
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS lyrics TEXT")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS instrumental_url TEXT")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS instrumental_filename TEXT")
+        _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS vocals_url TEXT")
+        _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS vocals_filename TEXT")
+        _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS has_vocals BOOLEAN")
         _cur.execute("ALTER TABLE drive_requests ADD COLUMN IF NOT EXISTS extra TEXT")
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_notifications (
@@ -208,6 +214,17 @@ if psycopg2 and DATABASE_URL:
         # local-dev fallback when Postgres is unavailable.
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_instrumental_files (
+                flp_id     TEXT PRIMARY KEY,
+                filename  TEXT NOT NULL,
+                mimetype  TEXT,
+                size      INT NOT NULL,
+                data      BYTEA NOT NULL,
+                created_at TIMESTAMP NOT NULL
+            )
+        """)
+        # Vocals stored the same way as instrumentals (durable BYTEA).
+        _cur.execute("""
+            CREATE TABLE IF NOT EXISTS drive_vocals_files (
                 flp_id     TEXT PRIMARY KEY,
                 filename  TEXT NOT NULL,
                 mimetype  TEXT,
@@ -724,15 +741,17 @@ def get_overrides():
         try:
             conn = _get_conn()
             cur = conn.cursor()
-            cur.execute("SELECT flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, has_instrumental, verified FROM drive_overrides")
+            cur.execute("SELECT flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, vocals_url, vocals_filename, has_instrumental, has_vocals, verified FROM drive_overrides")
             rows = cur.fetchall()
             cur.close()
             _put_conn(conn)
             result = {
                 r[0]: {"name": r[1], "cover": r[2], "soundcloud": r[3],
                        "about": r[4], "lyrics": r[5], "instrumental_url": r[6],
-                       "instrumental_filename": r[7],
-                       "has_instrumental": r[8], "verified": r[9]}
+                       "instrumental_filename": r[7], "vocals_url": r[8],
+                       "vocals_filename": r[9],
+                       "has_instrumental": r[10], "has_vocals": r[11],
+                       "verified": r[12]}
                 for r in rows
             }
             _cache_set("overrides", result)
@@ -753,7 +772,7 @@ def save_override(flp_id, data):
                 conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("""
-                    INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, has_instrumental, verified, updated_at)
+                    INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, vocals_url, vocals_filename, has_instrumental, has_vocals, verified, updated_at)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (flp_id) DO UPDATE SET
                         name = COALESCE(EXCLUDED.name, drive_overrides.name),
@@ -763,14 +782,18 @@ def save_override(flp_id, data):
                         lyrics = COALESCE(EXCLUDED.lyrics, drive_overrides.lyrics),
                         instrumental_url = COALESCE(EXCLUDED.instrumental_url, drive_overrides.instrumental_url),
                         instrumental_filename = COALESCE(EXCLUDED.instrumental_filename, drive_overrides.instrumental_filename),
+                        vocals_url = COALESCE(EXCLUDED.vocals_url, drive_overrides.vocals_url),
+                        vocals_filename = COALESCE(EXCLUDED.vocals_filename, drive_overrides.vocals_filename),
                         has_instrumental = COALESCE(EXCLUDED.has_instrumental, drive_overrides.has_instrumental),
+                        has_vocals = COALESCE(EXCLUDED.has_vocals, drive_overrides.has_vocals),
                         verified = COALESCE(EXCLUDED.verified, drive_overrides.verified),
                         updated_at = EXCLUDED.updated_at
                 """, (
                     flp_id, data.get("name"), data.get("cover"),
                     data.get("soundcloud"), data.get("about"), data.get("lyrics"),
                     data.get("instrumental_url"), data.get("instrumental_filename"),
-                    data.get("has_instrumental"), data.get("verified"),
+                    data.get("vocals_url"), data.get("vocals_filename"),
+                    data.get("has_instrumental"), data.get("has_vocals"), data.get("verified"),
                     datetime.utcnow(),
                 ))
                 conn.commit()
@@ -783,7 +806,7 @@ def save_override(flp_id, data):
                 return False
         overrides = _json_load("drive_overrides.json", {})
         entry = overrides.setdefault(flp_id, {})
-        for key in ("name", "cover", "soundcloud", "about", "lyrics", "instrumental_url", "instrumental_filename", "has_instrumental", "verified"):
+        for key in ("name", "cover", "soundcloud", "about", "lyrics", "instrumental_url", "instrumental_filename", "vocals_url", "vocals_filename", "has_instrumental", "has_vocals", "verified"):
             if key in data and data[key] is not None:
                 entry[key] = data[key]
         _json_save("drive_overrides.json", overrides)
@@ -791,20 +814,33 @@ def save_override(flp_id, data):
         return True
 
 
-def save_instrumental_file(flp_id, filename, mimetype, data):
-    """Store instrumental audio durably.
+# Audio "slots": each FLP can hold an instrumental and/or a vocals file.
+# Table name and disk folder per slot. Table names are hardcoded (not user
+# input) so f-string interpolation is safe.
+_AUDIO_SLOTS = {
+    "instrumental": {"table": "drive_instrumental_files", "dir": "instrumentals"},
+    "vocals":       {"table": "drive_vocals_files",       "dir": "vocals"},
+}
+
+
+def save_audio_file(slot, flp_id, filename, mimetype, data):
+    """Store audio durably for a slot (instrumental/vocals).
 
     Postgres BYTEA survives Render's ephemeral disk (wiped on every redeploy);
     the JSON/disk path is only a local-dev fallback when PG is unavailable.
     Returns True on success.
     """
+    meta = _AUDIO_SLOTS.get(slot)
+    if not meta:
+        return False
+    table = meta["table"]
     with _lock:
         if _pg_available:
             try:
                 conn = _get_conn()
                 cur = conn.cursor()
-                cur.execute("""
-                    INSERT INTO drive_instrumental_files
+                cur.execute(f"""
+                    INSERT INTO {table}
                         (flp_id, filename, mimetype, size, data, created_at)
                     VALUES (%s, %s, %s, %s, %s, %s)
                     ON CONFLICT (flp_id) DO UPDATE SET
@@ -820,32 +856,36 @@ def save_instrumental_file(flp_id, filename, mimetype, data):
                 _put_conn(conn)
                 return True
             except Exception as e:
-                logger.error(f"Drive store: save_instrumental_file failed: {e}")
+                logger.error(f"Drive store: save_audio_file ({slot}) failed: {e}")
                 return False
-        # JSON fallback: write to disk under the per-FLP instrumentals folder.
-        directory = os.path.join(DATA_DIR, "instrumentals", flp_id)
+        # JSON fallback: write to disk under the per-FLP slot folder.
+        directory = os.path.join(DATA_DIR, meta["dir"], flp_id)
         try:
             os.makedirs(directory, exist_ok=True)
             with open(os.path.join(directory, filename), "wb") as f:
                 f.write(data)
             return True
         except OSError as e:
-            logger.error(f"Drive store: save_instrumental_file (disk) failed: {e}")
+            logger.error(f"Drive store: save_audio_file ({slot}, disk) failed: {e}")
             return False
 
 
-def get_instrumental_file(flp_id, filename=None):
-    """Return (filename, mimetype, data_bytes) for an instrumental, or None.
+def get_audio_file(slot, flp_id, filename=None):
+    """Return (filename, mimetype, data_bytes) for a slot's audio, or None.
 
     Reads from Postgres BYTEA when available; falls back to disk.
     """
+    meta = _AUDIO_SLOTS.get(slot)
+    if not meta:
+        return None
+    table = meta["table"]
     with _lock:
         if _pg_available:
             try:
                 conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute(
-                    "SELECT filename, mimetype, data FROM drive_instrumental_files WHERE flp_id = %s",
+                    f"SELECT filename, mimetype, data FROM {table} WHERE flp_id = %s",
                     (flp_id,))
                 row = cur.fetchone()
                 cur.close()
@@ -854,10 +894,10 @@ def get_instrumental_file(flp_id, filename=None):
                     return row[0], row[1], bytes(row[2])
                 return None
             except Exception as e:
-                logger.error(f"Drive store: get_instrumental_file failed: {e}")
+                logger.error(f"Drive store: get_audio_file ({slot}) failed: {e}")
                 return None
         # JSON fallback: read from disk.
-        directory = os.path.join(DATA_DIR, "instrumentals", flp_id)
+        directory = os.path.join(DATA_DIR, meta["dir"], flp_id)
         if not os.path.isdir(directory):
             return None
         name = filename
@@ -873,6 +913,15 @@ def get_instrumental_file(flp_id, filename=None):
         mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
         with open(path, "rb") as f:
             return name, mime, f.read()
+
+
+# Backward-compat wrappers (instrumental-only).
+def save_instrumental_file(flp_id, filename, mimetype, data):
+    return save_audio_file("instrumental", flp_id, filename, mimetype, data)
+
+
+def get_instrumental_file(flp_id, filename=None):
+    return get_audio_file("instrumental", flp_id, filename)
 
 
 def delete_override(flp_id):
