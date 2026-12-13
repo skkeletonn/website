@@ -1806,6 +1806,7 @@ DRIVE_REQUEST_KINDS = {
     "about":      {"label": "TRACK BIO",   "points": 10, "color": 0x8DE3A4, "placeholder": "A short note about this project"},
     "lyrics":     {"label": "LYRICS",      "points": 20, "color": 0xC7F36B, "placeholder": "Paste or edit lyrics"},
     "instrumental": {"label": "INSTRUMENTAL", "points": 15, "color": 0x8DE3A4, "placeholder": "SoundCloud link or uploaded audio"},
+    "vocals":       {"label": "VOCALS",       "points": 15, "color": 0xF47B7B, "placeholder": "SoundCloud link or uploaded vocal audio"},
 }
 # IQ level at which a contributor can apply project edits directly.
 DRIVE_TRUSTED_IQ = int(os.environ.get("DRIVE_TRUSTED_IQ", "200"))
@@ -1946,6 +1947,12 @@ def _apply_request(req, approval_bonus=10):
         fname = req.get("filename") or req.get("extra")
         if fname:
             override["instrumental_filename"] = fname
+    elif req["kind"] == "vocals":
+        override["vocals_url"] = req["value"]
+        override["has_vocals"] = True
+        fname = req.get("filename") or req.get("extra")
+        if fname:
+            override["vocals_filename"] = fname
     flp_store.save_override(flp_id, override)
     # Genius-style change log: who changed what on this track.
     actor = req.get("username")
@@ -1964,7 +1971,7 @@ def _apply_request(req, approval_bonus=10):
     return override, bonus
 
 
-_KIND_LABEL = {"name": "Name", "cover": "Cover", "soundcloud": "SoundCloud", "about": "About", "lyrics": "Lyrics", "instrumental": "Instrumental"}
+_KIND_LABEL = {"name": "Name", "cover": "Cover", "soundcloud": "SoundCloud", "about": "About", "lyrics": "Lyrics", "instrumental": "Instrumental", "vocals": "Vocals"}
 
 
 def _fmt_date(v, fmt="%b %d, %Y"):
@@ -2241,43 +2248,142 @@ def _totp_otpauth_uri(secret, username):
 
 
 # --------------------------------------------------------------------------
-# Email sending via Resend (free tier: 3000/mo). Set RESEND_API_KEY to enable.
+# Email sending. Primary: Gmail SMTP (free, no monthly bill - you bring your own
+# Gmail account(s) and use an app password). Multiple SMTP accounts rotate with
+# failover so one hitting its daily cap doesn't stop all mail. Resend is kept as
+# a fallback if SMTP isn't configured. Set SMTP_USER/SMTP_PASS (single account)
+# or SMTP_ACCOUNTS (JSON list) to enable Gmail SMTP.
 # --------------------------------------------------------------------------
 
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
 RESEND_FROM = os.environ.get("RESEND_FROM", "Vadrifts <onboarding@resend.dev>").strip()
 
+SMTP_HOST = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip()
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("SMTP_USER", "").strip()
+SMTP_PASS = os.environ.get("SMTP_PASS", "").strip()
+SMTP_FROM = os.environ.get("SMTP_FROM", "").strip()
+# JSON list of accounts, e.g.:
+#   [{"user":"a@gmail.com","pass":"xxxx","from":"Vadrifts <a@gmail.com>"}]
+SMTP_ACCOUNTS_RAW = os.environ.get("SMTP_ACCOUNTS", "").strip()
+# Free Gmail SMTP allows ~100 sends/day per account; cap below it so we rotate
+# to the next account before Gmail starts rejecting.
+SMTP_DAILY_CAP = int(os.environ.get("SMTP_DAILY_CAP", "90"))
+
+
+def _parse_smtp_accounts():
+    """Build the list of SMTP send accounts from env. Returns [{user,pass,from}]."""
+    accts = []
+    if SMTP_ACCOUNTS_RAW:
+        try:
+            parsed = json.loads(SMTP_ACCOUNTS_RAW)
+            if isinstance(parsed, list):
+                for a in parsed:
+                    if isinstance(a, dict) and a.get("user") and a.get("pass"):
+                        accts.append({"user": a["user"].strip(), "pass": a["pass"].strip(),
+                                      "from": (a.get("from") or a["user"]).strip()})
+        except (ValueError, TypeError):
+            logger.error("SMTP_ACCOUNTS is not valid JSON; ignoring it")
+    if SMTP_USER and SMTP_PASS:
+        accts.append({"user": SMTP_USER, "pass": SMTP_PASS,
+                      "from": SMTP_FROM or SMTP_USER})
+    return accts
+
+
+_SMTP_ACCOUNTS = _parse_smtp_accounts()
+# Per-account send tracking + round-robin rotation. Reset daily.
+_smtp_state = {}
+_smtp_lock = threading.Lock()
+_smtp_idx = 0
+
+
+def _smtp_day():
+    return datetime.utcnow().strftime("%Y-%m-%d")
+
+
+def _smtp_pick_account():
+    """Return the next available SMTP account, or None if all are exhausted."""
+    global _smtp_idx
+    if not _SMTP_ACCOUNTS:
+        return None
+    with _smtp_lock:
+        day = _smtp_day()
+        for _ in range(len(_SMTP_ACCOUNTS)):
+            acct = _SMTP_ACCOUNTS[_smtp_idx % len(_SMTP_ACCOUNTS)]
+            _smtp_idx += 1
+            st = _smtp_state.get(acct["user"])
+            if not st or st.get("day") != day:
+                st = {"day": day, "sent": 0, "failed": 0}
+                _smtp_state[acct["user"]] = st
+            if st["sent"] < SMTP_DAILY_CAP:
+                return acct, st
+        return None
+
+
+def _smtp_send_one(acct, to, subject, html_body):
+    """Send one email via a single SMTP account. Returns (ok, err)."""
+    try:
+        import smtplib
+        from email.mime.text import MIMEText
+        from email.mime.multipart import MIMEMultipart
+        msg = MIMEMultipart("alternative")
+        msg["From"] = acct["from"]
+        msg["To"] = to
+        msg["Subject"] = subject
+        msg.attach(MIMEText(html_body, "html"))
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as s:
+            s.starttls()
+            s.login(acct["user"], acct["pass"])
+            s.sendmail(acct["user"], [to], msg.as_string())
+        return True, None
+    except smtplib.SMTPException as e:
+        return False, f"smtp_{type(e).__name__}: {e}"
+    except Exception as e:
+        return False, f"smtp_error: {e}"
+
 
 def _send_email(to, subject, html_body):
-    """Send an email via Resend. Returns (ok, error_or_None).
-
-    If RESEND_API_KEY isn't set, returns (False, 'no_resend') so the caller can
-    fall back to showing the code in the UI instead of emailing it. On a real
-    failure, returns the actual Resend error message so the UI can show why.
-    """
-    if not RESEND_API_KEY:
-        return False, "no_resend"
-    try:
-        r = requests.post(
-            "https://api.resend.com/emails",
-            headers={"Authorization": f"Bearer {RESEND_API_KEY}",
-                     "Content-Type": "application/json"},
-            json={"from": RESEND_FROM, "to": to, "subject": subject, "html": html_body},
-            timeout=10,
-        )
-        if r.status_code in (200, 202):
-            return True, None
-        # Grab Resend's own error message so the user can see the real reason
-        # (e.g. "Sender not verified" - the default onboarding@resend.dev address
-        # only delivers in sandbox mode until you verify a sending domain).
+    """Send an email. Gmail SMTP (primary, with account rotation) first, then
+    Resend (fallback). Returns (ok, error_or_None). If neither is configured,
+    returns (False, 'no_resend') so the caller can surface that clearly."""
+    smtp_err = None
+    if _SMTP_ACCOUNTS:
+        picked = _smtp_pick_account()
+        if picked:
+            acct, st = picked
+            ok, err = _smtp_send_one(acct, to, subject, html_body)
+            if ok:
+                with _smtp_lock:
+                    st["sent"] += 1
+                return True, None
+            with _smtp_lock:
+                st["failed"] += 1
+            smtp_err = err
+            logger.warning(f"SMTP send failed via {acct['user']}: {err}")
+        else:
+            smtp_err = "all_smtp_accounts_exhausted"
+    if RESEND_API_KEY:
         try:
-            err = r.json().get("message") or r.text[:200]
-        except Exception:
-            err = r.text[:200]
-        return False, f"resend_{r.status_code}: {err}"
-    except requests.RequestException as e:
-        logger.warning(f"Resend email failed: {e}")
-        return False, f"resend_error: {e}"
+            r = requests.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {RESEND_API_KEY}",
+                         "Content-Type": "application/json"},
+                json={"from": RESEND_FROM, "to": to, "subject": subject, "html": html_body},
+                timeout=10,
+            )
+            if r.status_code in (200, 202):
+                return True, None
+            try:
+                err = r.json().get("message") or r.text[:200]
+            except Exception:
+                err = r.text[:200]
+            return False, f"resend_{r.status_code}: {err}"
+        except requests.RequestException as e:
+            logger.warning(f"Resend email failed: {e}")
+            return False, f"resend_error: {e}"
+    # Neither SMTP nor Resend delivered. If SMTP was tried, surface its error;
+    # otherwise nothing is configured at all.
+    return False, smtp_err or "no_resend"
 
 
 # in-memory email verification codes: {uid: (code, email, expiry_timestamp)}
@@ -2829,8 +2935,8 @@ _DRIVE_AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".m4a", ".flac"}
 _DRIVE_AUDIO_MAX_BYTES = 100 * 1024 * 1024  # 100 MB; larger instrumentals should use a SoundCloud link
 
 
-@app.route('/api/drive/instrumental/upload', methods=['POST'])
-def drive_instrumental_upload():
+def _drive_audio_upload(slot):
+    """Upload an audio file for a slot (instrumental/vocals). Stored durably."""
     user, err_resp, err_status = _login_required_api()
     if err_resp:
         return err_resp, err_status
@@ -2856,46 +2962,64 @@ def drive_instrumental_upload():
         size = request.content_length or 0
     if size <= 0 or size > _DRIVE_AUDIO_MAX_BYTES:
         return jsonify({"ok": False, "error": "Audio files must be under 100 MB. For larger files, use a SoundCloud link instead."}), 400
-    allowed, wait = _drive_action_allowed("instrumental_upload", user["uid"], cooldown=30,
+    allowed, wait = _drive_action_allowed(f"{slot}_upload", user["uid"], cooldown=30,
                                           burst_count=3, burst_window=60, limit=8)
     if not allowed:
         return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
     safe_id = secure_filename(flp_id)
     filename = secrets.token_hex(16) + ext
-    original_name = secure_filename(upload.filename) or f"instrumental{ext}"
+    original_name = secure_filename(upload.filename) or f"{slot}{ext}"
     mimetype = mimetypes.guess_type(upload.filename)[0] or "application/octet-stream"
     # Read the bytes and store them durably (Postgres BYTEA survives Render's
     # ephemeral disk; disk is only the local-dev fallback).
     data = upload.read()
-    if not flp_store.save_instrumental_file(safe_id, filename, mimetype, data):
+    if not flp_store.save_audio_file(slot, safe_id, filename, mimetype, data):
         return jsonify({"ok": False, "error": "Could not store that audio file."}), 500
-    return jsonify({"ok": True, "url": f"/drive/media/instrumental/{safe_id}/{filename}",
+    return jsonify({"ok": True, "url": f"/drive/media/{slot}/{safe_id}/{filename}",
                     "filename": original_name})
 
 
-@app.route('/drive/media/instrumental/<flp_id>/<filename>')
-def drive_instrumental_media(flp_id, filename):
+@app.route('/api/drive/instrumental/upload', methods=['POST'])
+def drive_instrumental_upload():
+    return _drive_audio_upload("instrumental")
+
+
+@app.route('/api/drive/vocals/upload', methods=['POST'])
+def drive_vocals_upload():
+    return _drive_audio_upload("vocals")
+
+
+def _drive_audio_media(slot, flp_id, filename):
+    """Serve a slot's audio from the durable store (PG BYTEA / disk fallback)."""
     safe_id = secure_filename(flp_id)
     safe_name = secure_filename(filename)
     if safe_id != flp_id or safe_name != filename or os.path.splitext(filename)[1].lower() not in _DRIVE_AUDIO_EXTENSIONS:
         return jsonify({"error": "Not found."}), 404
-    # Serve from the durable store (Postgres BYTEA, or disk fallback) so the
-    # file survives redeploys. Missing file -> clear 410, not a bare 404.
-    rec = flp_store.get_instrumental_file(safe_id, filename)
+    rec = flp_store.get_audio_file(slot, safe_id, filename)
     if not rec:
-        return jsonify({"error": "This instrumental file is no longer available on the site. It may have been removed or replaced."}), 410
+        return jsonify({"error": f"This {slot} file is no longer available on the site. It may have been removed or replaced."}), 410
     stored_name, mimetype, data = rec
     # Inline (streamed) for the <audio> player; attachment with the uploader's
     # original filename when ?download=1 so the saved file matches what they
-    # named it (FL Studio matches the instrumental to the project by filename).
+    # named it.
     download = request.args.get("download") == "1"
     dl_name = None
     if download:
         ov = flp_store.get_overrides().get(safe_id) or {}
-        dl_name = ov.get("instrumental_filename") or stored_name
+        dl_name = ov.get(f"{slot}_filename") or stored_name
     return send_file(io.BytesIO(data), mimetype=mimetype,
                      as_attachment=bool(download), download_name=dl_name if download else None,
                      conditional=True, max_age=31536000)
+
+
+@app.route('/drive/media/instrumental/<flp_id>/<filename>')
+def drive_instrumental_media(flp_id, filename):
+    return _drive_audio_media("instrumental", flp_id, filename)
+
+
+@app.route('/drive/media/vocals/<flp_id>/<filename>')
+def drive_vocals_media(flp_id, filename):
+    return _drive_audio_media("vocals", flp_id, filename)
 
 
 @app.route('/api/drive/request', methods=['POST'])
@@ -3059,7 +3183,8 @@ def submit_drive_edit_batch():
     # Normalise: only keep valid kinds with a non-empty value.
     cleaned = {}
     limits = {"name": 500, "cover": 500, "soundcloud": 500, "about": 1200,
-              "lyrics": 20000, "instrumental": 500, "instrumental_filename": 300}
+              "lyrics": 20000, "instrumental": 500, "instrumental_filename": 300,
+              "vocals": 500, "vocals_filename": 300}
     for kind, limit in limits.items():
         val = (edits.get(kind) or "").strip()
         if val:
@@ -3067,10 +3192,11 @@ def submit_drive_edit_batch():
     if not cleaned:
         return jsonify({"ok": False, "error": "Nothing to save."}), 400
 
-    # The instrumental filename rides along with the instrumental upload so the
-    # download saves under the uploader's original name. Pull it out before the
-    # kind loop so it isn't treated as a standalone requestable field.
+    # Filenames ride along with their uploads so downloads save under the
+    # uploader's original names. Pull them out before the kind loop so they
+    # aren't treated as standalone requestable fields.
     inst_filename = cleaned.pop("instrumental_filename", "").strip()[:300]
+    voc_filename = cleaned.pop("vocals_filename", "").strip()[:300]
 
     flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
     if not flp:
@@ -3114,20 +3240,23 @@ def submit_drive_edit_batch():
         if can_direct:
             rid = flp_store.add_request(flp_id, kind, value, "", user["uid"], user["username"],
                                         0 if _is_owner(user) else meta["points"],
-                                        extra=inst_filename if kind == "instrumental" else "")
+                                        extra=(inst_filename if kind == "instrumental"
+                                                else voc_filename if kind == "vocals" else ""))
             if rid is None:
                 return jsonify({"ok": False, "error": "Could not save the edit."}), 500
             flp_store.set_request_status(rid, "approved")
             _, bonus = _apply_request({"id": rid, "flp_id": flp_id, "kind": kind, "value": value,
                                        "user_uid": user["uid"], "points": meta["points"],
-                                       "filename": inst_filename if kind == "instrumental" else ""},
+                                       "filename": (inst_filename if kind == "instrumental"
+                                                     else voc_filename if kind == "vocals" else "")},
                                       approval_bonus=0)
             points_earned += bonus
             applied.append(kind)
         else:
             rid = flp_store.add_request(flp_id, kind, value, "", user["uid"], user["username"],
                                         meta["points"],
-                                        extra=inst_filename if kind == "instrumental" else "")
+                                        extra=(inst_filename if kind == "instrumental"
+                                                else voc_filename if kind == "vocals" else ""))
             if rid is None:
                 return jsonify({"ok": False, "error": "Could not save the request."}), 500
             if kind == "soundcloud":
@@ -3965,8 +4094,8 @@ def drive_email_send():
     logger.warning(f"drive_email_send: email send failed for {user['username']}: {err}")
     if err == "no_resend":
         return jsonify({"ok": False, "sent": False,
-                        "error": "Email sending isn't configured on this server. Set RESEND_API_KEY and a verified sending domain to enable verification."}), 503
-    hint = " Check that RESEND_API_KEY is valid and that your sender address is verified (the default onboarding@resend.dev only delivers in sandbox mode - add a sending domain in Resend for real delivery)."
+                        "error": "Email sending isn't configured on this server. Set Gmail SMTP (SMTP_USER/SMTP_PASS or SMTP_ACCOUNTS with an app password) or RESEND_API_KEY to enable verification."}), 503
+    hint = " Check your SMTP account credentials and app password (Gmail requires an app password, not your login password) and that the account hasn't hit its daily send cap."
     return jsonify({"ok": False, "sent": False,
                     "error": "Email send failed - " + (err or "resend rejected it") + hint}), 502
 
