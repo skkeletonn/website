@@ -11,9 +11,10 @@ if not os.path.exists(DATA_DIR):
 SITE_URL = "https://vadrifts.onrender.com"
 DEFAULT_OG_IMAGE = "https://i.imgur.com/ePueN25.png"
 
-def make_meta(title, description, path="", override_title=False, image=None, keywords=None):
+def make_meta(title, description, path="", override_title=False, image=None, keywords=None, image_alt=""):
     url = f"{SITE_URL}{path}"
     og_image = image or DEFAULT_OG_IMAGE
+    alt = image_alt or title
     parts = []
     if override_title:
         parts.append(f'<title>{title}</title>')
@@ -28,12 +29,35 @@ def make_meta(title, description, path="", override_title=False, image=None, key
     parts.append('<meta property="og:type" content="website">')
     parts.append('<meta property="og:site_name" content="Vadrifts">')
     parts.append(f'<meta property="og:image" content="{og_image}">')
+    parts.append(f'<meta property="og:image:alt" content="{alt}">')
+    parts.append(f'<meta property="og:image:width" content="1200">')
+    parts.append(f'<meta property="og:image:height" content="630">')
     parts.append('<meta name="twitter:card" content="summary_large_image">')
     parts.append(f'<meta name="twitter:title" content="{title}">')
     parts.append(f'<meta name="twitter:description" content="{description}">')
     parts.append(f'<meta name="twitter:image" content="{og_image}">')
+    parts.append(f'<meta name="twitter:image:alt" content="{alt}">')
     parts.append('<meta name="theme-color" content="#7209b7">')
     return "\n    " + "\n    ".join(parts)
+
+
+def drive_detail_meta(flp):
+    """Build rich, per-FLP Open Graph / Twitter embed tags for a drive detail page."""
+    name = (flp.get("display_name") or flp.get("id") or "FLP").strip()
+    about = (flp.get("about") or "").strip()
+    desc = about or f"Open {name} in Wifiskeleton Drive — download the FL Studio project, instrumentals, cover art and SoundCloud links, or submit a request to improve it."
+    cover = (flp.get("cover") or "").strip()
+    image = cover or DEFAULT_OG_IMAGE
+    alt = f"{name} — Wifiskeleton Drive FL Studio project"
+    return make_meta(
+        f"{name} — Wifiskeleton Drive | Vadrifts",
+        desc[:200],
+        f"/drive/{flp.get('id', '')}",
+        override_title=True,
+        image=image,
+        image_alt=alt,
+        keywords="wifiskeleton drive, flp, fl studio project, instrumental, flp download",
+    )
 
 HOME_META_TAGS = make_meta(
     "Vadrifts - Roblox Scripts & Tools",
