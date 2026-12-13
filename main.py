@@ -7,6 +7,7 @@ import secrets
 import random
 import time
 import socket
+import io
 import mimetypes
 import colorsys
 import requests
@@ -2862,12 +2863,11 @@ def drive_instrumental_upload():
     safe_id = secure_filename(flp_id)
     filename = secrets.token_hex(16) + ext
     original_name = secure_filename(upload.filename) or f"instrumental{ext}"
-    directory = os.path.join(flp_store.DATA_DIR, "instrumentals", safe_id)
-    try:
-        os.makedirs(directory, exist_ok=True)
-        upload.save(os.path.join(directory, filename))
-    except OSError as e:
-        logger.error("Drive instrumental upload failed: %s", e)
+    mimetype = mimetypes.guess_type(upload.filename)[0] or "application/octet-stream"
+    # Read the bytes and store them durably (Postgres BYTEA survives Render's
+    # ephemeral disk; disk is only the local-dev fallback).
+    data = upload.read()
+    if not flp_store.save_instrumental_file(safe_id, filename, mimetype, data):
         return jsonify({"ok": False, "error": "Could not store that audio file."}), 500
     return jsonify({"ok": True, "url": f"/drive/media/instrumental/{safe_id}/{filename}",
                     "filename": original_name})
@@ -2879,19 +2879,23 @@ def drive_instrumental_media(flp_id, filename):
     safe_name = secure_filename(filename)
     if safe_id != flp_id or safe_name != filename or os.path.splitext(filename)[1].lower() not in _DRIVE_AUDIO_EXTENSIONS:
         return jsonify({"error": "Not found."}), 404
-    directory = os.path.join(flp_store.DATA_DIR, "instrumentals", safe_id)
+    # Serve from the durable store (Postgres BYTEA, or disk fallback) so the
+    # file survives redeploys. Missing file -> clear 410, not a bare 404.
+    rec = flp_store.get_instrumental_file(safe_id, filename)
+    if not rec:
+        return jsonify({"error": "This instrumental file is no longer available on the site. It may have been removed or replaced."}), 410
+    stored_name, mimetype, data = rec
     # Inline (streamed) for the <audio> player; attachment with the uploader's
     # original filename when ?download=1 so the saved file matches what they
     # named it (FL Studio matches the instrumental to the project by filename).
     download = request.args.get("download") == "1"
     dl_name = None
     if download:
-        ov = flp_store.get_overrides().get(flp_id) or {}
-        dl_name = ov.get("instrumental_filename") or os.path.splitext(filename)[0] + os.path.splitext(filename)[1]
-    return send_from_directory(directory, filename,
-                               mimetype=mimetypes.guess_type(filename)[0] or "application/octet-stream",
-                               as_attachment=bool(download), download_name=dl_name if download else None,
-                               conditional=True, max_age=31536000)
+        ov = flp_store.get_overrides().get(safe_id) or {}
+        dl_name = ov.get("instrumental_filename") or stored_name
+    return send_file(io.BytesIO(data), mimetype=mimetype,
+                     as_attachment=bool(download), download_name=dl_name if download else None,
+                     conditional=True, max_age=31536000)
 
 
 @app.route('/api/drive/request', methods=['POST'])
