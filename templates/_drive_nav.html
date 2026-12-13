@@ -73,6 +73,6 @@
   window.addEventListener('resize',function(){if(menu&&menu.classList.contains('open'))position(me,menu);if(note&&note.classList.contains('open'))position(bell,note);});
   if($('#noteMarkAll'))$('#noteMarkAll').addEventListener('click',function(){fetch('/api/drive/notifications/read',{method:'POST'}).then(function(){badgeCount(0);refresh(true);});});
   if($('#mmLogout'))$('#mmLogout').addEventListener('click',function(){fetch('/api/drive/account/logout',{method:'POST'}).then(function(){location.href='/drive';});});
-  if(badge)refresh(false);setInterval(function(){if(!document.hidden&&badge)refresh(false);},60000);
+  if(badge)refresh(false);setInterval(function(){if(!document.hidden&&badge)refresh(note&&note.classList.contains('open'));},300000);
 })();
 </script>
