@@ -1942,6 +1942,9 @@ def _apply_request(req, approval_bonus=10):
     elif req["kind"] == "instrumental":
         override["instrumental_url"] = req["value"]
         override["has_instrumental"] = True
+        fname = req.get("filename") or req.get("extra")
+        if fname:
+            override["instrumental_filename"] = fname
     flp_store.save_override(flp_id, override)
     # Genius-style change log: who changed what on this track.
     actor = req.get("username")
@@ -2858,6 +2861,7 @@ def drive_instrumental_upload():
         return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
     safe_id = secure_filename(flp_id)
     filename = secrets.token_hex(16) + ext
+    original_name = secure_filename(upload.filename) or f"instrumental{ext}"
     directory = os.path.join(flp_store.DATA_DIR, "instrumentals", safe_id)
     try:
         os.makedirs(directory, exist_ok=True)
@@ -2865,7 +2869,8 @@ def drive_instrumental_upload():
     except OSError as e:
         logger.error("Drive instrumental upload failed: %s", e)
         return jsonify({"ok": False, "error": "Could not store that audio file."}), 500
-    return jsonify({"ok": True, "url": f"/drive/media/instrumental/{safe_id}/{filename}"})
+    return jsonify({"ok": True, "url": f"/drive/media/instrumental/{safe_id}/{filename}",
+                    "filename": original_name})
 
 
 @app.route('/drive/media/instrumental/<flp_id>/<filename>')
@@ -2875,8 +2880,18 @@ def drive_instrumental_media(flp_id, filename):
     if safe_id != flp_id or safe_name != filename or os.path.splitext(filename)[1].lower() not in _DRIVE_AUDIO_EXTENSIONS:
         return jsonify({"error": "Not found."}), 404
     directory = os.path.join(flp_store.DATA_DIR, "instrumentals", safe_id)
-    return send_from_directory(directory, filename, mimetype=mimetypes.guess_type(filename)[0] or "application/octet-stream",
-                               as_attachment=False, conditional=True, max_age=31536000)
+    # Inline (streamed) for the <audio> player; attachment with the uploader's
+    # original filename when ?download=1 so the saved file matches what they
+    # named it (FL Studio matches the instrumental to the project by filename).
+    download = request.args.get("download") == "1"
+    dl_name = None
+    if download:
+        ov = flp_store.get_overrides().get(flp_id) or {}
+        dl_name = ov.get("instrumental_filename") or os.path.splitext(filename)[0] + os.path.splitext(filename)[1]
+    return send_from_directory(directory, filename,
+                               mimetype=mimetypes.guess_type(filename)[0] or "application/octet-stream",
+                               as_attachment=bool(download), download_name=dl_name if download else None,
+                               conditional=True, max_age=31536000)
 
 
 @app.route('/api/drive/request', methods=['POST'])
@@ -3040,13 +3055,18 @@ def submit_drive_edit_batch():
     # Normalise: only keep valid kinds with a non-empty value.
     cleaned = {}
     limits = {"name": 500, "cover": 500, "soundcloud": 500, "about": 1200,
-              "lyrics": 20000, "instrumental": 500}
+              "lyrics": 20000, "instrumental": 500, "instrumental_filename": 300}
     for kind, limit in limits.items():
         val = (edits.get(kind) or "").strip()
         if val:
             cleaned[kind] = val[:limit]
     if not cleaned:
         return jsonify({"ok": False, "error": "Nothing to save."}), 400
+
+    # The instrumental filename rides along with the instrumental upload so the
+    # download saves under the uploader's original name. Pull it out before the
+    # kind loop so it isn't treated as a standalone requestable field.
+    inst_filename = cleaned.pop("instrumental_filename", "").strip()[:300]
 
     flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
     if not flp:
@@ -3089,17 +3109,21 @@ def submit_drive_edit_batch():
 
         if can_direct:
             rid = flp_store.add_request(flp_id, kind, value, "", user["uid"], user["username"],
-                                        0 if _is_owner(user) else meta["points"])
+                                        0 if _is_owner(user) else meta["points"],
+                                        extra=inst_filename if kind == "instrumental" else "")
             if rid is None:
                 return jsonify({"ok": False, "error": "Could not save the edit."}), 500
             flp_store.set_request_status(rid, "approved")
             _, bonus = _apply_request({"id": rid, "flp_id": flp_id, "kind": kind, "value": value,
-                                       "user_uid": user["uid"], "points": meta["points"]},
+                                       "user_uid": user["uid"], "points": meta["points"],
+                                       "filename": inst_filename if kind == "instrumental" else ""},
                                       approval_bonus=0)
             points_earned += bonus
             applied.append(kind)
         else:
-            rid = flp_store.add_request(flp_id, kind, value, "", user["uid"], user["username"], meta["points"])
+            rid = flp_store.add_request(flp_id, kind, value, "", user["uid"], user["username"],
+                                        meta["points"],
+                                        extra=inst_filename if kind == "instrumental" else "")
             if rid is None:
                 return jsonify({"ok": False, "error": "Could not save the request."}), 500
             if kind == "soundcloud":
