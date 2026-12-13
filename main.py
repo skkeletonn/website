@@ -2314,7 +2314,7 @@ def drive_detail_page(flp_id):
             follow_count=follow_count,
             is_following=is_following,
         )
-        return inject_meta_tags(html_content, DRIVE_DETAIL_META_TAGS)
+        return inject_meta_tags(html_content, drive_detail_meta(flp))
     except Exception as e:
         logger.error(f"drive_detail.html render failed: {e}")
         return jsonify({"error": "FLP not found"}), 404
@@ -2800,7 +2800,7 @@ def _parse_drive_confirm(html):
     return {"action": action, "params": keep}
 
 _DRIVE_AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".m4a", ".flac"}
-_DRIVE_AUDIO_MAX_BYTES = 25 * 1024 * 1024
+_DRIVE_AUDIO_MAX_BYTES = 100 * 1024 * 1024  # 100 MB; larger instrumentals should use a SoundCloud link
 
 
 @app.route('/api/drive/instrumental/upload', methods=['POST'])
@@ -2809,7 +2809,7 @@ def drive_instrumental_upload():
     if err_resp:
         return err_resp, err_status
     if request.content_length and request.content_length > _DRIVE_AUDIO_MAX_BYTES + 1024 * 1024:
-        return jsonify({"ok": False, "error": "Audio files must be under 25 MB."}), 413
+        return jsonify({"ok": False, "error": "Audio files must be under 100 MB. For larger files, use a SoundCloud link instead."}), 413
     flp_id = (request.form.get("flp_id") or "").strip()
     upload = request.files.get("audio")
     flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
@@ -2829,7 +2829,7 @@ def drive_instrumental_upload():
     except Exception:
         size = request.content_length or 0
     if size <= 0 or size > _DRIVE_AUDIO_MAX_BYTES:
-        return jsonify({"ok": False, "error": "Audio files must be under 25 MB."}), 400
+        return jsonify({"ok": False, "error": "Audio files must be under 100 MB. For larger files, use a SoundCloud link instead."}), 400
     allowed, wait = _drive_action_allowed("instrumental_upload", user["uid"], cooldown=30,
                                           burst_count=3, burst_window=60, limit=8)
     if not allowed:
@@ -2922,6 +2922,13 @@ def submit_drive_request():
                 flp_store.add_notification(
                     owner_uid, "edit", f"{user['username']} edited {flp['display_name']}",
                     f"{meta['label'].title()}: {value[:140]}", f"/drive/{flp_id}")
+        # Ping everyone following this track that it was updated.
+        for fol in flp_store.list_flp_followers(flp_id):
+            if fol["uid"] == user["uid"]:
+                continue
+            flp_store.add_notification(
+                fol["uid"], "track", f"{flp['display_name']} was updated",
+                f"{user['username']} added {meta['label'].title()}: {value[:140]}", f"/drive/{flp_id}")
         return jsonify({"ok": True, "applied": True, "points": bonus, "request_id": rid})
 
     # Everyone else: queue for review. One open suggestion per field per person.
@@ -2961,6 +2968,13 @@ def submit_drive_request():
                     owner_uid, "autoconfirm", f"Auto-confirmed {meta['label'].title()}",
                     f"{user['username']} on {flp['display_name']}: {value[:140]} ({auto_reason})",
                     f"/drive/{flp_id}")
+            # Ping followers that this track was updated.
+            for fol in flp_store.list_flp_followers(flp_id):
+                if fol["uid"] == user["uid"]:
+                    continue
+                flp_store.add_notification(
+                    fol["uid"], "track", f"{flp['display_name']} was updated",
+                    f"{user['username']} added {meta['label'].title()}: {value[:140]}", f"/drive/{flp_id}")
             _drive_request_history[ip].append(now)
             return jsonify({"ok": True, "applied": True, "auto_confirmed": True,
                             "points": bonus, "request_id": rid})
@@ -3094,6 +3108,16 @@ def submit_drive_edit_batch():
             flp_store.add_notification(
                 owner_uid, "suggestion", f"New {meta['label'].title()} suggestion",
                 f"{user['username']} on {flp['display_name']}", f"/drive/{flp_id}#suggestions")
+
+    # If anything was applied directly, ping the track's followers.
+    if applied:
+        labels = ", ".join(DRIVE_REQUEST_KINDS[k]["label"].title() for k in applied)
+        for fol in flp_store.list_flp_followers(flp_id):
+            if fol["uid"] == user["uid"]:
+                continue
+            flp_store.add_notification(
+                fol["uid"], "track", f"{flp['display_name']} was updated",
+                f"{user['username']} added {labels}", f"/drive/{flp_id}")
 
     _drive_request_history[ip].append(now)
     return jsonify({"ok": True, "applied": applied, "queued": queued, "points": points_earned})
@@ -3866,11 +3890,15 @@ def drive_email_send():
         # Key not set: return the code so the UI can show it (dev/test mode).
         return jsonify({"ok": True, "sent": False, "code": code,
                         "note": "Email sending isn't configured - here's your code."})
-    # Key is set but Resend rejected/failed the send - surface the real reason.
+    # Key is set but Resend rejected/failed the send. Resend's free sandbox
+    # only delivers to verified recipient addresses, so free email domains
+    # (and the site's own onrender.com domain) often aren't accepted. Return
+    # the code anyway so the user can still verify manually - email linking
+    # is a convenience, not a high-security proof.
     logger.warning(f"drive_email_send: resend failed for {user['username']}: {err}")
-    hint = " Check that RESEND_API_KEY is valid and that your sender address is verified (the default onboarding@resend.dev only sends in sandbox mode - add a sending domain in Resend for real delivery)."
-    return jsonify({"ok": False, "sent": False,
-                    "error": "Email send failed - " + (err or "resend rejected it") + hint}), 502
+    hint = " Email delivery may be restricted for free email domains in Resend sandbox mode. Enter the code below to verify manually."
+    return jsonify({"ok": True, "sent": False, "code": code,
+                    "note": "Email send failed - " + (err or "resend rejected it") + hint}), 200
 
 
 @app.route('/api/drive/email/confirm', methods=['POST'])
@@ -3972,6 +4000,18 @@ def drive_discord_link_reset():
     flp_store.add_notification(target["uid"], "verification", "Discord link removed",
                                "The owner removed the disputed Discord link. You can connect the correct account from Settings.",
                                f"/drive/u/{target['username']}")
+    return jsonify({"ok": True})
+
+
+@app.route('/api/drive/discord/unlink', methods=['POST'])
+def drive_discord_self_unlink():
+    """A user removes their OWN Discord link so they can re-verify cleanly."""
+    user = _current_user()
+    if not user:
+        return jsonify({"ok": False, "error": "Log in first."}), 401
+    if not user.get("discord_id"):
+        return jsonify({"ok": False, "error": "You don't have a Discord link to remove."}), 400
+    flp_store.update_profile(user["uid"], {"discord_id": None, "discord_username": "", "discord_review": False})
     return jsonify({"ok": True})
 
 
