@@ -1192,6 +1192,72 @@ def get_owner_uids():
     return [u["uid"] for u in _json_load("drive_users.json", {}).values() if u.get("role") == "owner"]
 
 
+def delete_user(uid):
+    """Owner-only: remove a user account and all their related data.
+
+    Removes the user from drive_users plus their points, notifications,
+    comments, changelog entries, follows, avatar flags and pending
+    requests. Returns True if a user was deleted, False otherwise.
+    Never deletes an owner account.
+    """
+    uid = (uid or "").strip()
+    if not uid:
+        return False
+    with _lock:
+        if _pg_available:
+            try:
+                conn = _get_conn()
+                cur = conn.cursor()
+                cur.execute("SELECT role FROM drive_users WHERE uid = %s", (uid,))
+                row = cur.fetchone()
+                if not row:
+                    cur.close(); _put_conn(conn); return False
+                if (row[0] or "user") == "owner":
+                    cur.close(); _put_conn(conn); return False
+                for table, col in (
+                    ("drive_points", "uid"),
+                    ("drive_notifications", "user_uid"),
+                    ("drive_comments", "user_uid"),
+                    ("drive_changelog", "user_uid"),
+                    ("drive_follows", "follower_uid"),
+                    ("drive_avatar_flags", "uid"),
+                    ("drive_requests", "user_uid"),
+                ):
+                    try:
+                        cur.execute(f"DELETE FROM {table} WHERE {col} = %s", (uid,))
+                    except Exception:
+                        pass
+                cur.execute("DELETE FROM drive_users WHERE uid = %s", (uid,))
+                conn.commit()
+                cur.close()
+                _put_conn(conn)
+                return True
+            except Exception as e:
+                logger.error(f"Drive store: delete_user failed: {e}")
+                return False
+        users = _json_load("drive_users.json", {})
+        if uid not in users or users[uid].get("role") == "owner":
+            return False
+        for name in ("drive_users", "drive_points", "drive_avatar_flags"):
+            data = _json_load(name + ".json", {})
+            if isinstance(data, dict):
+                data.pop(uid, None)
+                _json_save(name + ".json", data)
+        for name in ("drive_notifications", "drive_comments", "drive_changelog", "drive_follows", "drive_requests"):
+            data = _json_load(name + ".json", [])
+            if isinstance(data, list):
+                _json_save(name + ".json", [x for x in data if not _del_matches(x, uid)])
+        return True
+
+
+def _del_matches(item, uid):
+    """True if a JSON-store record belongs to the given uid."""
+    if not isinstance(item, dict):
+        return False
+    return (item.get("user_uid") == uid or item.get("uid") == uid
+            or item.get("follower_uid") == uid)
+
+
 # --------------------------------------------------------------------------
 # Notifications
 # --------------------------------------------------------------------------
