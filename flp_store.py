@@ -90,6 +90,7 @@ if psycopg2 and DATABASE_URL:
                 soundcloud       TEXT,
                 about            TEXT,
                 lyrics           TEXT,
+                instrumental_url TEXT,
                 has_instrumental BOOLEAN,
                 verified         BOOLEAN,
                 updated_at       TIMESTAMP NOT NULL
@@ -122,6 +123,7 @@ if psycopg2 and DATABASE_URL:
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS verified BOOLEAN")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS about TEXT")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS lyrics TEXT")
+        _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS instrumental_url TEXT")
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_notifications (
                 id         SERIAL PRIMARY KEY,
@@ -688,14 +690,14 @@ def get_overrides():
         try:
             conn = _get_conn()
             cur = conn.cursor()
-            cur.execute("SELECT flp_id, name, cover, soundcloud, about, lyrics, has_instrumental, verified FROM drive_overrides")
+            cur.execute("SELECT flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, has_instrumental, verified FROM drive_overrides")
             rows = cur.fetchall()
             cur.close()
             _put_conn(conn)
             result = {
                 r[0]: {"name": r[1], "cover": r[2], "soundcloud": r[3],
-                       "about": r[4], "lyrics": r[5],
-                       "has_instrumental": r[6], "verified": r[7]}
+                       "about": r[4], "lyrics": r[5], "instrumental_url": r[6],
+                       "has_instrumental": r[7], "verified": r[8]}
                 for r in rows
             }
             _cache_set("overrides", result)
@@ -716,21 +718,22 @@ def save_override(flp_id, data):
                 conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("""
-                    INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, about, lyrics, has_instrumental, verified, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, has_instrumental, verified, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (flp_id) DO UPDATE SET
                         name = COALESCE(EXCLUDED.name, drive_overrides.name),
                         cover = COALESCE(EXCLUDED.cover, drive_overrides.cover),
                         soundcloud = COALESCE(EXCLUDED.soundcloud, drive_overrides.soundcloud),
                         about = COALESCE(EXCLUDED.about, drive_overrides.about),
                         lyrics = COALESCE(EXCLUDED.lyrics, drive_overrides.lyrics),
+                        instrumental_url = COALESCE(EXCLUDED.instrumental_url, drive_overrides.instrumental_url),
                         has_instrumental = COALESCE(EXCLUDED.has_instrumental, drive_overrides.has_instrumental),
                         verified = COALESCE(EXCLUDED.verified, drive_overrides.verified),
                         updated_at = EXCLUDED.updated_at
                 """, (
                     flp_id, data.get("name"), data.get("cover"),
                     data.get("soundcloud"), data.get("about"), data.get("lyrics"),
-                    data.get("has_instrumental"), data.get("verified"),
+                    data.get("instrumental_url"), data.get("has_instrumental"), data.get("verified"),
                     datetime.utcnow(),
                 ))
                 conn.commit()
@@ -743,7 +746,7 @@ def save_override(flp_id, data):
                 return False
         overrides = _json_load("drive_overrides.json", {})
         entry = overrides.setdefault(flp_id, {})
-        for key in ("name", "cover", "soundcloud", "about", "lyrics", "has_instrumental", "verified"):
+        for key in ("name", "cover", "soundcloud", "about", "lyrics", "instrumental_url", "has_instrumental", "verified"):
             if key in data and data[key] is not None:
                 entry[key] = data[key]
         _json_save("drive_overrides.json", overrides)
