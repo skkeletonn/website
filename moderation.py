@@ -364,10 +364,11 @@ def check_request_value(kind, value, flp_id=None):
         return clean_soundcloud_url(value)
     if kind == "cover":
         return clean_image_url(value)
-    if kind == "instrumental":
+    if kind in ("instrumental", "vocals"):
+        slot = kind
         safe_id = re.sub(r"[^A-Za-z0-9_.-]", "", str(flp_id or ""))
         internal = re.fullmatch(
-            r"/drive/media/instrumental/([A-Za-z0-9_.-]+)/[a-f0-9]{32}\.(?:mp3|wav|ogg|m4a|flac)", value
+            r"/drive/media/" + slot + r"/([A-Za-z0-9_.-]+)/[a-f0-9]{32}\.(?:mp3|wav|ogg|m4a|flac)", value
         )
         if internal and safe_id and internal.group(1) == safe_id:
             return value, None
@@ -512,6 +513,10 @@ def check_openai_moderation(text):
                 if result.get("categories", {}).get(key)]
         return False, "That content was flagged (" + ", ".join(cats) + ")."
     except requests.RequestException:
+        return True, None
+    except (ValueError, TypeError, KeyError, IndexError):
+        # r.json() can raise JSONDecodeError (a ValueError) if OpenAI returns
+        # a non-JSON body. Moderation must never crash the request - fail open.
         return True, None
 
 
