@@ -20,6 +20,7 @@ import logging
 import threading
 import time
 import secrets
+import mimetypes
 from datetime import datetime, timedelta
 
 try:
@@ -34,6 +35,8 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 DATA_DIR = os.environ.get("FLP_DATA_DIR", "data")
+# Audio extensions accepted for instrumental uploads (matches main.py).
+_AUDIO_EXTS = {".mp3", ".wav", ".ogg", ".m4a", ".flac"}
 if not os.path.exists(DATA_DIR):
     os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -128,6 +131,8 @@ if psycopg2 and DATABASE_URL:
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS instrumental_url TEXT")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS instrumental_filename TEXT")
         _cur.execute("ALTER TABLE drive_requests ADD COLUMN IF NOT EXISTS extra TEXT")
+        _cur.execute("ALTER TABLE drive_instrumental_files ADD COLUMN IF NOT EXISTS mimetype TEXT")
+        _cur.execute("ALTER TABLE drive_instrumental_files ADD COLUMN IF NOT EXISTS size INT")
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_notifications (
                 id         SERIAL PRIMARY KEY,
@@ -184,6 +189,19 @@ if psycopg2 and DATABASE_URL:
                 uid      TEXT PRIMARY KEY,
                 flagged BOOLEAN NOT NULL DEFAULT FALSE,
                 reason   TEXT
+            )
+        """)
+        # Instrumental audio stored as BYTEA so the files survive Render's
+        # ephemeral disk (wiped on every redeploy). The disk path is only a
+        # local-dev fallback when Postgres is unavailable.
+        _cur.execute("""
+            CREATE TABLE IF NOT EXISTS drive_instrumental_files (
+                flp_id     TEXT PRIMARY KEY,
+                filename  TEXT NOT NULL,
+                mimetype  TEXT,
+                size      INT NOT NULL,
+                data      BYTEA NOT NULL,
+                created_at TIMESTAMP NOT NULL
             )
         """)
         _conn.commit()
@@ -759,6 +777,90 @@ def save_override(flp_id, data):
         _json_save("drive_overrides.json", overrides)
         _cache_invalidate("overrides")
         return True
+
+
+def save_instrumental_file(flp_id, filename, mimetype, data):
+    """Store instrumental audio durably.
+
+    Postgres BYTEA survives Render's ephemeral disk (wiped on every redeploy);
+    the JSON/disk path is only a local-dev fallback when PG is unavailable.
+    Returns True on success.
+    """
+    with _lock:
+        if _pg_available:
+            try:
+                conn = _get_conn()
+                cur = conn.cursor()
+                cur.execute("""
+                    INSERT INTO drive_instrumental_files
+                        (flp_id, filename, mimetype, size, data, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (flp_id) DO UPDATE SET
+                        filename = EXCLUDED.filename,
+                        mimetype = EXCLUDED.mimetype,
+                        size = EXCLUDED.size,
+                        data = EXCLUDED.data,
+                        created_at = EXCLUDED.created_at
+                """, (flp_id, filename, mimetype, len(data),
+                      psycopg2.Binary(data), datetime.utcnow()))
+                conn.commit()
+                cur.close()
+                _put_conn(conn)
+                return True
+            except Exception as e:
+                logger.error(f"Drive store: save_instrumental_file failed: {e}")
+                return False
+        # JSON fallback: write to disk under the per-FLP instrumentals folder.
+        directory = os.path.join(DATA_DIR, "instrumentals", flp_id)
+        try:
+            os.makedirs(directory, exist_ok=True)
+            with open(os.path.join(directory, filename), "wb") as f:
+                f.write(data)
+            return True
+        except OSError as e:
+            logger.error(f"Drive store: save_instrumental_file (disk) failed: {e}")
+            return False
+
+
+def get_instrumental_file(flp_id, filename=None):
+    """Return (filename, mimetype, data_bytes) for an instrumental, or None.
+
+    Reads from Postgres BYTEA when available; falls back to disk.
+    """
+    with _lock:
+        if _pg_available:
+            try:
+                conn = _get_conn()
+                cur = conn.cursor()
+                cur.execute(
+                    "SELECT filename, mimetype, data FROM drive_instrumental_files WHERE flp_id = %s",
+                    (flp_id,))
+                row = cur.fetchone()
+                cur.close()
+                _put_conn(conn)
+                if row:
+                    return row[0], row[1], bytes(row[2])
+                return None
+            except Exception as e:
+                logger.error(f"Drive store: get_instrumental_file failed: {e}")
+                return None
+        # JSON fallback: read from disk.
+        directory = os.path.join(DATA_DIR, "instrumentals", flp_id)
+        if not os.path.isdir(directory):
+            return None
+        name = filename
+        if not name:
+            files = [f for f in os.listdir(directory)
+                     if os.path.splitext(f)[1].lower() in _AUDIO_EXTS]
+            if not files:
+                return None
+            name = sorted(files)[0]
+        path = os.path.join(directory, name)
+        if not os.path.isfile(path):
+            return None
+        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        with open(path, "rb") as f:
+            return name, mime, f.read()
 
 
 def delete_override(flp_id):
