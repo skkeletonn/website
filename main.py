@@ -2462,15 +2462,32 @@ def drive_download_full():
 
 
 def _drive_api(path, params=None):
-    """Call the Drive API v3 with the configured API key."""
+    """Call the Drive API v3 with the configured API key.
+
+    Retries with backoff on transient SSL/connection errors (Google drops
+    connections under load; a single retry usually succeeds).
+    """
     if not DRIVE_API_KEY:
         return None
     params = dict(params or {})
     params["key"] = DRIVE_API_KEY
-    r = requests.get(f"https://www.googleapis.com/drive/v3/{path}", params=params, timeout=30)
-    if r.status_code != 200:
-        return None
-    return r.json()
+    last_err = None
+    for attempt in range(3):
+        try:
+            r = requests.get(
+                f"https://www.googleapis.com/drive/v3/{path}",
+                params=params, timeout=30,
+            )
+            if r.status_code == 200:
+                return r.json()
+            return None
+        except requests.exceptions.RequestException as e:
+            last_err = e
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+    if last_err:
+        logger.warning(f"Drive API {path} failed after retries: {last_err}")
+    return None
 
 
 def _find_parent_folder(file_id):
@@ -2528,30 +2545,45 @@ def _enumerate_folder(folder_id, base_path=""):
 _folder_zip_cache = {}
 _folder_zip_lock = threading.Lock()
 _FOLDER_ZIP_TTL = 2 * 60 * 60  # keep built zips for 2 hours
+# Only one folder-zip build may run at a time. Multiple concurrent builds
+# (one per clicked FLP) multiply Drive connections and crash the box.
+_folder_zip_build_sem = threading.Semaphore(1)
 
 
 def _download_one_file(sess, rel_path, fid, tmpdir, idx):
-    """Download a single Drive file to a temp file. Returns (rel_path, tmp_path) on success."""
+    """Download a single Drive file to a temp file. Returns (rel_path, tmp_path) on success.
+
+    Retries with backoff on transient SSL/connection errors (Google drops
+    connections under load; a retry usually succeeds).
+    """
     import os as _os
     tmp_file = _os.path.join(tmpdir, f"{idx}_{_os.path.basename(rel_path)}")
-    try:
-        dl = sess.get(
-            f"https://drive.usercontent.google.com/download?id={fid}&export=download",
-            stream=True, timeout=120, allow_redirects=True,
-        )
-        ct = dl.headers.get("Content-Type", "")
-        if "text/html" in ct:
+    last_err = None
+    for attempt in range(3):
+        try:
+            dl = sess.get(
+                f"https://drive.usercontent.google.com/download?id={fid}&export=download",
+                stream=True, timeout=120, allow_redirects=True,
+            )
+            ct = dl.headers.get("Content-Type", "")
+            if "text/html" in ct:
+                dl.close()
+                return rel_path, None  # skip confirm pages / non-files
+            with open(tmp_file, "wb") as out:
+                for chunk in dl.iter_content(chunk_size=65536):
+                    if chunk:
+                        out.write(chunk)
             dl.close()
-            return rel_path, None  # skip confirm pages / non-files
-        with open(tmp_file, "wb") as out:
-            for chunk in dl.iter_content(chunk_size=65536):
-                if chunk:
-                    out.write(chunk)
-        dl.close()
-        return rel_path, tmp_file
-    except Exception as e:
-        logger.warning(f"Drive folder-zip: skipped {rel_path}: {e}")
-        return rel_path, None
+            return rel_path, tmp_file
+        except requests.exceptions.RequestException as e:
+            last_err = e
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+        except Exception as e:
+            last_err = e
+            break
+    logger.warning(f"Drive folder-zip: skipped {rel_path} after retries: {last_err}")
+    return rel_path, None
 
 
 def _build_folder_zip_bg(flp_id, folder_id, file_id, base_name, zip_name):
@@ -2559,11 +2591,15 @@ def _build_folder_zip_bg(flp_id, folder_id, file_id, base_name, zip_name):
 
     Files are downloaded in parallel (the per-file Drive download is the slow
     part), then assembled into the zip sequentially (zipping is near-instant).
+
+    A global semaphore ensures only one build runs at a time - concurrent
+    builds multiply Drive connections and can crash a small Render instance.
     """
     import zipfile, tempfile, os as _os, shutil
 
     tmp_path = None
     tmpdir = None
+    _folder_zip_build_sem.acquire()
     try:
         files = _enumerate_folder(folder_id)
         if not files:
@@ -2579,10 +2615,11 @@ def _build_folder_zip_bg(flp_id, folder_id, file_id, base_name, zip_name):
                           "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
         })
 
-        # Download all files concurrently. 8 workers balances throughput
-        # against Google's per-connection throttling.
+        # Download all files concurrently. 4 workers is a deliberate balance:
+        # enough to be fast, few enough not to trip Google's per-IP connection
+        # limits (8 caused SSL drops / anti-abuse on the Render IP).
         downloaded = []
-        max_workers = 8
+        max_workers = 4
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             futures = {
                 pool.submit(_download_one_file, sess, rel, fid, tmpdir, i): rel
@@ -2629,6 +2666,8 @@ def _build_folder_zip_bg(flp_id, folder_id, file_id, base_name, zip_name):
             shutil.rmtree(tmpdir, ignore_errors=True)
         with _folder_zip_lock:
             _folder_zip_cache[flp_id] = {"status": "failed", "error": str(e)}
+    finally:
+        _folder_zip_build_sem.release()
 
 
 def _download_folder_zip(flp_id):
