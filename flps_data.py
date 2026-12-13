@@ -2208,7 +2208,7 @@ def _slugify(fn):
     return s
 
 
-def process_flp_data(flps, overrides=None, drive_ids=None):
+def process_flp_data(flps, overrides=None, drive_ids=None, vocals_files=None):
     """Normalize catalog entries and merge approved overrides + Drive file IDs."""
     overrides = overrides or {}
     drive_ids = drive_ids or {}
@@ -2220,6 +2220,15 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
         instrumental_filename = ov.get("instrumental_filename") or flp.get("instrumental_filename") or ""
         vocals_url = ov.get("vocals_url") or flp.get("vocals_url") or ""
         vocals_filename = ov.get("vocals_filename") or flp.get("vocals_filename") or ""
+        # All vocal stems for this FLP (multi-vocals support). When a
+        # vocals_files map is provided (from flp_store), use it; otherwise
+        # fall back to the single vocals_url for backward compatibility.
+        vfiles = []
+        if vocals_files and flp.get("id") in vocals_files:
+            vfiles = vocals_files[flp.get("id")]
+        elif vocals_url:
+            vfiles = [{"filename": vocals_filename or "vocals",
+                       "url": vocals_url, "mimetype": "", "size": 0}]
         has_inst = bool(ov.get("has_instrumental", flp.get("has_instrumental", False)) or instrumental_url)
         has_voc = bool(ov.get("has_vocals", flp.get("has_vocals", False)) or vocals_url)
         cover = ov.get("cover") or flp.get("cover")
@@ -2237,6 +2246,7 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
             "instrumental_filename": instrumental_filename,
             "vocals_url": vocals_url,
             "vocals_filename": vocals_filename,
+            "vocals_files": vfiles,
             "has_vocals": bool(has_voc),
             "about": ov.get("about", flp.get("about", "")) or "",
             "lyrics": ov.get("lyrics", flp.get("lyrics", "")) or "",
@@ -2251,8 +2261,8 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
     return processed
 
 
-def get_flp_by_id(flps, flp_id, overrides=None, drive_ids=None):
-    for flp in process_flp_data(flps, overrides, drive_ids):
+def get_flp_by_id(flps, flp_id, overrides=None, drive_ids=None, vocals_files=None):
+    for flp in process_flp_data(flps, overrides, drive_ids, vocals_files):
         if flp["id"] == flp_id:
             return flp
     return None
