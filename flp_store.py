@@ -71,6 +71,7 @@ if psycopg2 and DATABASE_URL:
                 user_uid    TEXT,
                 username    TEXT,
                 points      INT NOT NULL DEFAULT 0,
+                extra       TEXT,
                 created_at  TIMESTAMP NOT NULL
             )
         """)
@@ -91,6 +92,7 @@ if psycopg2 and DATABASE_URL:
                 about            TEXT,
                 lyrics           TEXT,
                 instrumental_url TEXT,
+                instrumental_filename TEXT,
                 has_instrumental BOOLEAN,
                 verified         BOOLEAN,
                 updated_at       TIMESTAMP NOT NULL
@@ -124,6 +126,8 @@ if psycopg2 and DATABASE_URL:
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS about TEXT")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS lyrics TEXT")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS instrumental_url TEXT")
+        _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS instrumental_filename TEXT")
+        _cur.execute("ALTER TABLE drive_requests ADD COLUMN IF NOT EXISTS extra TEXT")
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_notifications (
                 id         SERIAL PRIMARY KEY,
@@ -690,14 +694,15 @@ def get_overrides():
         try:
             conn = _get_conn()
             cur = conn.cursor()
-            cur.execute("SELECT flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, has_instrumental, verified FROM drive_overrides")
+            cur.execute("SELECT flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, has_instrumental, verified FROM drive_overrides")
             rows = cur.fetchall()
             cur.close()
             _put_conn(conn)
             result = {
                 r[0]: {"name": r[1], "cover": r[2], "soundcloud": r[3],
                        "about": r[4], "lyrics": r[5], "instrumental_url": r[6],
-                       "has_instrumental": r[7], "verified": r[8]}
+                       "instrumental_filename": r[7],
+                       "has_instrumental": r[8], "verified": r[9]}
                 for r in rows
             }
             _cache_set("overrides", result)
@@ -718,7 +723,7 @@ def save_override(flp_id, data):
                 conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("""
-                    INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, has_instrumental, verified, updated_at)
+                    INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, has_instrumental, verified, updated_at)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (flp_id) DO UPDATE SET
                         name = COALESCE(EXCLUDED.name, drive_overrides.name),
@@ -727,13 +732,15 @@ def save_override(flp_id, data):
                         about = COALESCE(EXCLUDED.about, drive_overrides.about),
                         lyrics = COALESCE(EXCLUDED.lyrics, drive_overrides.lyrics),
                         instrumental_url = COALESCE(EXCLUDED.instrumental_url, drive_overrides.instrumental_url),
+                        instrumental_filename = COALESCE(EXCLUDED.instrumental_filename, drive_overrides.instrumental_filename),
                         has_instrumental = COALESCE(EXCLUDED.has_instrumental, drive_overrides.has_instrumental),
                         verified = COALESCE(EXCLUDED.verified, drive_overrides.verified),
                         updated_at = EXCLUDED.updated_at
                 """, (
                     flp_id, data.get("name"), data.get("cover"),
                     data.get("soundcloud"), data.get("about"), data.get("lyrics"),
-                    data.get("instrumental_url"), data.get("has_instrumental"), data.get("verified"),
+                    data.get("instrumental_url"), data.get("instrumental_filename"),
+                    data.get("has_instrumental"), data.get("verified"),
                     datetime.utcnow(),
                 ))
                 conn.commit()
@@ -746,7 +753,7 @@ def save_override(flp_id, data):
                 return False
         overrides = _json_load("drive_overrides.json", {})
         entry = overrides.setdefault(flp_id, {})
-        for key in ("name", "cover", "soundcloud", "about", "lyrics", "instrumental_url", "has_instrumental", "verified"):
+        for key in ("name", "cover", "soundcloud", "about", "lyrics", "instrumental_url", "instrumental_filename", "has_instrumental", "verified"):
             if key in data and data[key] is not None:
                 entry[key] = data[key]
         _json_save("drive_overrides.json", overrides)
@@ -913,7 +920,7 @@ def delete_drive_file_id(flp_id):
 # Requests
 # --------------------------------------------------------------------------
 
-def add_request(flp_id, kind, value, notes, user_uid, username, points):
+def add_request(flp_id, kind, value, notes, user_uid, username, points, extra=""):
     with _lock:
         if _pg_available:
             try:
@@ -921,10 +928,10 @@ def add_request(flp_id, kind, value, notes, user_uid, username, points):
                 cur = conn.cursor()
                 cur.execute("""
                     INSERT INTO drive_requests
-                        (flp_id, kind, value, notes, status, user_uid, username, points, created_at)
-                    VALUES (%s, %s, %s, %s, 'pending', %s, %s, %s, %s)
+                        (flp_id, kind, value, notes, status, user_uid, username, points, extra, created_at)
+                    VALUES (%s, %s, %s, %s, 'pending', %s, %s, %s, %s, %s)
                     RETURNING id
-                """, (flp_id, kind, value, notes, user_uid, username, points, datetime.utcnow()))
+                """, (flp_id, kind, value, notes, user_uid, username, points, extra, datetime.utcnow()))
                 rid = cur.fetchone()[0]
                 conn.commit()
                 cur.close()
@@ -938,7 +945,7 @@ def add_request(flp_id, kind, value, notes, user_uid, username, points):
         requests.append({
             "id": rid, "flp_id": flp_id, "kind": kind, "value": value,
             "notes": notes, "status": "pending", "user_uid": user_uid,
-            "username": username, "points": points,
+            "username": username, "points": points, "extra": extra,
             "created_at": datetime.utcnow().isoformat(),
         })
         _json_save("drive_requests.json", requests)
@@ -950,7 +957,7 @@ def list_requests(status=None, flp_id=None, user_uid=None):
         try:
             conn = _get_conn()
             cur = conn.cursor()
-            query = "SELECT id, flp_id, kind, value, notes, status, user_uid, username, points, created_at FROM drive_requests"
+            query = "SELECT id, flp_id, kind, value, notes, status, user_uid, username, points, extra, created_at FROM drive_requests"
             params = []
             clauses = []
             if status:
