@@ -267,21 +267,51 @@ if _pg_available:
         logger.warning(f"Drive store: connection pool failed ({e}); falling back to per-call connects")
 
 
-def _get_conn():
-    """Return a pooled connection, or open a fresh one if the pool is gone."""
-    if _pg_pool is not None:
+def _get_conn(retries=4, base_delay=0.6):
+    """Return a live Postgres connection, retrying through transient outages.
+
+    Supabase periodically restarts/restarts its pooler, which kills pooled
+    connections ("SSL connection has been closed unexpectedly") and rejects
+    new ones during maintenance windows ("Hot standby mode is disabled"). A
+    single attempt would fail every op during those brief blips, so we:
+      1. Try the pool, validating the connection is still open (discard dead ones).
+      2. Fall back to a fresh connect, retrying with backoff to ride out
+         the maintenance window.
+    Raises the last error after retries are exhausted.
+    """
+    last_err = None
+    for attempt in range(retries):
+        # 1. Try a pooled connection, but only if it's still alive.
+        if _pg_pool is not None:
+            try:
+                conn = _pg_pool.getconn()
+                # A pooled connection can be dead (server restarted) - discard it.
+                if conn.closed == 0:
+                    return conn
+                _pg_pool.putconn(conn, close=True)  # throw away the dead one
+            except Exception:
+                pass
+        # 2. Fresh connect with backoff (handles maintenance windows).
         try:
-            return _pg_pool.getconn()
-        except Exception:
-            pass
-    return psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=5)
+            return conn
+        except Exception as e:
+            last_err = e
+            if attempt < retries - 1:
+                time.sleep(base_delay * (attempt + 1))
+    raise last_err
 
 
 def _put_conn(conn):
-    """Return a connection to the pool (or close it if no pool)."""
+    """Return a connection to the pool, discarding it if it's dead/broken."""
     if _pg_pool is not None:
         try:
-            _pg_pool.putconn(conn)
+            # Only reuse healthy connections; a connection that errored mid-query
+            # (server restarted) would poison the pool for every later request.
+            if conn.closed == 0:
+                _pg_pool.putconn(conn)
+                return
+            _pg_pool.putconn(conn, close=True)
             return
         except Exception:
             pass
