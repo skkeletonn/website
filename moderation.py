@@ -338,13 +338,22 @@ def check_bio(text):
     return check_openai_moderation(text)
 
 
-def check_free_text(text, label="That"):
-    """Notes / names typed into a suggestion, and comments."""
+def check_free_text(text, label="That", light=False):
+    """Notes / names typed into a suggestion, and comments.
+
+    light=True skips the hosted OpenAI moderation pass and relies only on the
+    built-in slur + link filters. Use this for short free-text fields like
+    FLP name suggestions, where the hosted "harassment" heuristic wrongly
+    flags legitimate titles — the hard-r slur filter already covers real
+    hate speech.
+    """
     if has_slur(text):
         return False, f"{label} contains language that isn't allowed."
     ok, why = check_links(text, allow_links=False)
     if not ok:
         return False, why
+    if light:
+        return True, None
     return check_openai_moderation(text)
 
 
@@ -363,8 +372,9 @@ def check_request_value(kind, value, flp_id=None):
         if internal and safe_id and internal.group(1) == safe_id:
             return value, None
         return clean_soundcloud_url(value)
-    # name: plain text only
-    ok, why = check_free_text(value, "That name")
+    # name: plain text only — skip hosted moderation so legitimate titles
+    # aren't flagged as harassment; the slur filter still blocks real hate.
+    ok, why = check_free_text(value, "That name", light=True)
     if not ok:
         return None, why
     return value, None
