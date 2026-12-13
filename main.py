@@ -4492,6 +4492,13 @@ if __name__ == '__main__':
         except Exception as e:
             logger.warning(f"Drive store: cache warm at startup failed ({e})")
 
+    # Make the storage mode obvious in the deploy logs: durable Postgres vs
+    # ephemeral JSON (which wipes all data on every redeploy).
+    if flp_store._pg_available:
+        logger.info("Drive store: STORAGE MODE = Postgres (durable)")
+    else:
+        logger.error("Drive store: STORAGE MODE = EPHEMERAL JSON — all data will be wiped on redeploy!")
+
     threading.Thread(target=_warm_cache, daemon=True).start()
 
     # On Render, the previous instance can still be holding the assigned port
