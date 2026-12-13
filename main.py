@@ -83,6 +83,20 @@ app = Flask(__name__)
 # without this, the callback is built as http:// and Google refuses it
 # ("site doesn't have a secure connection").
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+
+@app.errorhandler(500)
+def _handle_500(exc):
+    """Return JSON for API routes so a hidden server error surfaces a real
+    message instead of an HTML page the client can't parse (which the JS
+    turns into a generic 'Server error.')."""
+    import traceback
+    logger.error("Unhandled 500 on %s: %s\n%s", request.path, exc, traceback.format_exc())
+    if request.path.startswith("/api/"):
+        return jsonify({"ok": False, "error": f"Server error: {exc}"}), 500
+    return "Internal server error", 500
+
+
 @app.template_filter("mention_links")
 def mention_links(text):
     escaped = html_lib.escape(str(text or ""), quote=True)
@@ -1859,7 +1873,7 @@ def _with_profile(u):
     u["totp_verified"] = bool(prof.get("totp_verified"))
     u["totp_secret"] = prof.get("totp_secret") or ""
     u["avatar_approved"] = bool(prof.get("avatar_approved"))
-    u["verified"] = bool(prof.get("verified")) or _is_owner(u)
+    u["verified"] = bool(prof.get("verified")) or u["discord_verified"] or _is_owner(u)
     return u
 
 
@@ -1882,11 +1896,15 @@ def _is_owner(user):
 
 
 def _can_edit_direct(user, flp):
-    """Owner edits anything; trusted contributors can edit any project directly."""
+    """Owner edits anything. Trusted contributors can edit unverified projects
+    directly; verified tracks are locked to the owner so no one else (not even
+    high-IQ contributors) can change them without going through review."""
     if not user:
         return False
     if _is_owner(user):
         return True
+    if flp and flp.get("verified"):
+        return False
     return int(user.get("points") or 0) >= DRIVE_TRUSTED_IQ
 
 
@@ -3492,6 +3510,24 @@ def drive_admin_user_verify():
     return jsonify({"ok": True, "verified": flag})
 
 
+@app.route('/api/drive/track/verify', methods=['POST'])
+def drive_track_verify():
+    """Owner locks a track: once verified, only the owner can edit it.
+    Non-owners can still submit suggestions, but they queue for owner review."""
+    if not _is_owner(_current_user()):
+        return jsonify({"ok": False, "error": "Not authorized."}), 403
+    data = request.get_json(silent=True) or {}
+    flp_id = (data.get("flp_id") or "").strip()
+    if not flp_id:
+        return jsonify({"ok": False, "error": "Missing FLP."}), 400
+    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
+    if not flp:
+        return jsonify({"ok": False, "error": "FLP not found."}), 404
+    flag = bool(data.get("verified", True))
+    flp_store.save_override(flp_id, {"verified": flag})
+    return jsonify({"ok": True, "verified": flag})
+
+
 @app.route('/api/drive/sizes')
 def drive_sizes():
     """Per-FLP folder sizes, sourced from GitHub release asset sizes when
@@ -3795,7 +3831,10 @@ def drive_discord_auth_callback():
                                    f"**{user.get('username')}** attempted to link `{discord_name}` (`{discord_id}`): {why}.")
         return redirect(f"/drive/u/{user['username']}?discord=review", 302)
 
-    review = bool(previous.get("discord_review") or changed_name)
+    # A name change alone shouldn't block verification when the Discord ID
+    # is already on the verified allowlist — the ID is the immutable identity.
+    # Only flag for review if the ID isn't verified (potential account change).
+    review = bool(previous.get("discord_review") or (changed_name and discord_id not in DISCORD_VERIFIED_USER_IDS))
     flp_store.update_profile(uid, {"discord_id": discord_id, "discord_username": discord_name,
                                    "discord_review": review})
     if changed_name:
@@ -3886,19 +3925,18 @@ def drive_email_send():
         f"<p style='color:#666'>It expires in 15 minutes.</p></div>")
     if sent:
         return jsonify({"ok": True, "sent": True})
+    # Email sending isn't configured, or Resend rejected/failed the send.
+    # We deliberately do NOT return the code: showing it in the UI defeats
+    # the purpose of verification (it proves nothing if anyone can read the
+    # code from the page). Surface the real reason instead so the user knows
+    # to fix the sender config / use a deliverable address.
+    logger.warning(f"drive_email_send: email send failed for {user['username']}: {err}")
     if err == "no_resend":
-        # Key not set: return the code so the UI can show it (dev/test mode).
-        return jsonify({"ok": True, "sent": False, "code": code,
-                        "note": "Email sending isn't configured - here's your code."})
-    # Key is set but Resend rejected/failed the send. Resend's free sandbox
-    # only delivers to verified recipient addresses, so free email domains
-    # (and the site's own onrender.com domain) often aren't accepted. Return
-    # the code anyway so the user can still verify manually - email linking
-    # is a convenience, not a high-security proof.
-    logger.warning(f"drive_email_send: resend failed for {user['username']}: {err}")
-    hint = " Email delivery may be restricted for free email domains in Resend sandbox mode. Enter the code below to verify manually."
-    return jsonify({"ok": True, "sent": False, "code": code,
-                    "note": "Email send failed - " + (err or "resend rejected it") + hint}), 200
+        return jsonify({"ok": False, "sent": False,
+                        "error": "Email sending isn't configured on this server. Set RESEND_API_KEY and a verified sending domain to enable verification."}), 503
+    hint = " Check that RESEND_API_KEY is valid and that your sender address is verified (the default onboarding@resend.dev only delivers in sandbox mode - add a sending domain in Resend for real delivery)."
+    return jsonify({"ok": False, "sent": False,
+                    "error": "Email send failed - " + (err or "resend rejected it") + hint}), 502
 
 
 @app.route('/api/drive/email/confirm', methods=['POST'])
@@ -4114,6 +4152,14 @@ def drive_admin_decide():
             flp_store.add_notification(
                 req["user_uid"], "accepted", f"Your {label} suggestion was accepted",
                 f"{flp_name}" + (f" · +{bonus} IQ" if bonus else ""), f"/drive/{req['flp_id']}")
+        # Ping everyone following this track that it was updated.
+        for fol in flp_store.list_flp_followers(req["flp_id"]):
+            if req.get("user_uid") and fol["uid"] == req["user_uid"]:
+                continue
+            flp_store.add_notification(
+                fol["uid"], "track", f"{flp_name} was updated",
+                f"{req.get('username') or 'A contributor'}'s {label} suggestion was accepted",
+                f"/drive/{req['flp_id']}")
         return jsonify({"ok": True, "applied": override, "bonus": bonus})
 
     if req.get("user_uid"):
