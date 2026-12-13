@@ -2187,17 +2187,18 @@ FLP_CATEGORIES = [
 def flp_content_category(name):
     """Content-based category for an FLP, derived from its name.
 
-    Priority: Wifiskeleton > *67/star > July > song. The owner can add more
-    later by extending FLP_CATEGORIES + this function.
+    Wifiskeleton is the catch-all: any song that is NOT star (*67) and NOT
+    July. So the categories partition the catalog as:
+      *67/star  -> "star"
+      July      -> "july"
+      everything else -> "wifiskeleton"
     """
     n = (name or "").lower()
-    if "wifiskeleton" in n:
-        return "wifiskeleton"
     if "*67" in n or "star" in n:
         return "star"
     if "july" in n:
         return "july"
-    return "song"
+    return "wifiskeleton"
 
 
 def _slugify(fn):
