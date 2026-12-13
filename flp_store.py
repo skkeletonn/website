@@ -1593,6 +1593,37 @@ def list_user_connections(username, relation="followers", limit=50):
             if uid in by_uid][:limit]
 
 
+def list_flp_followers(flp_id, limit=100):
+    """Return [{uid, username}] of users following a given FLP (track)."""
+    flp_id = (flp_id or "").strip()
+    if not flp_id:
+        return []
+    limit = max(1, min(int(limit or 100), 200))
+    if _pg_available:
+        try:
+            conn = _get_conn()
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT u.uid,u.username FROM drive_follows f "
+                "JOIN drive_users u ON u.uid=f.follower_uid "
+                "WHERE f.target_type='flp' AND LOWER(f.target_id)=LOWER(%s) "
+                "ORDER BY f.created_at DESC LIMIT %s", (flp_id, limit))
+            rows = cur.fetchall()
+            cur.close()
+            _put_conn(conn)
+            return [{"uid": row[0], "username": row[1]} for row in rows]
+        except Exception as e:
+            logger.error("Drive store: list_flp_followers failed: %s", e)
+            return []
+    follows = _json_load("drive_follows.json", [])
+    users = _json_load("drive_users.json", {})
+    uids = [f.get("follower_uid") for f in follows
+            if f.get("target_type") == "flp" and f.get("target_id", "").lower() == flp_id.lower()]
+    by_uid = {u.get("uid"): u for u in users.values()}
+    return [{"uid": uid, "username": by_uid[uid].get("username")} for uid in uids
+            if uid in by_uid][:limit]
+
+
 def user_following_count(username):
     profile = get_user_by_username(username)
     if not profile:
