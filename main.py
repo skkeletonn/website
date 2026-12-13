@@ -1,4468 +1,604 @@
+"""Content moderation for Wifiskeleton Drive accounts and suggestions.
+
+Everything user-written (usernames, display names, bios, suggestion values and
+notes) goes through here before it is stored or sent anywhere.
+
+Three jobs:
+  1. Block the hard-r slur (plus anything in BLOCKED_TERMS), including
+     leetspeak, accents, zero-width characters and spaced-out versions.
+  2. Block malicious / shortened / IP-grabber links and anything that is not on
+     the allowlist of sites we actually expect.
+  3. Block impersonation of protected names (Wifiskeleton, the SoundCloud skel
+     archive accounts, staff-style names) including look-alike spellings.
+
+Environment variables (all optional, comma separated):
+  BLOCKED_TERMS       extra words to block (whole-word match)
+  PROTECTED_NAMES     extra names nobody but the owner may use (brand-style:
+                      also blocks look-alikes and names that contain them)
+  EXTRA_ALLOWED_HOSTS extra hostnames links may point to
+  OWNER_USERNAME      the one account that may use protected names
+"""
+
+import io
 import os
 import re
-import html as html_lib
-import logging
-import json
-import secrets
-import random
-import time
-import mimetypes
-import colorsys
-import requests
-import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from markupsafe import Markup
-from utils import inject_meta_tags, server_pinger
-from functools import wraps, lru_cache
-from flask import Flask, request, jsonify, send_file, redirect, send_from_directory, make_response, render_template, session, Response
-from datetime import datetime, timedelta
-from collections import defaultdict
-from urllib.parse import urlparse, urlencode, parse_qs
-from werkzeug.utils import secure_filename
-from werkzeug.middleware.proxy_fix import ProxyFix
+import unicodedata
+from urllib.parse import urlparse
 
-from config import *
-from discord_keys_db import load_discord_keys, save_discord_keys
-from youtube_grabber import YouTubeChannelFinder
-from image_converter import convert_image_endpoint
-from image_tools import (
-    pixelate_endpoint, invert_endpoint, mirror_endpoint,
-    rotate_endpoint, format_endpoint, remove_bg_endpoint,
-)
-from scripts_data import scripts_data, process_script_data
-from flps_data import flps_data, FLP_CATEGORIES, process_flp_data, get_flp_by_id, FLP_DRIVE_FILE_ID
 try:
-    from flps_data import FLP_DRIVE_FOLDER_IDS
-except ImportError:
-    # Older flps_data.py without the folder map - folder-zip downloads
-    # fall back to .flp-only. Don't let this crash the whole app.
-    FLP_DRIVE_FOLDER_IDS = {}
-from drive_ranks import DRIVE_RANKS, rank_info
-import flp_store
-import moderation
-import avatar_tools
-import sys as _sys, os as _os
-_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'templates'))
-from projects_data import projects, project_categories, process_projects_data, get_spotlight_projects
-from utils import inject_meta_tags
-from key_system import KeySystemManager
-from verification_timer import VerificationTimer
-from analytics_db import log_execution as log_execution_to_db, get_analytics as get_analytics_from_db
-from guild_key_system import (
-    get_guild_config, save_guild_config, init_guild_config,
-    create_session, get_session, update_session, bind_session_ip,
-    find_session_by_ip_and_profile, get_pending_session,
-    create_guild_key, validate_guild_key,
-    delete_guild_keys_by_user, get_guild_key_stats,
-    cleanup_expired_guild_keys, get_destination_url,
-    get_script_profile, get_profile_by_secret,
-    SERVER_BASE_URL, MIN_COMPLETION_SECONDS
+    import requests
+except ImportError:  # requests is always present in this app, but stay safe
+    requests = None
+
+# --------------------------------------------------------------------------
+# Text normalisation
+# --------------------------------------------------------------------------
+
+_INVISIBLE = re.compile(r"[​-‏‪-‮⁠-⁤﻿­]")
+
+_LEET = str.maketrans({
+    "0": "o", "1": "i", "!": "i", "|": "i", "¡": "i",
+    "3": "e", "4": "a", "@": "a", "5": "s", "$": "s",
+    "7": "t", "+": "t", "6": "g", "9": "g", "8": "b",
+})
+
+
+def _fold(text):
+    """Lowercase, strip accents / invisible chars, undo common leetspeak."""
+    text = _INVISIBLE.sub("", text or "")
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return text.lower().translate(_LEET)
+
+
+def _csv_env(name):
+    return [x.strip().lower() for x in os.environ.get(name, "").split(",") if x.strip()]
+
+
+# --------------------------------------------------------------------------
+# Slurs
+# --------------------------------------------------------------------------
+
+# The hard-r slur, written as a pattern so the word itself is never spelled out.
+# Needs two g/q's, so the country name and normal words are not touched.
+# SEP lets people sneak separators between letters ("n.i.g.g.e.r").
+_SEP = r"[\W_]*"
+_HARD_R = (
+    r"n+" + _SEP + r"i+" + _SEP + r"(?:[gq]+" + _SEP + r"){2,}" + r"e+" + _SEP + r"r+"
 )
-from guild_renewal_system import (
-    CHECKPOINT_COUNT,
-    complete_renewal_checkpoint,
-    complete_static_renewal_step,
-    format_renewal_timestamp,
-    get_renewal_entitlement,
-    get_renewal_session,
-    get_renewal_status,
-    start_renewal_checkpoint,
-)
-
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s [%(levelname)s] %(message)s',
-    handlers=[logging.StreamHandler()]
-)
-logger = logging.getLogger(__name__)
-
-app = Flask(__name__)
-# Render proxies traffic to the container over HTTP and marks the real
-# scheme/host with X-Forwarded-* headers. Trust those so request.host_url
-# (used to build Google OAuth callback URLs) resolves to https:// —
-# without this, the callback is built as http:// and Google refuses it
-# ("site doesn't have a secure connection").
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+_HARD_R_LOOSE = re.compile(_HARD_R)                       # anywhere (usernames)
+_HARD_R_WORD = re.compile(r"(?<![a-z])" + _HARD_R)         # not inside a longer word
 
 
-@app.errorhandler(500)
-def _handle_500(exc):
-    """Return JSON for API routes so a hidden server error surfaces the REAL
-    cause instead of an HTML page the client can't parse (which the JS turns
-    into a generic 'Server error.')."""
-    import traceback
-    # Flask wraps unhandled exceptions in InternalServerError; surface the
-    # actual underlying exception so the client (and logs) show what failed.
-    real = getattr(exc, "original_exception", None) or exc.__cause__ or exc
-    logger.error("Unhandled 500 on %s: %s: %s\n%s", request.path, type(real).__name__, real, traceback.format_exc())
-    if request.path.startswith("/api/"):
-        return jsonify({"ok": False, "error": f"Server error: {type(real).__name__}: {real}"}), 500
-    return "Internal server error", 500
+def _extra_terms_regex():
+    terms = _csv_env("BLOCKED_TERMS")
+    if not terms:
+        return None
+    return re.compile(r"(?<![a-z])(?:" + "|".join(re.escape(_fold(t)) for t in terms) + r")(?![a-z])")
 
 
-@app.template_filter("mention_links")
-def mention_links(text):
-    escaped = html_lib.escape(str(text or ""), quote=True)
-    pattern = re.compile(r"(?<![A-Za-z0-9_.-])@([A-Za-z0-9_.-]{3,24})")
-    def replace(match):
-        username = html_lib.escape(match.group(1), quote=True)
-        return f'<a href="/drive/u/{username}" data-user="{username}">@{username}</a>'
-    return Markup(pattern.sub(replace, escaped))
+def has_slur(text, strict=False):
+    """True if the text contains a blocked term.
 
-# Sessions (Wifiskeleton Drive accounts) need a secret key. Set SECRET_KEY in
-# the environment (Render) so logins survive restarts. If it is NOT set we
-# generate a random per-process key instead of using a hardcoded default — a
-# known default would let anyone forge a signed session cookie and take over
-# owner commands. Random means sessions don't survive a restart (users just
-# re-login), which is far safer than a guessable constant.
-if os.environ.get("SECRET_KEY"):
-    app.secret_key = os.environ["SECRET_KEY"]
-else:
-    app.secret_key = secrets.token_hex(32)
-    logging.getLogger(__name__).warning(
-        "SECRET_KEY is not set — using a random per-process key. Sessions will "
-        "not survive restarts and owner access depends on this. Set SECRET_KEY "
-        "in Render to make it stable.")
-
-# The owner account lives in env vars (set them in Render). It is created or
-# refreshed on every startup, so changing OWNER_PASSWORD + redeploying resets it.
-OWNER_USERNAME = (os.environ.get("OWNER_USERNAME") or "").strip()
-OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD") or ""
-if OWNER_USERNAME and OWNER_PASSWORD:
-    if len(OWNER_PASSWORD) < 10:
-        logging.getLogger(__name__).warning("OWNER_PASSWORD is short; use at least 10 characters.")
-    if not flp_store.ensure_owner(OWNER_USERNAME, OWNER_PASSWORD):
-        logging.getLogger(__name__).error("Could not create/refresh the owner account.")
-elif OWNER_USERNAME or OWNER_PASSWORD:
-    logging.getLogger(__name__).warning("Set both OWNER_USERNAME and OWNER_PASSWORD to enable the owner account.")
-
-GUILD_ID = os.environ.get("DISCORD_GUILD_ID", "1241797935100989594")
-
-# Google Sign-In (OAuth 2.0). Optional — if client id/secret are set, a
-# "Sign in with Google" button appears on the Drive auth modal.
-GOOGLE_CLIENT_ID = (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
-GOOGLE_CLIENT_SECRET = (os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
-GOOGLE_AUTH_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
-GOOGLE_AUTH_SCOPE = "openid email profile"
-
-# Google Drive API key. Optional — enables folder-zip downloads (a single
-# .flp downloads fine without it, but zipping the whole FLP folder
-# (flp + backups + audio/vocals) requires listing the folder via the API).
-DRIVE_API_KEY = (os.environ.get("DRIVE_API_KEY") or "").strip()
-
-# GitHub Releases-backed folder zips. Pre-built zips of each FLP folder are
-# uploaded to a GitHub release once (locally, via build_github_releases.py).
-# Downloads then 302-redirect to GitHub's CDN - instant, no Drive throttling,
-# no Render disk, no build on demand. Format of GITHUB_REPO_FULL: "owner/repo".
-GITHUB_REPO_FULL = (os.environ.get("GITHUB_REPO_FULL") or "").strip()
-GITHUB_RELEASE_TAG = (os.environ.get("GITHUB_RELEASE_TAG") or "flp-zips").strip()
-GITHUB_TOKEN = (os.environ.get("GITHUB_TOKEN") or "").strip()
-
-# Discord OAuth is used to prove which Discord account a Drive profile controls.
-# Verified identities are an explicit allowlist of immutable Discord user IDs.
-DISCORD_OAUTH_CLIENT_ID = (os.environ.get("DISCORD_OAUTH_CLIENT_ID") or "").strip()
-DISCORD_OAUTH_CLIENT_SECRET = (os.environ.get("DISCORD_OAUTH_CLIENT_SECRET") or "").strip()
-DISCORD_OAUTH_ENABLED = bool(DISCORD_OAUTH_CLIENT_ID and DISCORD_OAUTH_CLIENT_SECRET)
-DISCORD_VERIFIED_USER_IDS = {x.strip() for x in (os.environ.get("DISCORD_VERIFIED_USER_IDS") or "").split(",") if x.strip().isdigit()}
-# Fixed redirect URI for the Discord OAuth callback. Hardcoded to the
-# deployed domain so the token exchange always sends exactly this value
-# (must match the URI registered in the Discord Developer Portal, char
-# for char). Override with DISCORD_OAUTH_REDIRECT_URI if the domain changes.
-DISCORD_OAUTH_REDIRECT_URI = (os.environ.get("DISCORD_OAUTH_REDIRECT_URI") or "https://vadrifts.onrender.com/drive/auth/discord/callback").rstrip("/")
-
-@app.context_processor
-def drive_discord_template_config():
-    return {"discord_oauth_enabled": DISCORD_OAUTH_ENABLED}
-
-youtube_finder = YouTubeChannelFinder()
-key_system = KeySystemManager()
-verification_timer = VerificationTimer(min_verification_time=25)
-verification_tokens = {}
-checkpoint_tokens = {}
-active_checkpoints = {}
-
-API_SECRET = os.environ.get("API_SECRET")
-# Strip so a pasted key with trailing whitespace/newline can't poison the
-# Cloudflare siteverify call (surfaces as "invalid-input-secret").
-TURNSTILE_SITE_KEY = (os.environ.get("TURNSTILE_SITE_KEY") or "").strip()
-TURNSTILE_SECRET_KEY = (os.environ.get("TURNSTILE_SECRET_KEY") or "").strip()
-
-DISCORD_KEY_API_SECRET = os.environ.get("DISCORD_KEY_API_SECRET")
-
-feature_credits = {}
-
-FEATURE_CONFIG = {
-    "copy-art": {
-        "name": "Copy Art Credits",
-        "credits_per_unlock": 2,
-        "icon": "🎨",
-        "description": "Copy art with special brushes from other players",
-        "workink_url": "https://work.ink/20yd/Vadrifts-StarvingArtists"
-    }
-}
-
-usage_data = {}
-copy_usage_data = {}
-
-
-def sanitize_script(script):
-    safe = dict(script)
-    key_link = safe.get('key_link', '') or ''
-    loot_link = safe.get('lootlabs_link', '') or ''
-    linkvertise_link = safe.get('linkvertise_link', '') or ''
-    safe['has_workink'] = 'work.ink' in key_link or safe.get('key_type') == 'work.ink'
-    safe['has_lootlabs'] = bool(loot_link)
-    safe['has_linkvertise'] = bool(linkvertise_link)
-    safe['has_generic_key'] = bool(key_link) and not safe['has_workink']
-    safe['has_key_system'] = safe['has_workink'] or safe['has_lootlabs'] or safe['has_linkvertise'] or safe['has_generic_key']
-    # Discord key systems just point at the public server invite, so the front end
-    # is allowed to keep that link. (Stripping it made the "Get Key" button call
-    # window.open(undefined) -> about:blank.) Every other key_link stays hidden.
-    if safe.get('key_type') != 'discord' or not key_link:
-        safe.pop('key_link', None)
-    safe.pop('lootlabs_link', None)
-    safe.pop('linkvertise_link', None)
-    return safe
-
-
-def get_client_ip():
-    client_ip = request.headers.get('X-Forwarded-For', request.remote_addr)
-    if client_ip and ',' in client_ip:
-        client_ip = client_ip.split(',')[0].strip()
-    return client_ip
-
-
-_PROVIDER_REFERRER_HOSTS = (
-    'work.ink',
-    'lootdest.org', 'lootlabs.gg', 'loot-link.com', 'loot-links.com',
-    'linkvertise.com', 'link-to.net', 'direct-link.net', 'linkvertise.net',
-    'link-hub.net', 'link-center.net', 'up-to-down.net',
-)
-
-
-def _host_matches(host, domains):
-    host = (host or '').lower().rstrip('.')
-    return any(host == domain or host.endswith('.' + domain) for domain in domains)
-
-
-def is_valid_referrer(referer):
-    """Match an actual provider hostname, never a substring in an attacker URL."""
-    try:
-        host = urlparse(referer or '').hostname
-    except ValueError:
-        return False
-    return _host_matches(host, _PROVIDER_REFERRER_HOSTS)
-
-
-@app.route('/debug-keys')
-def debug_keys():
-    keys = load_discord_keys()
-    safe_keys = {}
-    for k, v in keys.items():
-        safe_keys[k[:8] + "..."] = {
-            "discord_id": v.get("discord_id"),
-            "expires_at": v.get("expires_at"),
-            "expired": time.time() > v.get("expires_at", 0),
-            "hwid": v.get("hwid"),
-            "username": v.get("username")
-        }
-    return jsonify({
-        "total_keys": len(keys),
-        "guild_id_configured": GUILD_ID,
-        "discord_token_set": bool(DISCORD_TOKEN),
-        "keys": safe_keys
-    })
-
-
-def verify_turnstile(token, ip):
-    try:
-        response = requests.post('https://challenges.cloudflare.com/turnstile/v0/siteverify', data={
-            'secret': (TURNSTILE_SECRET_KEY or '').strip(),
-            'response': token,
-            'remoteip': ip
-        })
-        result = response.json()
-        if not result.get('success', False):
-            # Log the full response (error-codes pinpoint domain/key mismatches)
-            logger.warning(f"Turnstile verification failed: {result}")
-        return result.get('success', False)
-    except Exception as e:
-        logger.error(f"Turnstile verification error: {str(e)}")
-        return False
-
-
-def turnstile_enforced():
-    """Turnstile is enforced only when BOTH keys are configured.
-
-    If the secret is set but the site key is missing, the widget can never
-    render on the page, so demanding a token would deadlock sign-up. Warn and
-    fail open instead so the site stays usable.
+    strict=True (usernames, display names): matches anywhere in the string, so
+    "xxsomethingxx" style names cannot hide it. Free text uses word boundaries
+    so innocent words that merely contain it are not flagged.
     """
-    if TURNSTILE_SECRET_KEY and TURNSTILE_SITE_KEY:
+    folded = _fold(text)
+    if (_HARD_R_LOOSE if strict else _HARD_R_WORD).search(folded):
         return True
-    if TURNSTILE_SECRET_KEY and not TURNSTILE_SITE_KEY:
-        logger.warning(
-            "TURNSTILE_SECRET_KEY is set but TURNSTILE_SITE_KEY is missing - "
-            "skipping captcha enforcement so sign-up stays usable."
-        )
-    return False
-
-
-def require_api_key(f):
-    @wraps(f)
-    def decorated_function(*args, **kwargs):
-        auth_header = request.headers.get('Authorization')
-        if auth_header != API_SECRET:
-            return jsonify({"error": "Unauthorized"}), 401
-        return f(*args, **kwargs)
-    return decorated_function
-
-
-def check_discord_membership(discord_id):
-    try:
-        headers = {
-            "Authorization": f"Bot {DISCORD_TOKEN}"
-        }
-        url = f"https://discord.com/api/v10/guilds/{GUILD_ID}/members/{discord_id}"
-        resp = requests.get(url, headers=headers, timeout=10)
-        return resp.status_code == 200
-    except:
-        return False
-
-@app.route('/debug-guild-keys')
-def debug_guild_keys():
-    from guild_key_system import guild_keys_collection, script_profiles_collection
-    
-    profiles = []
-    if script_profiles_collection is not None:
-        for doc in script_profiles_collection.find():
-            profiles.append({
-                "profile_id": doc["_id"],
-                "guild_id": doc.get("guild_id"),
-                "name": doc.get("name"),
-                "key_type": doc.get("key_type"),
-                "secret_preview": doc.get("api_secret", "")[:12] + "...",
-                "enabled": doc.get("enabled"),
-                "require_membership": doc.get("require_membership")
-            })
-
-    keys = []
-    if guild_keys_collection is not None:
-        for doc in guild_keys_collection.find():
-            keys.append({
-                "key_preview": doc["_id"][:8] + "...",
-                "guild_id": doc.get("guild_id"),
-                "profile_id": doc.get("profile_id"),
-                "discord_id": doc.get("discord_id"),
-                "discord_name": doc.get("discord_name"),
-                "hwid": doc.get("hwid"),
-                "expired": time.time() > doc.get("expires_at", 0),
-                "expires_at": doc.get("expires_at")
-            })
-
-    return jsonify({
-        "profiles": profiles,
-        "keys": keys,
-        "total_profiles": len(profiles),
-        "total_keys": len(keys)
-    })
-    
-
-@app.route('/api/feature-config/<feature_id>')
-def get_feature_config(feature_id):
-    if feature_id not in FEATURE_CONFIG:
-        return jsonify({"error": "Feature not found"}), 404
-    return jsonify(FEATURE_CONFIG[feature_id])
-
-
-@app.route('/unlock/<feature_id>')
-def feature_unlock_page(feature_id):
-    if feature_id not in FEATURE_CONFIG:
-        try:
-            with open('templates/feature-unlock.html', 'r', encoding='utf-8') as f:
-                html_content = f.read()
-            html_content = html_content.replace('{{PAGE_MODE}}', 'error')
-            html_content = html_content.replace('{{ERROR_TITLE}}', 'Feature Not Found')
-            html_content = html_content.replace('{{ERROR_MESSAGE}}', 'This feature does not exist or the link is invalid.')
-            return html_content
-        except FileNotFoundError:
-            return jsonify({"error": "Template not found"}), 404
-
-    try:
-        with open('templates/feature-unlock.html', 'r', encoding='utf-8') as f:
-            html_content = f.read()
-        html_content = html_content.replace('{{PAGE_MODE}}', 'unlock')
-        html_content = html_content.replace('{{ERROR_TITLE}}', '')
-        html_content = html_content.replace('{{ERROR_MESSAGE}}', '')
-        html_content = html_content.replace('{{SUCCESS_ICON}}', '')
-        html_content = html_content.replace('{{SUCCESS_NAME}}', '')
-        html_content = html_content.replace('{{CREDITS_ADDED}}', '')
-        html_content = html_content.replace('{{TOTAL_CREDITS}}', '')
-        return html_content
-    except FileNotFoundError:
-        logger.error("feature-unlock.html template not found")
-        return jsonify({"error": "Template not found"}), 404
-
-
-@app.route('/start-unlock/<feature_id>')
-def start_feature_unlock(feature_id):
-    if feature_id not in FEATURE_CONFIG:
-        return jsonify({"success": False, "error": "Feature not found"})
-    client_ip = get_client_ip()
-    verification_timer.start_timer(client_ip)
-    logger.info(f"Feature unlock timer started for IP: {client_ip}, feature: {feature_id}")
-    return jsonify({"success": True})
-
-
-@app.route('/complete-unlock/<feature_id>')
-def complete_feature_unlock(feature_id):
-    if feature_id not in FEATURE_CONFIG:
-        try:
-            with open('templates/feature-unlock.html', 'r', encoding='utf-8') as f:
-                html_content = f.read()
-            html_content = html_content.replace('{{PAGE_MODE}}', 'error')
-            html_content = html_content.replace('{{ERROR_TITLE}}', 'Feature Not Found')
-            html_content = html_content.replace('{{ERROR_MESSAGE}}', 'This feature does not exist.')
-            return html_content, 404
-        except FileNotFoundError:
-            return jsonify({"error": "Template not found"}), 404
-
-    client_ip = get_client_ip()
-    referer = request.headers.get('Referer', '')
-    config = FEATURE_CONFIG[feature_id]
-    timer_check = verification_timer.check_timer(client_ip)
-
-    if not timer_check['valid']:
-        logger.warning(f"Invalid timer for feature unlock from IP: {client_ip}")
-        try:
-            with open('templates/feature-unlock.html', 'r', encoding='utf-8') as f:
-                html_content = f.read()
-            html_content = html_content.replace('{{PAGE_MODE}}', 'error')
-            html_content = html_content.replace('{{ERROR_TITLE}}', 'Access Denied')
-            html_content = html_content.replace('{{ERROR_MESSAGE}}', 'Please start the unlock process from the proper page first.')
-            return html_content, 403
-        except FileNotFoundError:
-            return jsonify({"error": "Template not found"}), 404
-
-    if not is_valid_referrer(referer):
-        logger.warning(f"Invalid referer for feature unlock from IP: {client_ip}")
-        try:
-            with open('templates/feature-unlock.html', 'r', encoding='utf-8') as f:
-                html_content = f.read()
-            html_content = html_content.replace('{{PAGE_MODE}}', 'error')
-            html_content = html_content.replace('{{ERROR_TITLE}}', 'Invalid Access')
-            html_content = html_content.replace('{{ERROR_MESSAGE}}', 'You must complete the verification task to unlock credits.')
-            return html_content, 403
-        except FileNotFoundError:
-            return jsonify({"error": "Template not found"}), 404
-
-    verification_timer.mark_verified(client_ip)
-
-    if client_ip not in feature_credits:
-        feature_credits[client_ip] = {}
-    if feature_id not in feature_credits[client_ip]:
-        feature_credits[client_ip][feature_id] = 0
-
-    credits_to_add = config.get("credits_per_unlock", 2)
-    feature_credits[client_ip][feature_id] += credits_to_add
-    new_total = feature_credits[client_ip][feature_id]
-
-    logger.info(f"Feature '{feature_id}' credits granted to IP: {client_ip}, added: {credits_to_add}, total: {new_total}")
-
-    try:
-        with open('templates/feature-unlock.html', 'r', encoding='utf-8') as f:
-            html_content = f.read()
-        html_content = html_content.replace('{{PAGE_MODE}}', 'success')
-        html_content = html_content.replace('{{SUCCESS_ICON}}', config.get('icon', '🎉'))
-        html_content = html_content.replace('{{SUCCESS_NAME}}', config.get('name', 'Feature'))
-        html_content = html_content.replace('{{CREDITS_ADDED}}', str(credits_to_add))
-        html_content = html_content.replace('{{TOTAL_CREDITS}}', str(new_total))
-        html_content = html_content.replace('{{ERROR_TITLE}}', '')
-        html_content = html_content.replace('{{ERROR_MESSAGE}}', '')
-        return html_content
-    except FileNotFoundError:
-        return jsonify({"error": "Template not found"}), 404
-
-
-@app.route('/docs/arrayfield')
-def arrayfield_docs():
-    try:
-        return render_template('arrayfield_docs.html')
-    except Exception as e:
-        logger.error(f"arrayfield_docs.html render failed: {e}")
-        return jsonify({"error": "Documentation page not found"}), 404
-
-
-@app.route('/check-credits/<feature_id>')
-def check_feature_credits(feature_id):
-    client_ip = get_client_ip()
-    if client_ip not in feature_credits:
-        return jsonify({"credits": 0})
-    credits = feature_credits[client_ip].get(feature_id, 0)
-    return jsonify({"credits": credits})
-
-
-@app.route('/use-credit/<feature_id>')
-def use_feature_credit(feature_id):
-    client_ip = get_client_ip()
-    if client_ip not in feature_credits:
-        return jsonify({"success": False, "remaining": 0})
-    current = feature_credits[client_ip].get(feature_id, 0)
-    if current <= 0:
-        return jsonify({"success": False, "remaining": 0})
-    feature_credits[client_ip][feature_id] = current - 1
-    logger.info(f"Credit used for '{feature_id}' by IP: {client_ip}, remaining: {current - 1}")
-    return jsonify({"success": True, "remaining": current - 1})
-
-
-@app.route('/')
-def home():
-    try:
-        html_content = render_template('home.html', user=_user_ctx({}))
-        return inject_meta_tags(html_content, HOME_META_TAGS)
-    except Exception as e:
-        logger.error(f"home.html render failed: {e}")
-        return jsonify({"error": "Home page not found"}), 404
-
-
-@app.route('/scripts')
-def scripts_page():
-    try:
-        html_content = render_template('scripts.html', user=_user_ctx({}))
-        return inject_meta_tags(html_content, SCRIPTS_META_TAGS)
-    except Exception as e:
-        logger.error(f"scripts.html render failed: {e}")
-        return jsonify({"error": "Scripts page not found"}), 404
-
-@app.route('/projects')
-def projects_page():
-    try:
-        processed = process_projects_data(projects)
-        html_content = render_template(
-            'projects.html',
-            projects=processed,
-            categories=project_categories,
-            spotlights=get_spotlight_projects(processed),
-            user=_user_ctx({}),
-        )
-        return inject_meta_tags(html_content, PROJECTS_META_TAGS)
-    except Exception as e:
-        logger.error(f"projects.html render failed: {e}")
-        return jsonify({"error": "Projects page not found"}), 404
-
-@app.route('/start-verification')
-def start_verification():
-    client_ip = get_client_ip()
-    verification_timer.start_timer(client_ip)
-    logger.info(f"Verification timer started for IP: {client_ip}")
-    return jsonify({"success": True, "message": "Timer started"})
-
-
-@app.route('/script/<int:script_id>')
-def script_detail(script_id):
-    script = next((s for s in scripts_data if s['id'] == script_id), None)
-    if not script:
-        return jsonify({"error": "Script not found"}), 404
-    try:
-        html_content = render_template('script-detail.html', user=_user_ctx({}))
-        meta_tags = f'''
-    <meta property="og:title" content="{script['title']} - Vadrifts">
-    <meta property="og:description" content="{script['description']}">
-    <meta property="og:image" content="{script['thumbnail']}">
-    <meta property="og:url" content="https://vadrifts.onrender.com/script/{script['id']}">
-    <meta property="og:type" content="website">
-    <meta property="og:site_name" content="Vadrifts">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="{script['title']} - Vadrifts">
-    <meta name="twitter:description" content="{script['description']}">
-    <meta name="twitter:image" content="{script['thumbnail']}">
-    <meta name="theme-color" content="#9c88ff">'''
-        return inject_meta_tags(html_content, meta_tags)
-    except FileNotFoundError:
-        logger.error("script-detail.html template not found")
-        return jsonify({"error": "Script detail page not found"}), 404
-
-@app.route('/teenytuning')
-@app.route('/audio')
-@app.route('/audio-editor')
-@app.route('/mintwave') 
-def teenytuning():
-    try:
-        html_content = render_template('teenytuning.html')
-        return inject_meta_tags(html_content, TEENYTUNING_META_TAGS)
-    except Exception as e:
-        logger.error(f"teenytuning.html render failed: {e}")
-        return jsonify({"error": "TeenyTuning page not found"}), 404
-        
-@app.route('/converter')
-@app.route('/convert')
-@app.route('/resize')
-@app.route('/crop')
-@app.route('/pixelate')
-@app.route('/pixel-art')
-@app.route('/pixel-grid')
-def converter():
-    try:
-        return send_file('templates/converter.html')
-    except FileNotFoundError:
-        logger.error("converter.html template not found")
-        return jsonify({"error": "Converter page not found"}), 404
-
-
-@app.route('/check-usage', methods=['GET'])
-def check_usage():
-    hwid = request.args.get('hwid')
-    if not hwid:
-        return jsonify({"error": "No HWID provided"}), 400
-    today = datetime.now().strftime("%Y-%m-%d")
-    if hwid in usage_data:
-        if usage_data[hwid]['date'] != today:
-            usage_data[hwid] = {'used': 0, 'date': today}
-    else:
-        usage_data[hwid] = {'used': 0, 'date': today}
-    return jsonify(usage_data[hwid])
-
-
-@app.route('/update-usage', methods=['GET'])
-def update_usage():
-    hwid = request.args.get('hwid')
-    used = request.args.get('used', 0)
-    if not hwid:
-        return jsonify({"error": "No HWID provided"}), 400
-    today = datetime.now().strftime("%Y-%m-%d")
-    usage_data[hwid] = {'used': int(used), 'date': today}
-    return jsonify({"success": True})
-
-
-@app.route('/check-copy-usage', methods=['GET'])
-def check_copy_usage():
-    hwid = request.args.get('hwid')
-    if not hwid:
-        return jsonify({"error": "No HWID provided"}), 400
-    today = datetime.now().strftime("%Y-%m-%d")
-    if hwid in copy_usage_data:
-        if copy_usage_data[hwid]['date'] != today:
-            copy_usage_data[hwid] = {'texture': 0, 'normal': 0, 'date': today}
-    else:
-        copy_usage_data[hwid] = {'texture': 0, 'normal': 0, 'date': today}
-    return jsonify(copy_usage_data[hwid])
-
-
-@app.route('/update-copy-usage', methods=['GET'])
-def update_copy_usage():
-    hwid = request.args.get('hwid')
-    texture = request.args.get('texture', 0)
-    normal = request.args.get('normal', 0)
-    if not hwid:
-        return jsonify({"error": "No HWID provided"}), 400
-    today = datetime.now().strftime("%Y-%m-%d")
-    copy_usage_data[hwid] = {'texture': int(texture), 'normal': int(normal), 'date': today}
-    return jsonify({"success": True})
-
-
-@app.route('/log-execution', methods=['GET'])
-def log_execution():
-    hwid = request.args.get('hwid')
-    script = request.args.get('script', 'Unknown')
-    if hwid:
-        log_execution_to_db(hwid, script)
-    return jsonify({"success": True})
-
-
-@app.route('/analytics-data', methods=['GET'])
-def analytics_data():
-    return jsonify(get_analytics_from_db())
-
-
-@app.route('/analytics-sync', methods=['POST'])
-def analytics_sync():
-    return jsonify({'success': True, 'message': 'Data saves in real-time via MongoDB'})
-
-
-@app.route('/analytics')
-def analytics_page():
-    try:
-        return send_file('templates/analytics.html')
-    except FileNotFoundError:
-        logger.error("analytics.html template not found")
-        return jsonify({"error": "Analytics page not found"}), 404
-
-
-@app.route('/key-system')
-def key_system_page():
-    try:
-        return render_template('key-system.html', user=_user_ctx({}))
-    except Exception as e:
-        logger.error(f"key-system.html render failed: {e}")
-        return jsonify({"error": "Key system page not found"}), 404
-
-
-@app.route('/checkpoint/start')
-def checkpoint_start():
-    client_ip = get_client_ip()
-    script_id = request.args.get('script', type=int)
-    provider = request.args.get('provider', '')
-    if not script_id:
-        return jsonify({"error": "Invalid request"}), 400
-    script = next((s for s in scripts_data if s['id'] == script_id), None)
-    if not script:
-        return jsonify({"error": "Script not found"}), 404
-
-    now = time.time()
-    expired = [k for k, v in checkpoint_tokens.items() if now > v['expires']]
-    for k in expired:
-        del checkpoint_tokens[k]
-
-    token = secrets.token_urlsafe(32)
-    checkpoint_tokens[token] = {
-        'ip': client_ip,
-        'script_id': script_id,
-        'provider': provider,
-        'expires': now + 120,
-        'used': False
-    }
-    logger.info(f"Checkpoint token created for IP: {client_ip}, script: {script_id}, provider: {provider}")
-    return jsonify({"token": token})
-
-
-@app.route('/checkpoint/load')
-def checkpoint_load():
-    token = request.args.get('t', '')
-    if not token:
-        return "Invalid request", 400
-    token_data = checkpoint_tokens.get(token)
-    if not token_data:
-        return "Invalid or expired checkpoint link", 403
-    if token_data['used']:
-        return "This checkpoint link has already been used", 403
-    if time.time() > token_data['expires']:
-        del checkpoint_tokens[token]
-        return "Checkpoint link expired", 403
-
-    client_ip = get_client_ip()
-    if token_data['ip'] != client_ip:
-        logger.warning(f"Checkpoint IP mismatch. Expected {token_data['ip']}, got {client_ip}")
-        return "Session mismatch", 403
-
-    checkpoint_tokens[token]['used'] = True
-    script = next((s for s in scripts_data if s['id'] == token_data['script_id']), None)
-    if not script:
-        return "Script not found", 404
-
-    if token_data['provider'] == 'lootlabs':
-        link = script.get('lootlabs_link')
-    elif token_data['provider'] == 'linkvertise':
-        link = script.get('linkvertise_link')
-    else:
-        link = script.get('key_link')
-
-    if not link:
-        return "No verification link available", 404
-
-    active_checkpoints[client_ip] = {
-        'started': time.time(),
-        'script_id': token_data['script_id'],
-        'provider': token_data['provider'],
-        'loaded': True
-    }
-    logger.info(f"Checkpoint loaded for IP: {client_ip}, redirecting to provider")
-    return redirect(link)
-
-
-@app.route('/checkpoint/done')
-def checkpoint_done():
-    client_ip = get_client_ip()
-    referer = request.headers.get('Referer', '')
-    timer_check = verification_timer.check_timer(client_ip)
-
-    if not timer_check['valid']:
-        logger.warning(f"Checkpoint done - invalid timer for IP: {client_ip}")
-        return "Access denied - complete the key system first", 403
-
-    cp_data = active_checkpoints.get(client_ip)
-    if not cp_data or not cp_data.get('loaded'):
-        if not is_valid_referrer(referer):
-            logger.warning(f"Checkpoint done - no active checkpoint and invalid referer for IP: {client_ip}")
-            return "No active checkpoint found - you must start from the key system page", 403
-        logger.info(f"Checkpoint done - no active checkpoint but valid referer for IP: {client_ip}")
-    else:
-        time_in_checkpoint = time.time() - cp_data['started']
-        if time_in_checkpoint < 10:
-            logger.warning(f"Checkpoint done too fast for IP: {client_ip}, took {time_in_checkpoint:.1f}s")
-            return "Verification completed too quickly - please try again properly", 403
-        if not is_valid_referrer(referer):
-            logger.info(f"Checkpoint done - valid checkpoint but missing referer for IP: {client_ip} (likely mobile)")
-        del active_checkpoints[client_ip]
-
-    now = time.time()
-    expired = [k for k, v in active_checkpoints.items() if now - v['started'] > 600]
-    for k in expired:
-        del active_checkpoints[k]
-
-    verification_timer.mark_verified(client_ip)
-    token = secrets.token_urlsafe(32)
-    verification_tokens[token] = {
-        'ip': client_ip,
-        'expires': time.time() + 300,
-        'used': False
-    }
-    logger.info(f"Checkpoint completed for IP: {client_ip}, redirecting to verify")
-    return redirect(f'/verify?token={token}')
-
-
-@app.route('/verify')
-def verify_page():
-    client_ip = get_client_ip()
-    try:
-        with open('templates/verify.html', 'r', encoding='utf-8') as f:
-            html_content = f.read()
-    except FileNotFoundError:
-        logger.error("verify.html template not found")
-        return jsonify({"error": "Verify page not found"}), 404
-
-    html_content = html_content.replace('YOUR_SITE_KEY_HERE', TURNSTILE_SITE_KEY or '')
-    token_param = request.args.get('token')
-
-    if token_param:
-        token_data = verification_tokens.get(token_param)
-        if (token_data
-                and not token_data['used']
-                and time.time() <= token_data['expires']
-                and token_data['ip'] == client_ip):
-            html_content = html_content.replace(
-                'let verificationToken = null;',
-                f'let verificationToken = "{token_param}";'
-            )
-            logger.info(f"Verify page loaded with valid token for IP: {client_ip}")
-            return html_content
-
-    referer = request.headers.get('Referer', '')
-    timer_check = verification_timer.check_timer(client_ip)
-
-    if not timer_check['valid']:
-        reason = timer_check.get('reason')
-        if reason == 'time_not_elapsed':
-            elapsed = timer_check.get('elapsed', 0)
-            required = timer_check.get('required', 25)
-            logger.warning(f"Timer bypass attempt from IP: {client_ip}. Only {elapsed:.1f}s elapsed (need {required}s)")
-        elif reason == 'already_verified':
-            logger.warning(f"Already verified IP trying again: {client_ip}")
-        else:
-            logger.warning(f"No timer found for IP: {client_ip}")
-        return html_content
-
-    if not is_valid_referrer(referer):
-        logger.warning(f"Invalid referer from IP: {client_ip}. Referer: {referer}")
-        return html_content
-
-    verification_timer.mark_verified(client_ip)
-    token = secrets.token_urlsafe(32)
-    verification_tokens[token] = {
-        'ip': client_ip,
-        'expires': time.time() + 300,
-        'used': False
-    }
-    html_content = html_content.replace(
-        'let verificationToken = null;',
-        f'let verificationToken = "{token}";'
-    )
-    logger.info(f"Verification token created for IP: {client_ip} after {timer_check['elapsed']:.1f}s")
-    return html_content
-
-
-@app.route('/create')
-def create_key():
-    token = request.args.get('token')
-    captcha = request.args.get('captcha')
-    if not token:
-        logger.warning(f"Create attempt without token")
-        return "Missing verification token", 403
-
-    if turnstile_enforced():
-        if not captcha:
-            logger.warning(f"Create attempt without captcha")
-            return "Missing captcha token", 403
-        client_ip = get_client_ip()
-        if not verify_turnstile(captcha, client_ip):
-            logger.warning(f"Invalid captcha from IP: {client_ip}")
-            return "Captcha verification failed", 403
-
-    token_data = verification_tokens.get(token)
-    if not token_data:
-        logger.warning(f"Invalid token attempt from IP: {client_ip}")
-        return "Invalid or expired token", 403
-    if token_data['used']:
-        logger.warning(f"Reused token attempt from IP: {client_ip}")
-        return "Token already used", 403
-    if time.time() > token_data['expires']:
-        del verification_tokens[token]
-        return "Token expired", 403
-    if token_data['ip'] != client_ip:
-        logger.warning(f"Token IP mismatch. Expected {token_data['ip']}, got {client_ip}")
-        return "Session mismatch", 403
-
-    verification_tokens[token]['used'] = True
-    slug = key_system.create_slug(client_ip)
-    host = request.headers.get('host', 'vadrifts.onrender.com')
-    logger.info(f"Created key slug for IP: {client_ip}")
-    return f"https://{host}/getkey/{slug}"
-
-
-@app.route('/getkey/<slug>')
-def get_key(slug):
-    ip = key_system.get_ip_from_slug(slug)
-    if not ip:
-        logger.warning(f"Invalid or expired slug attempted: {slug}")
-        return "Invalid or expired key link", 404
-    key_system.consume_slug(slug)
-    key = key_system.generate_key(ip)
-    logger.info(f"Key generated for IP: {ip} - Key: {key}")
-    return key
-
-
-@app.route('/validate')
-def validate_key_route():
-    key = request.args.get('key')
-    if not key:
-        return "false"
-    client_ip = get_client_ip()
-    is_valid = key_system.validate_key(client_ip, key)
-    return "true" if is_valid else "false"
-
-
-@app.route('/api/validate-discord-key', methods=['POST'])
-def validate_discord_key():
-    data = request.get_json()
-
-    if not data:
-        return jsonify({"valid": False, "message": "No data provided"})
-
-    secret = data.get("secret", "")
-    key = data.get("key", "")
-    hwid = data.get("hwid", "")
-
-    if secret != DISCORD_KEY_API_SECRET:
-        logger.warning(f"Discord key validation: wrong secret")
-        return jsonify({"valid": False, "message": "Unauthorized"})
-
-    if not key or not hwid:
-        return jsonify({"valid": False, "message": "Missing key or HWID"})
-
-    keys = load_discord_keys()
-    logger.info(f"Discord key validation: loaded {len(keys)} keys from MongoDB")
-    logger.info(f"Discord key validation: looking for key '{key[:8]}...'")
-    logger.info(f"Discord key validation: available keys = {[k[:8]+'...' for k in keys.keys()]}")
-
-    key_data = keys.get(key)
-
-    if not key_data:
-        logger.warning(f"Discord key validation: key not found")
-        return jsonify({"valid": False, "message": "Invalid key"})
-
-    logger.info(f"Discord key validation: key found, checking expiry")
-
-    if time.time() > key_data.get("expires_at", 0):
-        logger.warning(f"Discord key validation: key expired")
-        del keys[key]
-        save_discord_keys(keys)
-        return jsonify({"valid": False, "message": "Key expired. Run /getkey in Discord."})
-
-    discord_id = key_data.get("discord_id")
-    logger.info(f"Discord key validation: checking membership for discord_id={discord_id}, guild={GUILD_ID}")
-    logger.info(f"Discord key validation: using token '{DISCORD_TOKEN[:10]}...' (truncated)")
-
-    is_member = check_discord_membership(discord_id)
-    logger.info(f"Discord key validation: membership check = {is_member}")
-
-    if not is_member:
-        del keys[key]
-        save_discord_keys(keys)
-        return jsonify({"valid": False, "message": "You must be in the Discord server."})
-
-    if key_data.get("hwid") and key_data["hwid"] != hwid:
-        return jsonify({"valid": False, "message": "Key is locked to a different device. Use /resetkey in Discord."})
-
-    if not key_data.get("hwid"):
-        key_data["hwid"] = hwid
-        keys[key] = key_data
-        save_discord_keys(keys)
-
-    logger.info(f"Discord key validation: SUCCESS")
-    return jsonify({"valid": True, "message": "Authenticated"})
-
-
-@app.route('/templates/<path:filename>')
-def serve_templates(filename):
-    return send_from_directory('templates', filename)
-
-
-@app.route('/static/<path:filename>')
-def serve_static(filename):
-    return send_from_directory('static', filename)
-
-
-@app.route('/discord')
-def discord_invite():
-    return redirect("https://discord.com/invite/WDbJ5wE2cR")
-
-
-@app.route('/.well-known/discord')
-def discord_verification():
-    response = make_response('dh=6a7d0bee33f82bdb67f20d7ac5d8254e1a36cb64')
-    response.headers['Content-Type'] = 'text/plain'
-    return response
-
-
-@app.route('/status-check')
-def status_check():
-    response = jsonify({
-        "status": "operational",
-        "timestamp": datetime.now().isoformat(),
-        "code": "VADRIFTS_ONLINE_2025"
-    })
-    response.headers['Access-Control-Allow-Origin'] = '*'
-    return response, 200
-
-
-@app.route('/health')
-def health():
-    return jsonify({"status": "healthy", "timestamp": datetime.now().isoformat()}), 200
-
-
-@app.route('/api/scripts')
-def get_scripts():
-    search = request.args.get('search', '').lower()
-    processed_scripts = process_script_data(scripts_data.copy())
-    safe_scripts = [sanitize_script(s) for s in processed_scripts]
-    if search:
-        filtered_scripts = [
-            script for script in safe_scripts
-            if search in script.get('title', '').lower() or search in script.get('game', '').lower()
-        ]
-        return jsonify(filtered_scripts)
-    return jsonify(safe_scripts)
-
-
-@app.route('/api/scripts/<int:script_id>')
-def get_script_detail(script_id):
-    processed_scripts = process_script_data(scripts_data.copy())
-    script = next((s for s in processed_scripts if s['id'] == script_id), None)
-    if script:
-        return jsonify(sanitize_script(script))
-    return jsonify({"error": "Script not found"}), 404
-
-
-@app.route('/convert-image', methods=['GET', 'POST'])
-def convert_image():
-    return convert_image_endpoint(request)
-
-
-@app.route('/api/image/pixelate', methods=['GET', 'POST'])
-def api_image_pixelate():
-    return pixelate_endpoint(request)
-
-
-@app.route('/api/image/invert', methods=['GET', 'POST'])
-def api_image_invert():
-    return invert_endpoint(request)
-
-
-@app.route('/api/image/mirror', methods=['GET', 'POST'])
-def api_image_mirror():
-    return mirror_endpoint(request)
-
-
-@app.route('/api/image/rotate', methods=['GET', 'POST'])
-def api_image_rotate():
-    return rotate_endpoint(request)
-
-
-@app.route('/api/image/format', methods=['GET', 'POST'])
-def api_image_format():
-    return format_endpoint(request)
-
-
-@app.route('/api/image/remove-bg', methods=['GET', 'POST'])
-def api_image_remove_bg():
-    return remove_bg_endpoint(request)
-
-
-@app.route('/api/find-channels', methods=['POST'])
-def find_channels():
-    data = request.get_json()
-    usernames = data.get('usernames', [])
-    return youtube_finder.find_multiple_channels(usernames)
-
-
-@app.route('/api/showcasers')
-def showcasers():
-    # Static, cacheable, and instant. The homepage uses this instead of the
-    # live YouTube scraper so a throttled/slow YouTube can never hang the site.
-    from showcasers_data import SHOWCASERS
-    resp = jsonify({'channels': SHOWCASERS})
-    resp.headers['Cache-Control'] = 'public, max-age=3600'
-    return resp
-
-
-def _valid_lootlabs_referrer(referer):
-    if not referer:
-        return True  # Some mobile/privacy browsers intentionally omit Referer.
-    try:
-        host = (urlparse(referer).hostname or "").lower().rstrip(".")
-    except ValueError:
-        return False
-    allowed = ("lootlabs.gg", "lootdest.org", "loot-link.com")
-    return any(host == domain or host.endswith("." + domain) for domain in allowed)
-
-
-def _wait_for_renewal_session(session_token, attempts=6, delay=0.35):
-    session = get_renewal_session(session_token)
-    if session:
-        return session
-    for _ in range(max(attempts, 1)):
-        time.sleep(delay)
-        session = get_renewal_session(session_token)
-        if session:
-            return session
-    return None
-
-
-def _render_renewal_page(session_token, error=None, status_code=200):
-    renewal_session = _wait_for_renewal_session(session_token)
-    if not renewal_session:
-        response = make_response(
-            render_template(
-                "guild-renewal.html",
-                expired=True,
-                user=_user_ctx({}),
-                error=error,
-                checkpoint_count=CHECKPOINT_COUNT,
-            ),
-            403,
-        )
-        response.headers["Cache-Control"] = "no-store"
-        return response
-
-    entitlement = get_renewal_entitlement(renewal_session["guild_id"]) or {}
-    access = get_renewal_status(renewal_session["guild_id"])
-    timezone_name = entitlement.get("timezone", "UTC")
-    due_text = format_renewal_timestamp(entitlement.get("due_at"), timezone_name)
-    grace_text = format_renewal_timestamp(
-        entitlement.get("grace_ends_at"), timezone_name
-    )
-    opens_text = format_renewal_timestamp(
-        access.get("renewal_opens_at"), timezone_name
-    )
-    response = make_response(
-        render_template(
-            "guild-renewal.html",
-            expired=False,
-            user=_user_ctx({}),
-            error=error,
-            notice=(
-                "Checkpoint recorded. Continue with the next checkpoint."
-                if request.args.get("step") == "complete" and not renewal_session.get("completed")
-                else None
-            ),
-            guild_name=entitlement.get("guild_name", "Discord server"),
-            session_token=session_token,
-            completed_steps=renewal_session.get("completed_steps", []),
-            current_step=int(renewal_session.get("current_step", 1)),
-            checkpoint_count=CHECKPOINT_COUNT,
-            session_completed=bool(renewal_session.get("completed")),
-            access_state=access.get("state", "active"),
-            due_text=due_text,
-            grace_text=grace_text,
-            renewal_available=bool(access.get("renewal_available")),
-            opens_text=opens_text,
-        ),
-        status_code,
-    )
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    response.set_cookie(
-        "vadrifts_renewal",
-        session_token,
-        max_age=6 * 60 * 60,
-        httponly=True,
-        samesite="Lax",
-        path="/",
-    )
-    return response
-
-
-@app.route('/ks/renew/<session_token>')
-def ks_renewal_page(session_token):
-    return _render_renewal_page(session_token)
-
-
-@app.route('/ks/renew/<session_token>/checkpoint')
-def ks_renewal_checkpoint(session_token):
-    try:
-        loot_url, step = start_renewal_checkpoint(
-            session_token,
-            get_client_ip(),
-            base_url=SERVER_BASE_URL,
-        )
-        logger.info("Guild renewal checkpoint started: step=%s", step)
-        return redirect(loot_url)
-    except ValueError as exc:
-        return _render_renewal_page(session_token, str(exc), 403)
-    except Exception as exc:
-        logger.exception("Could not start guild renewal checkpoint")
-        return _render_renewal_page(
-            session_token,
-            str(exc) if str(exc) else "Could not start this checkpoint. Try again shortly.",
-            503,
-        )
-
-
-@app.route('/ks/renew/complete/<session_token>/<int:step>/<completion_token>')
-def ks_renewal_checkpoint_complete(session_token, step, completion_token):
-    referer = request.headers.get("Referer", "")
-    if not _valid_lootlabs_referrer(referer):
-        logger.warning("Rejected renewal completion with referrer %r", referer)
-        return _render_renewal_page(
-            session_token,
-            "Return through the LootLabs checkpoint instead of opening the completion URL directly.",
-            403,
-        )
-    try:
-        result = complete_renewal_checkpoint(
-            session_token,
-            step,
-            completion_token,
-            get_client_ip(),
-        )
-    except ValueError as exc:
-        return _render_renewal_page(session_token, str(exc), 403)
-    except Exception:
-        logger.exception("Could not complete guild renewal checkpoint")
-        return _render_renewal_page(
-            session_token,
-            "The checkpoint could not be saved. Reload and try again.",
-            503,
-        )
-
-    if result.get("completed"):
-        return redirect(f"/ks/renew/{session_token}?renewed=1")
-    return redirect(f"/ks/renew/{session_token}?step=complete")
-
-
-@app.route('/ks/renew/done/<int:step>')
-def ks_renewal_done_static(step):
-    """Landing URL for the four static LootLabs lockers."""
-    referer = request.headers.get("Referer", "")
-    if not _valid_lootlabs_referrer(referer):
-        logger.warning("Rejected static renewal completion with referrer %r", referer)
-        token = request.cookies.get("vadrifts_renewal")
-        if token:
-            return _render_renewal_page(
-                token,
-                "Return through the LootLabs checkpoint instead of opening the completion URL directly.",
-                403,
-            )
-        return _render_result(
-            "❌", "Invalid Access",
-            "Return through the LootLabs checkpoint.",
-            "error", "Access Denied",
-        ), 403
-    token = request.cookies.get("vadrifts_renewal")
-    try:
-        result = complete_static_renewal_step(step, get_client_ip(), token)
-    except ValueError as exc:
-        if token:
-            return _render_renewal_page(token, str(exc), 403)
-        return _render_result("❌", "Renewal Error", str(exc), "error", "Error"), 403
-    except Exception:
-        logger.exception("Could not complete static renewal checkpoint")
-        if token:
-            return _render_renewal_page(
-                token, "The checkpoint could not be saved. Reload and try again.", 503
-            )
-        return _render_result(
-            "❌", "Renewal Error",
-            "The checkpoint could not be saved. Reload and try again.",
-            "error", "Error",
-        ), 503
-
-    session_token = result.get("session_token") or token
-    if result.get("completed"):
-        return redirect(f"/ks/renew/{session_token}?renewed=1")
-    return redirect(f"/ks/renew/{session_token}?step=complete")
-
-
-def _render_result(icon, title, message, page_class="success", page_title="Key System"):
-    try:
-        with open('templates/keysystem_result.html', 'r', encoding='utf-8') as f:
-            html = f.read()
-        html = html.replace('{{ICON}}', icon)
-        html = html.replace('{{TITLE}}', title)
-        html = html.replace('{{MESSAGE}}', message)
-        html = html.replace('{{PAGE_CLASS}}', page_class)
-        html = html.replace('{{PAGE_TITLE}}', page_title)
-        return html
-    except FileNotFoundError:
-        return f"<h1>{title}</h1><p>{message}</p>"
-
-
-def _renewal_denied_response(guild_id):
-    status = get_renewal_status(guild_id)
-    if status.get("allows_access", False):
-        return None
-    if status.get("state") == "unavailable":
-        message = "Service access could not be checked. Please try again shortly."
-    else:
-        message = (
-            "This server's service access expired. Existing keys remain stored, "
-            "but a server admin must complete all four renewal checkpoints from /ks setup."
-        )
-    return _render_result(
-        '⛔', 'Server Renewal Required', message, 'error', 'Renewal Required'
-    ), 403
-
-
-@app.route('/ks/gateway/<session_token>')
-def ks_gateway(session_token):
-    session = get_session(session_token)
-    if not session:
-        return _render_result(
-            '❌', 'Invalid Session',
-            'This session has expired or does not exist. Run the command again in Discord.',
-            'error', 'Session Expired'
-        ), 403
-
-    renewal_denied = _renewal_denied_response(session['guild_id'])
-    if renewal_denied:
-        return renewal_denied
-
-    profile = get_script_profile(session['profile_id'])
-    if not profile or not profile.get('enabled'):
-        return _render_result(
-            '❌', 'Key System Disabled',
-            'This verification profile is not active.',
-            'error', 'Disabled'
-        ), 403
-
-    guild_config = get_guild_config(session['guild_id'])
-    if not guild_config or not guild_config.get('enabled'):
-        return _render_result(
-            '❌', 'Key System Disabled',
-            'The key system is not active for this server.',
-            'error', 'Disabled'
-        ), 403
-
-    client_ip = get_client_ip()
-    if not bind_session_ip(session_token, client_ip):
-        logger.warning("KS gateway IP mismatch for session %s", session_token[:8])
-        return _render_result(
-            '❌', 'Session Mismatch',
-            'This verification session was opened on another network or expired.',
-            'error', 'Access Denied'
-        ), 403
-    if not session.get('gateway_opened_at'):
-        if not update_session(session_token, {"gateway_opened_at": time.time()}):
-            return _render_result(
-                '⚠️', 'Verification Temporarily Unavailable',
-                'The gateway start could not be saved. Please try again.',
-                'error', 'Try Again Later'
-            ), 503
-
-    try:
-        with open('templates/keysystem_gateaway.html', 'r', encoding='utf-8') as f:
-            page = f.read()
-    except FileNotFoundError:
-        return "Gateway template not found", 500
-
-    allowed = session.get('allowed_providers')
-    allowed = set(allowed) if isinstance(allowed, list) else None
-
-    def provider_enabled(name, configured_url):
-        return bool(configured_url) and (allowed is None or name in allowed)
-
-    guild_name = html_lib.escape(guild_config.get('guild_name', 'Server'))
-    profile_name = html_lib.escape(profile.get('name', 'Script'))
-    flow_title = 'Key Verification'
-    flow_subtitle = (
-        'Complete a task for '
-        f'<span class="guild-name">{guild_name}</span>'
-    )
-    provider_instruction = 'Choose a verification provider below'
-    claim_label = 'Claim Key'
-    delivery_note = (
-        'Your key will be delivered via the '
-        '<strong>bot in Discord</strong>.'
-    )
-
-    replacements = {
-        '{{SESSION_TOKEN}}': session_token,
-        '{{GUILD_ID}}': session['guild_id'],
-        '{{GUILD_NAME}}': guild_name,
-        '{{PROFILE_NAME}}': profile_name,
-        '{{FLOW_TITLE}}': flow_title,
-        '{{FLOW_SUBTITLE}}': flow_subtitle,
-        '{{PROVIDER_INSTRUCTION}}': provider_instruction,
-        '{{CLAIM_LABEL}}': claim_label,
-        '{{DELIVERY_NOTE}}': delivery_note,
-        '{{WORKINK_DISABLED}}': '' if provider_enabled('workink', profile.get('workink_url')) else 'disabled',
-        '{{LOOTLABS_DISABLED}}': '' if provider_enabled('lootlabs', profile.get('lootlabs_url')) else 'disabled',
-        '{{LINKVERTISE_DISABLED}}': '' if provider_enabled('linkvertise', profile.get('linkvertise_url')) else 'disabled',
-    }
-    for needle, value in replacements.items():
-        page = page.replace(needle, str(value))
-    return page
-
-
-@app.route('/ks/timer/<session_token>')
-def ks_timer(session_token):
-    session = get_session(session_token)
-    if not session:
-        return jsonify({"success": False, "error": "Invalid session"})
-    renewal = get_renewal_status(session['guild_id'])
-    if not renewal.get("allows_access", False):
-        return jsonify({
-            "success": False,
-            "error": "Server service access expired; ask an admin to renew it."
-        }), 403
-    if not session.get('gateway_opened_at'):
-        return jsonify({
-            "success": False,
-            "error": "Open the verification gateway first."
-        }), 403
-
-    client_ip = get_client_ip()
-    if not bind_session_ip(session_token, client_ip):
-        logger.warning("KS timer IP mismatch for session %s", session_token[:8])
-        return jsonify({"success": False, "error": "Session mismatch"}), 403
-
-    # Reloading the gateway must not reset a timer that already started.
-    if session.get('timer_started') and session.get('timer_started_at'):
-        return jsonify({"success": True, "already_started": True})
-
-    update_session(session_token, {
-        "timer_started": True,
-        "timer_started_at": time.time(),
-    })
-
-    logger.info(
-        "KS timer started: guild=%s user=%s purpose=%s",
-        session['guild_id'], session['discord_name'], session.get('purpose', 'key')
-    )
-    return jsonify({"success": True})
-
-
-@app.route('/ks/redirect/<session_token>/<provider>')
-def ks_redirect(session_token, provider):
-    session = get_session(session_token)
-    if not session:
-        return _render_result(
-            '❌', 'Invalid Session',
-            'Session expired. Run the command again in Discord.',
-            'error'
-        ), 403
-    if session.get('completed'):
-        return _render_result(
-            '✅', 'Already Verified',
-            'Return to Discord and use the claim button.',
-            'success', 'Verified!'
-        )
-
-    renewal_denied = _renewal_denied_response(session['guild_id'])
-    if renewal_denied:
-        return renewal_denied
-
-    client_ip = get_client_ip()
-    if session.get('ip') and session['ip'] != client_ip:
-        return _render_result(
-            '❌', 'Session Mismatch',
-            'Continue from the same browser and network that opened the gateway.',
-            'error'
-        ), 403
-    if not session.get('gateway_opened_at') or not session.get('timer_started'):
-        return _render_result(
-            '❌', 'Timer Not Started',
-            'Please load the gateway page first.',
-            'error'
-        ), 403
-
-    provider = (provider or '').strip().lower()
-    allowed = session.get('allowed_providers')
-    if isinstance(allowed, list) and provider not in allowed:
-        return _render_result(
-            '❌', 'Provider Not Allowed',
-            'That provider is not enabled for this verification session.',
-            'error'
-        ), 403
-    purpose = session.get('purpose', 'key')
-    profile = get_script_profile(session['profile_id'])
-    if not profile or not profile.get('enabled'):
-        return _render_result(
-            '❌', 'Error', 'Verification profile not found.', 'error'
-        ), 404
-    provider_map = {
-        'workink': profile.get('workink_url'),
-        'lootlabs': profile.get('lootlabs_url'),
-        'linkvertise': profile.get('linkvertise_url'),
-    }
-    url = provider_map.get(provider)
-    if not url:
-        return _render_result(
-            '❌', 'Provider Unavailable',
-            'This verification provider is not configured.',
-            'error'
-        ), 404
-    if not update_session(session_token, {
-        "provider_used": provider,
-        "provider_started_at": time.time(),
-    }):
-        return _render_result(
-            '⚠️', 'Verification Temporarily Unavailable',
-            'The provider start could not be saved. Please try again.',
-            'error', 'Try Again Later'
-        ), 503
-
-    logger.info(
-        "KS redirect: user=%s provider=%s purpose=%s",
-        session['discord_name'], provider, purpose
-    )
-    return redirect(url)
-
-
-@app.route('/ks/done/<guild_id>/<profile_id>')
-def ks_done(guild_id, profile_id):
-    renewal_denied = _renewal_denied_response(guild_id)
-    if renewal_denied:
-        return renewal_denied
-
-    guild_config = get_guild_config(guild_id)
-    if not guild_config or not guild_config.get('enabled'):
-        return _render_result(
-            '❌', 'Invalid Server',
-            'Key system not found or disabled.',
-            'error', 'Error'
-        ), 404
-
-    profile = get_script_profile(profile_id)
-    if not profile or not profile.get('enabled'):
-        return _render_result(
-            '❌', 'Invalid Profile',
-            'Verification profile not found or disabled.',
-            'error', 'Error'
-        ), 404
-    if profile.get('guild_id') != str(guild_id):
-        return _render_result(
-            '❌', 'Mismatch',
-            'Profile does not belong to this server.',
-            'error', 'Error'
-        ), 403
-
-    client_ip = get_client_ip()
-    referer = request.headers.get('Referer', '')
-    session = find_session_by_ip_and_profile(
-        client_ip, guild_id, profile_id, purpose='key'
-    )
-
-    if not session:
-        logger.warning(
-            "KS done: no matching session for guild=%s profile=%s",
-            guild_id, profile_id
-        )
-        return _render_result(
-            '❌', 'No Active Session',
-            'No valid verification session found. Please start from Discord.',
-            'error', 'Access Denied'
-        ), 403
-
-    timer_started_at = session.get('timer_started_at')
-    if not timer_started_at:
-        return _render_result(
-            '❌', 'Timer Error',
-            'Verification timer was not started. Please try again.',
-            'error', 'Error'
-        ), 403
-
-    purpose = session.get('purpose', 'key')
-    reserved_for = profile.get('system_purpose')
-    if reserved_for and reserved_for != purpose:
-        return _render_result(
-            '❌', 'Verification Mismatch',
-            'This profile is reserved for another verification flow.',
-            'error', 'Access Denied'
-        ), 403
-    provider = session.get('provider_used')
-    allowed = session.get('allowed_providers')
-    if not provider or (isinstance(allowed, list) and provider not in allowed):
-        return _render_result(
-            '❌', 'Invalid Verification Path',
-            'Open the provider through the verification gateway first.',
-            'error', 'Access Denied'
-        ), 403
-
-    try:
-        session_minimum = int(
-            session.get('min_completion_seconds') or MIN_COMPLETION_SECONDS
-        )
-    except (TypeError, ValueError):
-        session_minimum = MIN_COMPLETION_SECONDS
-    required_seconds = min(max(MIN_COMPLETION_SECONDS, session_minimum), 900)
-    elapsed = time.time() - timer_started_at
-    if elapsed < required_seconds:
-        logger.warning(
-            "KS done too fast: %.1fs < %ss purpose=%s",
-            elapsed, required_seconds, purpose
-        )
-        return _render_result(
-            '⚠️', 'Too Fast',
-            f'Verification completed too quickly ({elapsed:.0f}s). Please try again properly.',
-            'error', 'Verification Failed'
-        ), 403
-
-    valid_referrer = is_valid_referrer(referer)
-    if referer and not valid_referrer:
-        logger.warning("KS done: invalid provider referrer for purpose=%s", purpose)
-        return _render_result(
-            '❌', 'Invalid Access',
-            'You must complete the verification task through the provided link.',
-            'error', 'Access Denied'
-        ), 403
-    if not referer and session.get('require_referrer'):
-        logger.warning("KS done: required referrer missing for purpose=%s", purpose)
-        return _render_result(
-            '❌', 'Missing Verification Proof',
-            'Return through LootLabs after completing the task; do not open the destination directly.',
-            'error', 'Access Denied'
-        ), 403
-    if not referer:
-        logger.info("KS done: no referrer allowed for legacy/mobile key flow")
-
-    update_session(session['token'], {
-        "completed": True,
-        "completed_at": time.time(),
-    })
-    logger.info(
-        "KS session completed: user=%s guild=%s purpose=%s provider=%s elapsed=%.1fs",
-        session['discord_name'], guild_id, purpose, provider, elapsed
-    )
-
-    return _render_result(
-        '✅', 'Verification Complete!',
-        'Return to Discord and click <span class="highlight">Claim Key</span> to get your key.',
-        'success', 'Verified!'
-    )
-
-
-@app.route('/ks/status/<session_token>')
-def ks_status(session_token):
-    session = get_session(session_token)
-    if not session:
-        return jsonify({"exists": False, "completed": False})
-    renewal = get_renewal_status(session['guild_id'])
-    return jsonify({
-        "exists": True,
-        "completed": session.get("completed", False),
-        "key_claimed": session.get("key_claimed", False),
-        "timer_started": session.get("timer_started", False),
-        "purpose": session.get("purpose", "key"),
-        "sponsored_access": renewal.get("state"),
-        "access_allowed": renewal.get("allows_access", False),
-    })
-
-def _guild_validation_code(valid, message):
-    """Stable client-facing code; human-readable messages may evolve freely."""
-    if valid:
-        return "authenticated"
-    return {
-        "Key system unavailable": "service_unavailable",
-        "Invalid API secret": "invalid_configuration",
-        "This server's service access expired. Ask an admin to renew it in Discord.": "sponsored_renewal_required",
-        "Server sponsored access expired. Ask an admin to renew it in Discord.": "sponsored_renewal_required",
-        "Invalid key": "invalid_key",
-        "Key expired. Get a new one from Discord.": "key_expired",
-        "Key locked to another device.": "hwid_mismatch",
-        "You must be in the Discord server.": "membership_required",
-        "Validation error": "service_unavailable",
-    }.get(message, "validation_failed")
-
-
-@app.route('/api/validate-guild-key', methods=['POST', 'GET'])
-def validate_guild_key_route():
-    if request.method == 'POST':
-        data = request.get_json(silent=True)
-        if not data:
-            return jsonify({
-                "valid": False,
-                "code": "invalid_request",
-                "message": "No data provided",
-            })
-        key = data.get("key", "")
-        hwid = data.get("hwid", "")
-        secret = data.get("secret", "")
-    else:
-        key = request.args.get("key", "")
-        hwid = request.args.get("hwid", "")
-        secret = request.args.get("secret", "")
-
-    if not key or not hwid or not secret:
-        return jsonify({
-            "valid": False,
-            "code": "invalid_request",
-            "message": "Missing key, HWID, or secret",
-        })
-
-    valid, message = validate_guild_key(key, hwid, secret)
-    code = _guild_validation_code(valid, message)
-    logger.info(
-        "Guild key validation (%s): key='%s...' valid=%s code='%s' message='%s'",
-        request.method,
-        key[:8],
-        valid,
-        code,
-        message,
-    )
-    return jsonify({"valid": valid, "code": code, "message": message})
-
-SUGGESTION_WEBHOOK_URL = os.environ.get("SUGGESTION_WEBHOOK_URL")
-SUGGESTION_MIN_LENGTH = 8
-SUGGESTION_MAX_LENGTH = 800
-SUGGESTION_IP_COOLDOWN_SECONDS = 25
-SUGGESTION_IP_HOURLY_CAP = 6
-SUGGESTION_TYPE_META = {
-    "idea":     {"label": "IDEA",     "color": 0xC77DFF},
-    "bug":      {"label": "BUG",      "color": 0xEF476F},
-    "feedback": {"label": "FEEDBACK", "color": 0x4CC9F0},
-}
-_suggestion_history = defaultdict(list)
-
-
-def _suggestion_client_ip():
-    fwd = request.headers.get("X-Forwarded-For", "")
-    if fwd:
-        return fwd.split(",")[0].strip()
-    return request.remote_addr or "unknown"
-
-
-@app.route('/api/suggestion', methods=['POST'])
-def submit_suggestion_route():
-    if not SUGGESTION_WEBHOOK_URL:
-        return jsonify({"ok": False, "error": "Suggestions are not configured on the server."}), 503
-
-    data = request.get_json(silent=True) or {}
-    text = (data.get("text") or "").strip()
-    stype = (data.get("type") or "idea").lower()
-
-    if stype not in SUGGESTION_TYPE_META:
-        stype = "idea"
-    if len(text) < SUGGESTION_MIN_LENGTH:
-        return jsonify({"ok": False, "error": "Add a few more words \u2014 keep it meaningful."}), 400
-    if len(text) > SUGGESTION_MAX_LENGTH:
-        return jsonify({"ok": False, "error": "Too long. Keep it under 800 characters."}), 400
-
-    ip = _suggestion_client_ip()
-    now = time.time()
-    history = [t for t in _suggestion_history[ip] if now - t < 3600]
-    _suggestion_history[ip] = history
-
-    if history and now - history[-1] < SUGGESTION_IP_COOLDOWN_SECONDS:
-        wait = int(SUGGESTION_IP_COOLDOWN_SECONDS - (now - history[-1]))
-        return jsonify({"ok": False, "error": f"Slow down \u2014 try again in {wait}s."}), 429
-    if len(history) >= SUGGESTION_IP_HOURLY_CAP:
-        return jsonify({"ok": False, "error": "Hourly limit hit. Try again later."}), 429
-
-    meta = SUGGESTION_TYPE_META[stype]
-    embed = {
-        "title": f"New {meta['label']} Suggestion",
-        "description": text,
-        "color": meta["color"],
-        "timestamp": datetime.utcnow().isoformat(),
-    }
-
-    try:
-        r = requests.post(
-            SUGGESTION_WEBHOOK_URL,
-            json={"username": "vadrifts", "embeds": [embed]},
-            timeout=8,
-        )
-        if r.status_code >= 300:
-            logger.warning(f"Suggestion webhook returned {r.status_code}: {r.text[:200]}")
-            return jsonify({"ok": False, "error": "Discord didn't accept that. Try again."}), 502
-    except requests.RequestException as exc:
-        logger.exception(f"Suggestion webhook failed: {exc}")
-        return jsonify({"ok": False, "error": "Could not reach Discord. Try again."}), 502
-
-    _suggestion_history[ip].append(now)
-    return jsonify({"ok": True})
-
-
-# ==========================================================================
-# WIFISKELETON DRIVE
-# ==========================================================================
-
-DRIVE_REQUEST_KINDS = {
-    "name":       {"label": "NAME CHANGE",  "points": 10, "color": 0xC77DFF, "placeholder": "Proposed real name for this FLP"},
-    "cover":      {"label": "COVER IMAGE",  "points": 15, "color": 0x4CC9F0, "placeholder": "Direct image URL (imgur, etc.)"},
-    "soundcloud": {"label": "SOUNDCLOUD",   "points": 15, "color": 0xFFD166, "placeholder": "https://soundcloud.com/..."},
-    "about":      {"label": "TRACK BIO",   "points": 10, "color": 0x8DE3A4, "placeholder": "A short note about this project"},
-    "lyrics":     {"label": "LYRICS",      "points": 20, "color": 0xC7F36B, "placeholder": "Paste or edit lyrics"},
-    "instrumental": {"label": "INSTRUMENTAL", "points": 15, "color": 0x8DE3A4, "placeholder": "SoundCloud link or uploaded audio"},
-}
-# IQ level at which a contributor can apply project edits directly.
-DRIVE_TRUSTED_IQ = int(os.environ.get("DRIVE_TRUSTED_IQ", "200"))
-DRIVE_IP_COOLDOWN_SECONDS = 0  # burst-aware per-account limits handle the initial fast edits
-DRIVE_IP_HOURLY_CAP = 60
-DRIVE_USER_DAILY_CAP = 60
-
-# Desktop User-Agent for outbound requests (Drive download proxy, SoundCloud).
-_DRIVE_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-             "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-
-_drive_request_history = defaultdict(list)
-
-
-def _drive_client_ip():
-    fwd = request.headers.get("X-Forwarded-For", "")
-    if fwd:
-        return fwd.split(",")[0].strip()
-    return request.remote_addr or "unknown"
-
-
-_drive_action_history = defaultdict(list)
-_drive_action_lock = threading.Lock()
-
-
-def _drive_action_allowed(action, key, cooldown=0, burst_count=0, burst_window=30, limit=60, window=3600):
-    """Apply hourly limits, with a slowdown only after a rapid burst."""
-    now = time.time()
-    bucket = f"{action}:{key}"
-    with _drive_action_lock:
-        history = [stamp for stamp in _drive_action_history[bucket] if now - stamp < window]
-        recent = [stamp for stamp in history if now - stamp < burst_window]
-        burst_active = burst_count and len(recent) >= burst_count
-        if history and cooldown and (not burst_count or burst_active) and now - history[-1] < cooldown:
-            _drive_action_history[bucket] = history
-            return False, max(1, int(cooldown - (now - history[-1])) + 1)
-        if len(history) >= limit:
-            _drive_action_history[bucket] = history
-            oldest = min(history)
-            return False, max(1, int(window - (now - oldest)) + 1)
-        history.append(now)
-        _drive_action_history[bucket] = history
-        return True, 0
-
-
-def _avatar_url(username, version):
-    if not version:
-        return ""
-    return f"/drive/avatar/{username}?v={int(version)}"
-
-
-def _with_profile(u):
-    """Add display name, bio, links and avatar URL to a user dict."""
-    if not u:
-        return u
-    prof = flp_store.get_profile(u["uid"])
-    u["display_name"] = prof["display_name"]
-    u["shown_name"] = prof["display_name"] or u["username"]
-    u["bio"] = prof["bio"]
-    u["links"] = prof["links"]
-    u["avatar_url"] = _avatar_url(u["username"], prof["avatar_v"])
-    u["profile_done"] = prof["profile_done"]
-    u["email"] = prof.get("email") or ""
-    u["email_verified"] = bool(prof.get("email_verified"))
-    u["verified_sc"] = prof.get("verified_sc") or ""
-    u["discord_id"] = prof.get("discord_id") or ""
-    u["discord_username"] = prof.get("discord_username") or ""
-    u["discord_review"] = bool(prof.get("discord_review"))
-    u["discord_verified"] = bool(u["discord_id"] and u["discord_id"] in DISCORD_VERIFIED_USER_IDS and not u["discord_review"])
-    u["totp_verified"] = bool(prof.get("totp_verified"))
-    u["totp_secret"] = prof.get("totp_secret") or ""
-    u["avatar_approved"] = bool(prof.get("avatar_approved"))
-    u["verified"] = bool(prof.get("verified")) or u["discord_verified"] or _is_owner(u)
-    return u
-
-
-def _current_user():
-    uid = session.get("drive_uid")
-    if not uid:
-        return None
-    return _with_profile(flp_store.get_user(uid))
-
-
-def _login_required_api():
-    user = _current_user()
-    if not user:
-        return None, jsonify({"ok": False, "error": "Log in to do that."}), 401
-    return user, None, None
-
-
-def _is_owner(user):
-    return bool(user and user.get("role") == "owner")
-
-
-def _can_edit_direct(user, flp):
-    """Owner edits anything. Trusted contributors can edit unverified projects
-    directly; verified tracks are locked to the owner so no one else (not even
-    high-IQ contributors) can change them without going through review."""
-    if not user:
-        return False
-    if _is_owner(user):
+    extra = _extra_terms_regex()
+    if extra and extra.search(folded):
         return True
-    if flp and flp.get("verified"):
-        return False
-    return int(user.get("points") or 0) >= DRIVE_TRUSTED_IQ
-
-
-def _admin_authorized(key):
-    """The owner (logged in) or anyone holding the legacy FLP_ADMIN_KEY."""
-    if _is_owner(_current_user()):
-        return True
-    if not DRIVE_ADMIN_KEY:
-        return False
-    return secrets.compare_digest((key or "").encode("utf-8"), DRIVE_ADMIN_KEY.encode("utf-8"))
-
-
-def _apply_request(req, approval_bonus=10):
-    """Make an approved request live and pay the requester. Returns (override, bonus)."""
-    flp_id = req["flp_id"]
-    override = {}
-    if req["kind"] == "name":
-        override["name"] = req["value"]
-    elif req["kind"] == "cover":
-        override["cover"] = req["value"]
-    elif req["kind"] == "soundcloud":
-        override["soundcloud"] = req["value"]
-        try:
-            art = _soundcloud_artwork(req["value"])
-            if art:
-                override["cover"] = art
-        except Exception as e:
-            logger.warning(f"SoundCloud artwork fetch failed: {e}")
-    elif req["kind"] in ("about", "lyrics"):
-        override[req["kind"]] = req["value"]
-    elif req["kind"] == "instrumental":
-        override["instrumental_url"] = req["value"]
-        override["has_instrumental"] = True
-    flp_store.save_override(flp_id, override)
-    # Genius-style change log: who changed what on this track.
-    actor = req.get("username")
-    if not actor and req.get("user_uid"):
-        actor = (flp_store.get_user(req["user_uid"]) or {}).get("username") or "anonymous"
-    flp_store.add_changelog(
-        flp_id, req.get("user_uid"), actor,
-        req.get("kind", "edit"), f"{_KIND_LABEL.get(req.get('kind'), req.get('kind'))}: {req.get('value')[:140]}")
-    # Accepted suggestion pays its listed IQ plus a 10 IQ approval bonus. The
-    # owner's own edits earn nothing (no farming your own leaderboard).
-    bonus = 0
-    uid = req.get("user_uid")
-    if uid and not _is_owner(flp_store.get_user(uid)):
-        bonus = int(req.get("points") or 0) + approval_bonus
-        flp_store.award_points(uid, bonus)
-    return override, bonus
-
-
-_KIND_LABEL = {"name": "Name", "cover": "Cover", "soundcloud": "SoundCloud", "about": "About", "lyrics": "Lyrics", "instrumental": "Instrumental"}
-
-
-def _fmt_date(v, fmt="%b %d, %Y"):
-    try:
-        if isinstance(v, str):
-            v = datetime.fromisoformat(v[:19])
-        return v.strftime(fmt)
-    except Exception:
-        return ""
-
-
-def _decorate_requests(reqs, names):
-    """Add readable names/labels so templates can render contribution lists."""
-    return [{
-        "id": r.get("id"), "flp_id": r.get("flp_id"),
-        "flp_name": names.get(r.get("flp_id"), r.get("flp_id")),
-        "kind": r.get("kind"), "kind_label": _KIND_LABEL.get(r.get("kind"), r.get("kind")),
-        "value": r.get("value"), "status": r.get("status") or "pending",
-        "points": int(r.get("points") or 0), "username": r.get("username"),
-        "when": _fmt_date(r.get("created_at")),
-    } for r in reqs]
-
-
-def _contrib_summary(reqs):
-    s = {"approved": 0, "pending": 0, "rejected": 0, "total": len(reqs), "pending_pts": 0}
-    for r in reqs:
-        st = r.get("status") or "pending"
-        if st in s:
-            s[st] += 1
-        if st == "pending":
-            s["pending_pts"] += int(r.get("points") or 0)
-    decided = s["approved"] + s["rejected"]
-    s["rate"] = round(s["approved"] / decided * 100) if decided else None
-    return s
-
-
-def _user_ctx(names):
-    """Logged-in user plus rank, contribution stats and recent activity (for page renders)."""
-    u = _current_user()
-    if not u:
-        return None
-    reqs = flp_store.list_requests(user_uid=u["uid"])
-    u["rank"] = rank_info(u["points"])
-    u["is_owner"] = _is_owner(u)
-    u["unread"] = flp_store.count_unread(u["uid"])
-    u["summary"] = _contrib_summary(reqs)
-    u["activity"] = _decorate_requests(reqs[:5], names)
-    return u
-
-
-def _render_drive(all_page=False):
-    try:
-        overrides = flp_store.get_overrides()
-        drive_ids = flp_store.get_drive_file_ids()
-        flps = process_flp_data(flps_data, overrides, drive_ids)
-        all_reqs = flp_store.list_requests()
-        counts = defaultdict(int)
-        for req in all_reqs:
-            counts[req.get("flp_id")] += 1
-        names = {f["id"]: f["display_name"] for f in flps}
-        recent = _decorate_requests([r for r in all_reqs if r.get("status") == "approved"][:6], names)
-        leaderboard = [dict(r, rank=rank_info(r["points"]),
-                            shown_name=r.get("display_name") or r["username"],
-                            avatar_url=_avatar_url(r["username"], r.get("avatar_v")))
-                       for r in flp_store.get_leaderboard(limit=50)]
-        html_content = render_template(
-            'drive.html',
-            flps=flps,
-            categories=FLP_CATEGORIES,
-            drive_file_id=FLP_DRIVE_FILE_ID,
-            request_counts=dict(counts),
-            leaderboard=leaderboard,
-            recent=recent,
-            ranks=DRIVE_RANKS,
-            user=_user_ctx(names),
-            all_page=all_page,
-            google_auth_enabled=GOOGLE_AUTH_ENABLED,
-            turnstile_site_key=TURNSTILE_SITE_KEY,
-        )
-        return inject_meta_tags(html_content, DRIVE_META_TAGS)
-    except Exception as e:
-        logger.error(f"drive.html render failed: {e}")
-        return jsonify({"error": "Drive not found"}), 404
-
-
-@app.route('/drive')
-def drive_page():
-    return _render_drive()
-
-
-@app.route('/drive/all')
-def drive_all_page():
-    return _render_drive(all_page=True)
-
-
-@app.route('/api/drive/search')
-def drive_search_suggestions():
-    """Return a small public catalog slice for the shared Drive navbar search."""
-    query = (request.args.get('q') or '').strip().casefold()[:100]
-    if not query:
-        return jsonify(items=[])
-    flps = process_flp_data(flps_data, flp_store.get_overrides(), flp_store.get_drive_file_ids())
-    ranked = []
-    for item in flps:
-        name = (item.get('display_name') or '').strip()
-        filename = (item.get('filename') or '').strip()
-        n = name.casefold()
-        f = filename.casefold()
-        score = 0
-        if n == query:
-            score = 100
-        elif n.startswith(query):
-            score = 90
-        elif any(word.startswith(query) for word in re.split(r'[\s\-_.()]+', n)):
-            score = 80
-        elif query in n:
-            score = 70
-        elif query in f:
-            score = 60
-        if score:
-            ranked.append((score, item))
-    ranked.sort(key=lambda pair: (-pair[0], (pair[1].get('display_name') or '').casefold()))
-    return jsonify(items=[{"id": item["id"], "name": item["display_name"],
-                          "file": item["filename"], "cover": item.get("cover") or ""}
-                         for _, item in ranked[:7]])
-
-
-@app.route('/drive/u/<username>')
-def drive_profile_page(username):
-    target = flp_store.get_user_by_username(username)
-    if not target:
-        return jsonify({"error": "User not found"}), 404
-    target = _with_profile(target)
-    flps = process_flp_data(flps_data, flp_store.get_overrides(), flp_store.get_drive_file_ids())
-    names = {f["id"]: f["display_name"] for f in flps}
-    reqs = flp_store.list_requests(user_uid=target["uid"])
-    board = flp_store.get_leaderboard(limit=1000)
-    place = next((i + 1 for i, r in enumerate(board) if r["username"].lower() == target["username"].lower()), None)
-    viewer = _user_ctx(names)
-    links = [{"platform": k, "label": moderation.PROFILE_PLATFORMS[k][0], "url": v}
-             for k, v in target["links"].items() if k in moderation.PROFILE_PLATFORMS]
-    profile = {
-        "username": target["username"],
-        "shown_name": target["shown_name"],
-        "has_display_name": bool(target["display_name"]),
-        "bio": target["bio"],
-        "links": links,
-        "avatar_url": target["avatar_url"],
-        "is_owner_account": target.get("role") == "owner",
-        "points": target["points"],
-        "rank": rank_info(target["points"]),
-        "joined": _fmt_date(target.get("created_at"), "%b %Y"),
-        "place": place,
-        "summary": _contrib_summary(reqs),
-        "contribs": _decorate_requests(reqs[:50], names),
-        "is_me": bool(viewer and viewer["uid"] == target["uid"]),
-        "email": target.get("email") or "",
-        "discord_username": target.get("discord_username") or "",
-        "discord_linked": bool(target.get("discord_id")),
-        "discord_review": bool(target.get("discord_review")),
-        "discord_verified": bool(target.get("discord_verified")),
-        "totp_verified": bool(target.get("totp_verified")),
-        "verified": bool(target.get("verified")),
-        "follow_count": flp_store.follow_count("user", target["username"]),
-        "following_count": flp_store.user_following_count(target["username"]),
-        "is_following": bool(viewer) and flp_store.is_following(viewer["uid"], "user", target["username"]),
-    }
-    try:
-        return render_template('drive_profile.html', p=profile, ranks=DRIVE_RANKS,
-                               user=viewer, viewer_is_owner=bool(viewer and viewer.get("is_owner")))
-    except Exception as e:
-        logger.error(f"drive_profile.html render failed: {e}")
-        return jsonify({"error": "Profile not found"}), 404
-
-
-@app.route('/api/drive/profile/<username>/connections')
-def drive_profile_connections(username):
-    relation = (request.args.get("type") or "followers").strip().lower()
-    if relation not in ("followers", "following"):
-        return jsonify({"ok": False, "error": "Invalid list."}), 400
-    target = flp_store.get_user_by_username(username)
-    if not target:
-        return jsonify({"ok": False, "error": "User not found."}), 404
-    items = []
-    for item in flp_store.list_user_connections(target["username"], relation):
-        person = _with_profile(item)
-        items.append({"username": person["username"], "name": person.get("shown_name") or person["username"],
-                      "avatar": person.get("avatar_url") or "", "url": f"/drive/u/{person['username']}"})
-    return jsonify({"ok": True, "items": items})
-
-
-@app.route('/drive/avatar/<username>')
-def drive_avatar(username):
-    target = flp_store.get_user_by_username(username)
-    if not target:
-        return Response(status=404)
-    prof = flp_store.get_profile(target["uid"])
-    flag = flp_store.get_avatar_flag(target["uid"])
-    # Hidden (placeholder) unless the owner has approved it and it isn't flagged.
-    if flag.get("flagged") or not prof.get("avatar_approved"):
-        return Response(_avatar_placeholder(), mimetype="image/webp",
-                        headers={"Cache-Control": "public, max-age=3600",
-                                 "X-Content-Type-Options": "nosniff"})
-    data = flp_store.get_avatar(target["uid"])
-    if not data:
-        return Response(status=404)
-    resp = Response(data, mimetype="image/webp")
-    resp.headers["Cache-Control"] = "public, max-age=604800"   # URL carries ?v= so changes bust it
-    resp.headers["X-Content-Type-Options"] = "nosniff"
-    return resp
-
-
-_avatar_placeholder_cache = None
-
-
-def _avatar_placeholder():
-    """A neutral gray '?' avatar served in place of flagged images."""
-    global _avatar_placeholder_cache
-    if _avatar_placeholder_cache is not None:
-        return _avatar_placeholder_cache
-    try:
-        from PIL import Image, ImageDraw
-        img = Image.new("RGB", (avatar_tools.SIZE, avatar_tools.SIZE), (229, 229, 233))
-        d = ImageDraw.Draw(img)
-        d.text((avatar_tools.SIZE // 2, avatar_tools.SIZE // 2), "?",
-               fill=(110, 110, 115), anchor="mm")
-        import io
-        out = io.BytesIO()
-        img.save(out, "WEBP", quality=80)
-        _avatar_placeholder_cache = out.getvalue()
-    except Exception:
-        _avatar_placeholder_cache = b""
-    return _avatar_placeholder_cache
-
-
-# --------------------------------------------------------------------------
-# TOTP (authenticator app) 2-step verification - pure python, no deps
-# --------------------------------------------------------------------------
-
-def _totp_code(secret_b32, counter):
-    """RFC 6238 TOTP: 6-digit code from a base32 secret and time counter."""
-    import base64, hmac, hashlib, struct
-    key = base64.b32decode(secret_b32 + "=" * (-len(secret_b32) % 8))
-    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
-    offset = digest[-1] & 0x0F
-    code = (struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7fffffff) % 1000000
-    return str(code).zfill(6)
-
-
-def _totp_verify(secret_b32, code, drift=1):
-    """Verify a 6-digit code, allowing ±drift 30s windows."""
-    import time
-    if not secret_b32:
-        return False
-    try:
-        code = str(int(str(code).strip()))
-    except (ValueError, TypeError):
-        return False
-    counter = int(time.time()) // 30
-    for d in range(-drift, drift + 1):
-        if _totp_code(secret_b32, counter + d) == code:
+    # Block adult/porn site references even when obfuscated with spaces,
+    # dots, dashes or leetspeak ("porn hub . com" -> "pornhubcom").
+    stripped = re.sub(r"[^a-z0-9]", "", folded)
+    for term in _ADULT_TERMS:
+        if term in stripped:
             return True
     return False
 
 
-def _totp_new_secret():
-    import base64, os
-    return base64.b32encode(os.urandom(20)).decode().rstrip("=")
+# --------------------------------------------------------------------------
+# Links
+# --------------------------------------------------------------------------
+
+DEFAULT_ALLOWED_HOSTS = {
+    "soundcloud.com", "on.soundcloud.com", "m.soundcloud.com", "i1.sndcdn.com",
+    "imgur.com", "i.imgur.com",
+    "cdn.discordapp.com", "media.discordapp.net",
+    "i.ibb.co", "i.postimg.cc",
+    "youtube.com", "youtu.be", "music.youtube.com",
+    "open.spotify.com", "genius.com",
+    "twitter.com", "x.com", "instagram.com", "tiktok.com",
+    "github.com", "twitch.tv",
+}
+
+SOUNDCLOUD_HOSTS = {"soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com"}
+
+# Shorteners, IP loggers and other things we never want in a profile.
+BLOCKED_HOSTS = {
+    "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "cutt.ly", "rb.gy", "ow.ly",
+    "shorturl.at", "tiny.cc", "buff.ly", "rebrand.ly", "bl.ink", "lnkd.in", "s.id",
+    "grabify.link", "iplogger.org", "iplogger.com", "iplogger.ru", "2no.co", "yip.su",
+    "leakix.net", "ipgrabber.ru", "blasze.tk", "stopify.co", "freegiftcards.co",
+    "discord.gift", "discordapp.gift", "discord-nitro.com", "dlscord.com",
+    "linkvertise.com", "adf.ly", "ouo.io",
+}
+
+_IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+
+# Adult / porn site identifiers. Checked after stripping all separators, so
+# "porn hub . com", "p0rn-huB", "p.o.r.n hub" etc. all collapse to a match.
+_ADULT_TERMS = (
+    "porn", "porno", "porne", "pornhub", "xvideos", "xnxx", "xhamster",
+    "youporn", "tube8", "beeg", "tnaflix", "hqporner", "eporner", "gotporn",
+    "cumlouder", "perfectgirls", "extremetube", "manyvids", "onlyfans",
+    "chaturbate", "bongacams", "livejasmin", "camshow", "fapdu",
+)
+
+# Things that look like a link: scheme URLs, www., or bare domains with a real TLD.
+_TLDS = (
+    "com|net|org|io|gg|ly|co|me|xyz|info|biz|app|dev|site|online|top|club|link|click|live|"
+    "tk|ml|ga|cf|gq|ru|cn|su|to|cc|ws|vip|shop|store|icu|fun|pro|zip|mov|gift|tv|fm"
+)
+_URL_RE = re.compile(
+    r"(?i)(?:\b[a-z][a-z0-9+.-]{1,15}://[^\s<>\"']+)"          # scheme://anything
+    r"|(?:\b(?:javascript|data|vbscript|file):[^\s]+)"          # script-ish schemes
+    r"|(?:\bwww\.[^\s<>\"']+)"                                   # www.thing
+    r"|(?:\b(?:[a-z0-9-]+\.)+(?:" + _TLDS + r")\b(?:/[^\s<>\"']*)?)"  # bare domain
+)
+_IPV4 = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
 
 
-def _totp_otpauth_uri(secret, username):
-    return (f"otpauth://totp/Vadrifts:{username}?secret={secret}"
-            f"&issuer=Vadrifts&algorithm=SHA1&digits=6&period=30")
+def _host_allowed(host, allowed):
+    return any(host == a or host.endswith("." + a) for a in allowed)
+
+
+def _allowed_hosts():
+    return DEFAULT_ALLOWED_HOSTS | set(_csv_env("EXTRA_ALLOWED_HOSTS"))
+
+
+def _parse_host(candidate):
+    c = candidate.strip().rstrip(".,;:!?)]}'\"")
+    if "://" not in c:
+        if re.match(r"(?i)^(javascript|data|vbscript|file):", c):
+            return None, c
+        c = "http://" + c
+    try:
+        p = urlparse(c)
+        return (p.hostname or "").lower().rstrip("."), c
+    except ValueError:
+        return None, c
+
+
+def check_links(text, allow_links=True):
+    """Return (ok, reason). Rejects dangerous links; allowlists the rest."""
+    for m in _URL_RE.finditer(_INVISIBLE.sub("", text or "")):
+        if not allow_links:
+            return False, "Links aren't allowed here."
+        host, raw = _parse_host(m.group(0))
+        if not host:
+            return False, "That link isn't allowed."
+        if _IPV4.match(host) or host.startswith("[") or ":" in host:
+            return False, "Links to raw IP addresses aren't allowed."
+        if "xn--" in host:
+            return False, "That link isn't allowed."
+        if _host_allowed(host, BLOCKED_HOSTS):
+            return False, "Shortened or tracking links aren't allowed."
+        if not _host_allowed(host, _allowed_hosts()):
+            return False, "Links to that site aren't allowed."
+        if "@" in urlparse(raw).netloc:
+            return False, "That link isn't allowed."
+    return True, None
+
+
+def clean_soundcloud_url(value):
+    """Validate a SoundCloud track URL. Returns (cleaned_url, error)."""
+    try:
+        p = urlparse((value or "").strip())
+    except ValueError:
+        return None, "That isn't a valid SoundCloud link."
+    host = (p.hostname or "").lower()
+    if p.scheme not in ("http", "https") or host not in SOUNDCLOUD_HOSTS or p.username or p.port:
+        return None, "Use a soundcloud.com track link."
+    segs = [s for s in p.path.split("/") if s]
+    if host != "on.soundcloud.com" and len(segs) < 2:
+        return None, "Use the link to the track itself (soundcloud.com/artist/track)."
+    if host == "on.soundcloud.com" and not segs:
+        return None, "Use a soundcloud.com track link."
+    # Drop tracking params and fragments.
+    return f"https://{host}{p.path}", None
+
+
+def clean_image_url(value):
+    """Validate a cover image URL. Returns (cleaned_url, error)."""
+    try:
+        p = urlparse((value or "").strip())
+    except ValueError:
+        return None, "That isn't a valid image link."
+    host = (p.hostname or "").lower()
+    if p.scheme != "https" or p.username or p.port:
+        return None, "Use a direct https image link."
+    if _IPV4.match(host) or _host_allowed(host, BLOCKED_HOSTS) or not _host_allowed(host, _allowed_hosts()):
+        return None, "Covers have to be hosted on imgur, Discord, SoundCloud or similar."
+    if not p.path.lower().endswith(_IMAGE_EXT):
+        return None, "Use a direct image link ending in .png, .jpg, .webp or .gif."
+    return value.strip(), None
 
 
 # --------------------------------------------------------------------------
-# Email sending via Resend (free tier: 3000/mo). Set RESEND_API_KEY to enable.
+# Impersonation
 # --------------------------------------------------------------------------
 
-RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
-RESEND_FROM = os.environ.get("RESEND_FROM", "Vadrifts <onboarding@resend.dev>").strip()
-
-
-def _send_email(to, subject, html_body):
-    """Send an email via Resend. Returns (ok, error_or_None).
-
-    If RESEND_API_KEY isn't set, returns (False, 'no_resend') so the caller can
-    fall back to showing the code in the UI instead of emailing it. On a real
-    failure, returns the actual Resend error message so the UI can show why.
-    """
-    if not RESEND_API_KEY:
-        return False, "no_resend"
-    try:
-        r = requests.post(
-            "https://api.resend.com/emails",
-            headers={"Authorization": f"Bearer {RESEND_API_KEY}",
-                     "Content-Type": "application/json"},
-            json={"from": RESEND_FROM, "to": to, "subject": subject, "html": html_body},
-            timeout=10,
-        )
-        if r.status_code in (200, 202):
-            return True, None
-        # Grab Resend's own error message so the user can see the real reason
-        # (e.g. "Sender not verified" - the default onboarding@resend.dev address
-        # only delivers in sandbox mode until you verify a sending domain).
-        try:
-            err = r.json().get("message") or r.text[:200]
-        except Exception:
-            err = r.text[:200]
-        return False, f"resend_{r.status_code}: {err}"
-    except requests.RequestException as e:
-        logger.warning(f"Resend email failed: {e}")
-        return False, f"resend_error: {e}"
-
-
-# in-memory email verification codes: {uid: (code, email, expiry_timestamp)}
-_email_verify_codes = {}
-
-
-@app.route('/drive/<flp_id>')
-def drive_detail_page(flp_id):
-    overrides = flp_store.get_overrides()
-    drive_ids = flp_store.get_drive_file_ids()
-    flp = get_flp_by_id(flps_data, flp_id, overrides, drive_ids)
-    if not flp:
-        return jsonify({"error": "FLP not found"}), 404
-    try:
-        names = {flp["id"]: flp["display_name"]}
-        user = _user_ctx(names)
-        reqs = flp_store.list_requests(flp_id=flp_id)
-        decorated = _decorate_requests(reqs, names)
-        for d, r in zip(decorated, reqs):
-            d["notes"] = r.get("notes") or ""
-        pending = [r for r in decorated if r["status"] == "pending"]
-        history = [r for r in decorated if r["status"] != "pending"][:30]
-        pending_by_kind = defaultdict(int)
-        for r in pending:
-            pending_by_kind[r["kind"]] += 1
-        # comments + follow + changelog for the new interactive sections
-        comments = []
-        for c in flp_store.list_comments(flp_id, limit=200):
-            comments.append({
-                "id": c["id"],
-                "body": c["body"],
-                "username": c.get("username") or "anonymous",
-                "when": _fmt_date(c.get("created_at"), "%b %d, %Y"),
-                "mine": bool(user and user["uid"] == c.get("user_uid")),
-                "can_delete": bool(user and (
-                    user["uid"] == c.get("user_uid") or _is_owner(user)
-                )),
-            })
-        changelog = [{"id": c["id"], "kind": c["kind"], "detail": c.get("detail") or "",
-                      "username": c.get("username") or "anonymous",
-                      "when": _fmt_date(c.get("created_at"), "%b %d, %Y")}
-                     for c in flp_store.list_changelog(flp_id, limit=50)]
-        follow_count = flp_store.follow_count("flp", flp_id)
-        is_following = bool(user) and flp_store.is_following(user["uid"], "flp", flp_id)
-        html_content = render_template(
-            'drive_detail.html',
-            flp=flp,
-            pending=pending,
-            history=history,
-            pending_by_kind=dict(pending_by_kind),
-            drive_file_id=FLP_DRIVE_FILE_ID,
-            request_kinds=DRIVE_REQUEST_KINDS,
-            user=user,
-            is_owner=_is_owner(user),
-            can_direct=_can_edit_direct(user, flp),
-            trusted_iq=DRIVE_TRUSTED_IQ,
-            google_auth_enabled=GOOGLE_AUTH_ENABLED,
-            comments=comments,
-            changelog=changelog,
-            follow_count=follow_count,
-            is_following=is_following,
-        )
-        return inject_meta_tags(html_content, drive_detail_meta(flp))
-    except Exception as e:
-        logger.error(f"drive_detail.html render failed: {e}")
-        return jsonify({"error": "FLP not found"}), 404
-
-
-@lru_cache(maxsize=256)
-def _cover_palette(url):
-    """Read one safe, small cover image and return its dominant vivid color."""
-    cleaned, _ = moderation.clean_image_url(url or "")
-    if not cleaned:
-        return None
-    try:
-        response = requests.get(cleaned, timeout=(2, 4), allow_redirects=False,
-                                headers={"User-Agent": "WifiskeletonDrive/1.0"}, stream=True)
-        if response.status_code != 200:
-            response.close()
-            return None
-        length = int(response.headers.get("Content-Length") or 0)
-        if length > 4 * 1024 * 1024:
-            response.close()
-            return None
-        raw = bytearray()
-        for chunk in response.iter_content(65536):
-            if chunk:
-                raw.extend(chunk)
-                if len(raw) > 4 * 1024 * 1024:
-                    response.close()
-                    return None
-        response.close()
-        from PIL import Image
-        image = Image.open(io.BytesIO(raw)).convert("RGB")
-        image.thumbnail((64, 64))
-        quantized = image.quantize(colors=8)
-        palette, counts = quantized.getpalette(), quantized.getcolors(64 * 64)
-        candidates = []
-        for count, index in counts or []:
-            red, green, blue = palette[index * 3:index * 3 + 3]
-            hue, light, saturation = colorsys.rgb_to_hls(red / 255, green / 255, blue / 255)
-            score = count * (0.25 + saturation) if .12 < light < .9 else 0
-            candidates.append((score, hue, (red, green, blue)))
-        if candidates:
-            _, hue, rgb = max(candidates)
-            return {"hue": int(hue * 360) % 360,
-                    "color": "#%02x%02x%02x" % rgb}
-    except Exception as exc:
-        logger.debug("Cover palette extraction skipped: %s", exc)
-    return None
-
-
-@app.route('/api/drive/palette/<flp_id>')
-def drive_cover_palette(flp_id):
-    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
-    if not flp:
-        return jsonify({"ok": False, "error": "FLP not found."}), 404
-    palette = _cover_palette(flp.get("cover") or "")
-    return jsonify({"ok": True, "hue": palette["hue"] if palette else None,
-                    "color": palette["color"] if palette else None})
-
-
-def _proxy_drive_download(file_id, filename, log_label):
-    """Proxy a Google Drive file download through the site; redirect to Drive on failure.
-
-    Shared by the per-FLP download route and the full-zip download route. Google
-    Drive shows a "virus scan warning" confirm page for large files; we attempt
-    the two-step flow (fetch page, extract token, resubmit). If the proxy can't
-    get the real file bytes, we NEVER serve HTML as a .zip - we redirect the
-    browser to Drive's own URL. Files are streamed in chunks for Render's RAM.
-    """
-    # The URL the browser is sent to if the proxy can't fetch the file.
-    drive_url = f"https://drive.usercontent.google.com/download?id={file_id}&export=download"
-
-    sess = requests.Session()
-    sess.headers.update({
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                      "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-    })
-
-    resp = None
-    try:
-        # Step 1: initial GET. Small files come back as the file; large files
-        # come back as an HTML confirm page containing a form + token.
-        resp = sess.get(drive_url, stream=True, timeout=60, allow_redirects=True)
-        resp.raise_for_status()
-
-        ct = resp.headers.get("Content-Type", "")
-        if "text/html" in ct and "<form" in resp.text:
-            # Step 2: parse the confirm form and GET it again to get the file.
-            confirm = _parse_drive_confirm(resp.text)
-            resp.close()
-            resp = None
-            if confirm is None:
-                logger.warning(f"Drive confirm page unreadable for {log_label}, redirecting to Drive")
-                return redirect(drive_url, code=302)
-            action = confirm.get("action") or drive_url
-            # Google's confirm form is a GET: all hidden fields (id, export,
-            # confirm, uuid) go in the query string. uuid is required.
-            params = dict(confirm.get("params") or {})
-            if "id" not in params:
-                params["id"] = file_id
-            resp = sess.get(action, params=params, stream=True, timeout=120, allow_redirects=True)
-            resp.raise_for_status()
-    except requests.RequestException as exc:
-        logger.warning(f"Drive download fetch failed for {log_label}: {exc}, redirecting to Drive")
-        if resp is not None:
-            try:
-                resp.close()
-            except Exception:
-                pass
-        return redirect(drive_url, code=302)
-
-    # Validate: if the response is still HTML (confirm/quota/error page), the
-    # proxy didn't get the real file. Redirect to Drive so the browser gets it.
-    final_ct = resp.headers.get("Content-Type", "")
-    if "text/html" in final_ct:
-        logger.warning(f"Drive download returned HTML for {log_label} (ct={final_ct}), redirecting to Drive")
-        try:
-            resp.close()
-        except Exception:
-            pass
-        return redirect(drive_url, code=302)
-
-    resp_headers = {
-        "Content-Disposition": f'attachment; filename="{filename}"',
-        "Content-Type": resp.headers.get("Content-Type", "application/octet-stream"),
-        "Cache-Control": "no-store",
-    }
-    total = resp.headers.get("Content-Length")
-    if total:
-        resp_headers["Content-Length"] = total
-
-    def generate():
-        try:
-            for chunk in resp.iter_content(chunk_size=65536):
-                if chunk:
-                    yield chunk
-        finally:
-            resp.close()
-
-    return Response(generate(), status=200, headers=resp_headers)
-
-
-@app.route('/drive/download/<flp_id>')
-def drive_download(flp_id):
-    """Download a single FLP via the shared Drive proxy."""
-    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
-    if not flp:
-        return jsonify({"error": "FLP not found."}), 404
-    file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
-    # Individual FLPs are FL Studio project files (.flp), not zip archives.
-    # Serving them as .zip made browsers/unzip tools reject the download as
-    # invalid. The full-drive bundle (download-full) is the actual zip.
-    filename = (flp.get("filename") or "flp") + ".flp"
-    return _proxy_drive_download(file_id, filename, flp_id)
-
-
-@app.route('/drive/download-full')
-def drive_download_full():
-    """Download the entire Drive as one zip (the full-drive bundle)."""
-    return _proxy_drive_download(FLP_DRIVE_FILE_ID, "wifiskeleton drive.zip", "full-drive")
-
-
-def _drive_api(path, params=None):
-    """Call the Drive API v3 with the configured API key.
-
-    Retries with backoff on transient SSL/connection errors (Google drops
-    connections under load; a single retry usually succeeds).
-    """
-    if not DRIVE_API_KEY:
-        return None
-    params = dict(params or {})
-    params["key"] = DRIVE_API_KEY
-    last_err = None
-    for attempt in range(3):
-        try:
-            r = requests.get(
-                f"https://www.googleapis.com/drive/v3/{path}",
-                params=params, timeout=30,
-            )
-            if r.status_code == 200:
-                return r.json()
-            return None
-        except requests.exceptions.RequestException as e:
-            last_err = e
-            if attempt < 2:
-                time.sleep(1.5 * (attempt + 1))
-    if last_err:
-        logger.warning(f"Drive API {path} failed after retries: {last_err}")
-    return None
-
-
-def _find_parent_folder(file_id):
-    """Return the folder ID that contains this file (via the Drive API)."""
-    data = _drive_api(f"files/{file_id}", {"fields": "parents"})
-    if not data:
-        return None
-    parents = data.get("parents") or []
-    return parents[0] if parents else None
-
-
-def _enumerate_folder(folder_id, base_path=""):
-    """Recursively list all files in a folder with their zip-relative paths.
-
-    Returns list of (relative_path, file_id). Skips subfolders themselves
-    (only their contents are included, preserving the directory structure
-    via the relative path).
-    """
-    items = []
-    token = None
-    while True:
-        params = {
-            "q": f"'{folder_id}' in parents",
-            "supportsAllDrives": "true",
-            "includeItemsFromAllDrives": "true",
-            "pageSize": "1000",
-            "fields": "nextPageToken,files(id,name,mimeType)",
-        }
-        if token:
-            params["pageToken"] = token
-        data = _drive_api("files", params)
-        if not data:
-            break
-        for f in data.get("files", []):
-            if not isinstance(f, dict):
-                continue
-            name = f.get("name") or ""
-            rel = f"{base_path}/{name}" if base_path else name
-            if f.get("mimeType") == "application/vnd.google-apps.folder":
-                items.extend(_enumerate_folder(f["id"], rel))
-            else:
-                items.append((rel, f["id"]))
-        token = data.get("nextPageToken")
-        if not token:
-            break
-    return items
-
-
-# Folder-zip build cache. Building a folder zip means downloading every
-# file in the folder (flp + backups + audio) one-by-one from Drive, which
-# takes a long time for big folders. Doing it inside the download request
-# made the user wait minutes. Instead, build in a background thread and
-# cache the finished zip on disk; downloads then stream instantly.
-# flp_id -> {"status": "building"/"ready"/"failed", "path": str, "error": str, "built_at": float}
-_folder_zip_cache = {}
-_folder_zip_lock = threading.Lock()
-_FOLDER_ZIP_TTL = 2 * 60 * 60  # keep built zips for 2 hours
-# Only one folder-zip build may run at a time. Multiple concurrent builds
-# (one per clicked FLP) multiply Drive connections and crash the box.
-_folder_zip_build_sem = threading.Semaphore(1)
-
-
-def _download_one_file(sess, rel_path, fid, tmpdir, idx):
-    """Download a single Drive file to a temp file. Returns (rel_path, tmp_path) on success.
-
-    Retries with backoff on transient SSL/connection errors (Google drops
-    connections under load; a retry usually succeeds).
-    """
-    import os as _os
-    tmp_file = _os.path.join(tmpdir, f"{idx}_{_os.path.basename(rel_path)}")
-    last_err = None
-    for attempt in range(3):
-        try:
-            dl = sess.get(
-                f"https://drive.usercontent.google.com/download?id={fid}&export=download",
-                stream=True, timeout=120, allow_redirects=True,
-            )
-            ct = dl.headers.get("Content-Type", "")
-            if "text/html" in ct:
-                dl.close()
-                return rel_path, None  # skip confirm pages / non-files
-            with open(tmp_file, "wb") as out:
-                for chunk in dl.iter_content(chunk_size=65536):
-                    if chunk:
-                        out.write(chunk)
-            dl.close()
-            return rel_path, tmp_file
-        except requests.exceptions.RequestException as e:
-            last_err = e
-            if attempt < 2:
-                time.sleep(1.5 * (attempt + 1))
-        except Exception as e:
-            last_err = e
-            break
-    logger.warning(f"Drive folder-zip: skipped {rel_path} after retries: {last_err}")
-    return rel_path, None
-
-
-def _build_folder_zip_bg(flp_id, folder_id, file_id, base_name, zip_name):
-    """Background thread: build the folder zip and cache it on disk.
-
-    Files are downloaded in parallel (the per-file Drive download is the slow
-    part), then assembled into the zip sequentially (zipping is near-instant).
-
-    A global semaphore ensures only one build runs at a time - concurrent
-    builds multiply Drive connections and can crash a small Render instance.
-    """
-    import zipfile, tempfile, os as _os, shutil
-
-    tmp_path = None
-    tmpdir = None
-    _folder_zip_build_sem.acquire()
-    try:
-        files = _enumerate_folder(folder_id)
-        if not files:
-            with _folder_zip_lock:
-                _folder_zip_cache[flp_id] = {"status": "failed", "error": "folder empty"}
-            return
-
-        # Work dir for parallel downloads
-        tmpdir = tempfile.mkdtemp(prefix=f"flpz_{flp_id}_")
-        sess = requests.Session()
-        sess.headers.update({
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                          "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-        })
-
-        # Download all files concurrently. 4 workers is a deliberate balance:
-        # enough to be fast, few enough not to trip Google's per-IP connection
-        # limits (8 caused SSL drops / anti-abuse on the Render IP).
-        downloaded = []
-        max_workers = 4
-        with ThreadPoolExecutor(max_workers=max_workers) as pool:
-            futures = {
-                pool.submit(_download_one_file, sess, rel, fid, tmpdir, i): rel
-                for i, (rel, fid) in enumerate(files)
-            }
-            for fut in as_completed(futures):
-                rel, tmp_file = fut.result()
-                if tmp_file:
-                    downloaded.append((rel, tmp_file))
-
-        if not downloaded:
-            shutil.rmtree(tmpdir, ignore_errors=True)
-            with _folder_zip_lock:
-                _folder_zip_cache[flp_id] = {"status": "failed", "error": "no files downloaded"}
-            return
-
-        # Assemble the zip (fast — ZIP_STORED, no compression)
-        tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
-        tmp_path = tmp.name
-        tmp.close()
-        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_STORED) as zf:
-            for rel, tmp_file in downloaded:
-                try:
-                    zf.write(tmp_file, arcname=rel)
-                except Exception as e:
-                    logger.warning(f"Drive folder-zip: failed to add {rel}: {e}")
-
-        # Clean up the per-file temp downloads
-        shutil.rmtree(tmpdir, ignore_errors=True)
-
-        with _folder_zip_lock:
-            _folder_zip_cache[flp_id] = {
-                "status": "ready", "path": tmp_path, "built_at": time.time(),
-            }
-        logger.info(f"Drive folder-zip built for {flp_id} ({len(downloaded)} files, parallel)")
-    except Exception as e:
-        logger.error(f"Drive folder-zip build failed for {flp_id}: {e}")
-        if tmp_path:
-            try:
-                _os.unlink(tmp_path)
-            except Exception:
-                pass
-        if tmpdir:
-            shutil.rmtree(tmpdir, ignore_errors=True)
-        with _folder_zip_lock:
-            _folder_zip_cache[flp_id] = {"status": "failed", "error": str(e)}
-    finally:
-        _folder_zip_build_sem.release()
-
-
-def _download_folder_zip(flp_id):
-    """Download the whole FLP folder (flp + backups + audio) as one zip.
-
-    Returns the cached zip if it's already built (instant). Otherwise
-    triggers a background build and returns 202 - the user retries (or
-    the page polls) until the zip is ready, then it streams instantly.
-    """
-    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
-    if not flp:
-        return jsonify({"error": "FLP not found."}), 404
-    file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
-    base_name = flp.get("filename") or flp_id
-    zip_name = f"{base_name}.zip"
-
-    # GitHub Releases backend: if configured, redirect to the pre-built zip
-    # on GitHub's CDN. Instant, no Drive, no build, no Render disk.
-    if GITHUB_REPO_FULL:
-        # Assets are uploaded as {flp_id}.zip by build_github_releases.py.
-        asset_url = (
-            f"https://github.com/{GITHUB_REPO_FULL}"
-            f"/releases/download/{GITHUB_RELEASE_TAG}/{flp_id}.zip"
-        )
-        return redirect(asset_url)
-
-    if not DRIVE_API_KEY:
-        filename = (flp.get("filename") or "flp") + ".flp"
-        return _proxy_drive_download(file_id, filename, flp_id)
-
-    folder_id = FLP_DRIVE_FOLDER_IDS.get(flp_id)
-    if not folder_id:
-        filename = (flp.get("filename") or "flp") + ".flp"
-        return _proxy_drive_download(file_id, filename, flp_id)
-
-    with _folder_zip_lock:
-        entry = _folder_zip_cache.get(flp_id)
-        # Expire stale builds
-        if entry and entry["status"] == "ready" and time.time() - entry.get("built_at", 0) > _FOLDER_ZIP_TTL:
-            try:
-                import os as _os
-                _os.unlink(entry["path"])
-            except Exception:
-                pass
-            entry = None
-            _folder_zip_cache[flp_id] = None
-
-    # Zip is ready - stream it instantly.
-    if entry and entry["status"] == "ready":
-        resp = send_file(
-            entry["path"],
-            mimetype="application/zip",
-            as_attachment=True,
-            download_name=zip_name,
-            conditional=True,
-        )
-        return resp
-
-    # Not built yet - start the build in the background and tell the user.
-    if not entry or entry["status"] == "failed":
-        with _folder_zip_lock:
-            _folder_zip_cache[flp_id] = {"status": "building"}
-        threading.Thread(
-            target=_build_folder_zip_bg,
-            args=(flp_id, folder_id, file_id, base_name, zip_name),
-            daemon=True,
-        ).start()
-        return jsonify({
-            "ok": False,
-            "status": "building",
-            "message": "Folder is being packaged. Retry in a few seconds to download.",
-        }), 202
-
-    # Already building.
-    return jsonify({
-        "ok": False,
-        "status": "building",
-        "message": "Folder is still being packaged. Retry in a few seconds to download.",
-    }), 202
-
-
-@app.route('/drive/download-folder/<flp_id>')
-def drive_download_folder(flp_id):
-    """Download the whole FLP folder (flp + backups + audio) as one zip."""
-    return _download_folder_zip(flp_id)
-
-
-def _parse_drive_confirm(html):
-    """Extract the action URL + all hidden form fields from Drive's confirm page.
-
-    Google's confirm form includes id, export, confirm, and a uuid field - the
-    uuid is required for the second request to actually return the file.
-    """
-    import re
-    from urllib.parse import urlencode
-
-    action = None
-    m = re.search(r'<form[^>]*action="([^"]+)"', html, re.IGNORECASE)
-    if m:
-        action = m.group(1).replace("&amp;", "&")
-
-    # Collect every hidden input's name=value pair from the confirm form.
-    fields = {}
-    for tag in re.finditer(r'<input[^>]*>', html, re.IGNORECASE):
-        tag_html = tag.group(0)
-        name = re.search(r'name="([^"]+)"', tag_html, re.IGNORECASE)
-        value = re.search(r'value="([^"]*)"', tag_html, re.IGNORECASE)
-        if name and value:
-            fields[name.group(1)] = value.group(1)
-
-    # Only keep the fields the confirm endpoint actually needs.
-    keep = {k: fields[k] for k in ("id", "export", "confirm", "uuid") if k in fields}
-    if not action and not keep:
-        return None
-    return {"action": action, "params": keep}
-
-_DRIVE_AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".m4a", ".flac"}
-_DRIVE_AUDIO_MAX_BYTES = 100 * 1024 * 1024  # 100 MB; larger instrumentals should use a SoundCloud link
-
-
-@app.route('/api/drive/instrumental/upload', methods=['POST'])
-def drive_instrumental_upload():
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-    if request.content_length and request.content_length > _DRIVE_AUDIO_MAX_BYTES + 1024 * 1024:
-        return jsonify({"ok": False, "error": "Audio files must be under 100 MB. For larger files, use a SoundCloud link instead."}), 413
-    flp_id = (request.form.get("flp_id") or "").strip()
-    upload = request.files.get("audio")
-    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
-    if not flp:
-        return jsonify({"ok": False, "error": "FLP not found."}), 404
-    if not upload or not upload.filename:
-        return jsonify({"ok": False, "error": "Choose an audio file first."}), 400
-    ext = os.path.splitext(secure_filename(upload.filename))[1].lower()
-    if ext not in _DRIVE_AUDIO_EXTENSIONS:
-        return jsonify({"ok": False, "error": "Use an MP3, WAV, OGG, M4A or FLAC file."}), 400
-    try:
-        stream = upload.stream
-        here = stream.tell()
-        stream.seek(0, os.SEEK_END)
-        size = stream.tell()
-        stream.seek(here)
-    except Exception:
-        size = request.content_length or 0
-    if size <= 0 or size > _DRIVE_AUDIO_MAX_BYTES:
-        return jsonify({"ok": False, "error": "Audio files must be under 100 MB. For larger files, use a SoundCloud link instead."}), 400
-    allowed, wait = _drive_action_allowed("instrumental_upload", user["uid"], cooldown=30,
-                                          burst_count=3, burst_window=60, limit=8)
-    if not allowed:
-        return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
-    safe_id = secure_filename(flp_id)
-    filename = secrets.token_hex(16) + ext
-    directory = os.path.join(flp_store.DATA_DIR, "instrumentals", safe_id)
-    try:
-        os.makedirs(directory, exist_ok=True)
-        upload.save(os.path.join(directory, filename))
-    except OSError as e:
-        logger.error("Drive instrumental upload failed: %s", e)
-        return jsonify({"ok": False, "error": "Could not store that audio file."}), 500
-    return jsonify({"ok": True, "url": f"/drive/media/instrumental/{safe_id}/{filename}"})
-
-
-@app.route('/drive/media/instrumental/<flp_id>/<filename>')
-def drive_instrumental_media(flp_id, filename):
-    safe_id = secure_filename(flp_id)
-    safe_name = secure_filename(filename)
-    if safe_id != flp_id or safe_name != filename or os.path.splitext(filename)[1].lower() not in _DRIVE_AUDIO_EXTENSIONS:
-        return jsonify({"error": "Not found."}), 404
-    directory = os.path.join(flp_store.DATA_DIR, "instrumentals", safe_id)
-    return send_from_directory(directory, filename, mimetype=mimetypes.guess_type(filename)[0] or "application/octet-stream",
-                               as_attachment=False, conditional=True, max_age=31536000)
-
-
-@app.route('/api/drive/request', methods=['POST'])
-def submit_drive_request():
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-
-    data = request.get_json(silent=True) or {}
-    flp_id = (data.get("flp_id") or "").strip()
-    kind = (data.get("kind") or "").strip()
-    value = (data.get("value") or "").strip()
-    notes = (data.get("notes") or "").strip()[:300]
-
-    if not flp_id:
-        return jsonify({"ok": False, "error": "Missing FLP."}), 400
-    if kind not in DRIVE_REQUEST_KINDS:
-        return jsonify({"ok": False, "error": "Unknown request type."}), 400
-    if not value:
-        return jsonify({"ok": False, "error": "Add something to the request."}), 400
-    value_limit = 20000 if kind == "lyrics" else 1200 if kind == "about" else 500
-    if len(value) > value_limit:
-        return jsonify({"ok": False, "error": f"That value is too long ({value_limit} chars max)."}), 400
-
-    # Moderation: slurs, malicious/off-allowlist links, and kind-specific URL checks.
-    value, why = moderation.check_request_value(kind, value, flp_id=flp_id)
-    if why:
-        return jsonify({"ok": False, "error": why}), 400
-    if notes:
-        ok, why = moderation.check_free_text(notes, "Your notes")
-        if not ok:
-            return jsonify({"ok": False, "error": why}), 400
-
-    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
-    if not flp:
-        return jsonify({"ok": False, "error": "FLP not found."}), 404
-
-    meta = DRIVE_REQUEST_KINDS[kind]
-    owner = _is_owner(user)
-
-    # Nothing to do if it already says that.
-    current = {"name": flp.get("name"), "cover": flp.get("cover"), "soundcloud": flp.get("soundcloud"),
-               "about": flp.get("about"), "lyrics": flp.get("lyrics"),
-               "instrumental": flp.get("instrumental_url")}.get(kind)
-    if (current or "").strip().lower() == value.lower():
-        return jsonify({"ok": False, "error": "It already says that."}), 400
-
-    allowed, wait = _drive_action_allowed("edit", user["uid"], cooldown=30,
-                                          burst_count=3, burst_window=30, limit=60)
-    if not allowed:
-        return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
-
-    # Direct edit: the owner anywhere, trusted contributors on any project.
-    if _can_edit_direct(user, flp):
-        rid = flp_store.add_request(flp_id, kind, value, notes, user["uid"], user["username"],
-                                    0 if owner else meta["points"])
-        if rid is None:
-            return jsonify({"ok": False, "error": "Could not save the edit."}), 500
-        flp_store.set_request_status(rid, "approved")
-        _, bonus = _apply_request({"id": rid, "flp_id": flp_id, "kind": kind, "value": value,
-                                   "user_uid": user["uid"], "points": meta["points"]},
-                                  approval_bonus=0)
-        if not owner:
-            for owner_uid in flp_store.get_owner_uids():
-                flp_store.add_notification(
-                    owner_uid, "edit", f"{user['username']} edited {flp['display_name']}",
-                    f"{meta['label'].title()}: {value[:140]}", f"/drive/{flp_id}")
-        # Ping everyone following this track that it was updated.
-        for fol in flp_store.list_flp_followers(flp_id):
-            if fol["uid"] == user["uid"]:
-                continue
-            flp_store.add_notification(
-                fol["uid"], "track", f"{flp['display_name']} was updated",
-                f"{user['username']} added {meta['label'].title()}: {value[:140]}", f"/drive/{flp_id}")
-        return jsonify({"ok": True, "applied": True, "points": bonus, "request_id": rid})
-
-    # Everyone else: queue for review. One open suggestion per field per person.
-    for r in flp_store.list_requests(status="pending", flp_id=flp_id, user_uid=user["uid"]):
-        if r.get("kind") == kind:
-            return jsonify({"ok": False, "error": "You already have a pending suggestion for that."}), 400
-
-    ip = _drive_client_ip()
-    now = time.time()
-    history = [t for t in _drive_request_history[ip] if now - t < 3600]
-    _drive_request_history[ip] = history
-    if history and now - history[-1] < DRIVE_IP_COOLDOWN_SECONDS:
-        wait = max(1, int(DRIVE_IP_COOLDOWN_SECONDS - (now - history[-1])) + 1)
-        return jsonify({"ok": False, "error": f"Slow down — try again in {wait}s."}), 429
-    if len(history) >= DRIVE_IP_HOURLY_CAP:
-        return jsonify({"ok": False, "error": "Hourly limit hit. Try again later."}), 429
-    if flp_store.request_count_today(user["uid"]) >= DRIVE_USER_DAILY_CAP:
-        return jsonify({"ok": False, "error": "Daily request limit hit. Try again tomorrow."}), 429
-
-    rid = flp_store.add_request(flp_id, kind, value, notes, user["uid"], user["username"], meta["points"])
-    if rid is None:
-        return jsonify({"ok": False, "error": "Could not save the request."}), 500
-
-    # SoundCloud auto-confirm: if the track resolves, its title matches the
-    # FLP, and (when a cutoff is set) it was uploaded before that date, apply
-    # the suggestion immediately instead of queueing it for owner review.
-    if kind == "soundcloud":
-        auto_ok, auto_reason, _auto_info = _soundcloud_autoconfirm(flp, value)
-        if auto_ok:
-            flp_store.set_request_status(rid, "approved")
-            _, bonus = _apply_request({"id": rid, "flp_id": flp_id, "kind": kind, "value": value,
-                                       "user_uid": user["uid"], "points": meta["points"]},
-                                     approval_bonus=10)
-            # Notify the owner that a suggestion was auto-confirmed (transparency).
-            for owner_uid in flp_store.get_owner_uids():
-                flp_store.add_notification(
-                    owner_uid, "autoconfirm", f"Auto-confirmed {meta['label'].title()}",
-                    f"{user['username']} on {flp['display_name']}: {value[:140]} ({auto_reason})",
-                    f"/drive/{flp_id}")
-            # Ping followers that this track was updated.
-            for fol in flp_store.list_flp_followers(flp_id):
-                if fol["uid"] == user["uid"]:
-                    continue
-                flp_store.add_notification(
-                    fol["uid"], "track", f"{flp['display_name']} was updated",
-                    f"{user['username']} added {meta['label'].title()}: {value[:140]}", f"/drive/{flp_id}")
-            _drive_request_history[ip].append(now)
-            return jsonify({"ok": True, "applied": True, "auto_confirmed": True,
-                            "points": bonus, "request_id": rid})
-
-    # In-site notification is the main channel for suggestions. We deliberately
-    # do NOT ping the Discord bot for every change request - only moderation
-    # alerts (reports, avatar flags) go there, to keep the channel quiet.
-    for owner_uid in flp_store.get_owner_uids():
-        flp_store.add_notification(
-            owner_uid, "suggestion", f"New {meta['label'].title()} suggestion",
-            f"{user['username']} on {flp['display_name']}: {value[:140]}", f"/drive/{flp_id}#suggestions")
-
-    # IQ is earned when the suggestion is approved (see drive_admin_decide).
-    _drive_request_history[ip].append(now)
-    return jsonify({"ok": True, "applied": False, "points": meta["points"], "request_id": rid})
-
-
-@app.route('/api/drive/edit', methods=['POST'])
-def submit_drive_edit_batch():
-    """Edit multiple fields (name, cover, soundcloud) in one submission.
-
-    Body: {flp_id, edits: {name: value, cover: value, soundcloud: value}}
-    For each field the user filled in:
-      - If they can edit directly (owner or trusted contributor),
-        the change is applied immediately.
-      - Otherwise it queues as a suggestion for the owner to review.
-    SoundCloud edits run through auto-confirm like single submissions.
-    """
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-
-    data = request.get_json(silent=True) or {}
-    flp_id = (data.get("flp_id") or "").strip()
-    edits = data.get("edits") or {}
-    if not flp_id:
-        return jsonify({"ok": False, "error": "Missing FLP."}), 400
-    if not isinstance(edits, dict) or not edits:
-        return jsonify({"ok": False, "error": "Nothing to save."}), 400
-
-    # Normalise: only keep valid kinds with a non-empty value.
-    cleaned = {}
-    limits = {"name": 500, "cover": 500, "soundcloud": 500, "about": 1200,
-              "lyrics": 20000, "instrumental": 500}
-    for kind, limit in limits.items():
-        val = (edits.get(kind) or "").strip()
-        if val:
-            cleaned[kind] = val[:limit]
-    if not cleaned:
-        return jsonify({"ok": False, "error": "Nothing to save."}), 400
-
-    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
-    if not flp:
-        return jsonify({"ok": False, "error": "FLP not found."}), 404
-
-    allowed, wait = _drive_action_allowed("edit", user["uid"], cooldown=30,
-                                          burst_count=3, burst_window=30, limit=60)
-    if not allowed:
-        return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
-
-    can_direct = _can_edit_direct(user, flp)
-    ip = _drive_client_ip()
-    now = time.time()
-    history = [t for t in _drive_request_history[ip] if now - t < 3600]
-    _drive_request_history[ip] = history
-    if len(history) + len(cleaned) > DRIVE_IP_HOURLY_CAP:
-        return jsonify({"ok": False, "error": "Hourly limit hit. Try again later."}), 429
-    if not can_direct and flp_store.request_count_today(user["uid"]) + len(cleaned) > DRIVE_USER_DAILY_CAP:
-        return jsonify({"ok": False, "error": "Daily request limit hit. Try again tomorrow."}), 429
-    existing_pending = {r.get("kind") for r in flp_store.list_requests(status="pending", flp_id=flp_id, user_uid=user["uid"])}
-    if not can_direct and any(kind in existing_pending for kind in cleaned):
-        return jsonify({"ok": False, "error": "You already have a pending suggestion for one of those fields."}), 400
-    for kind, value in list(cleaned.items()):
-        clean_value, why = moderation.check_request_value(kind, value, flp_id=flp_id)
-        if why:
-            return jsonify({"ok": False, "error": why}), 400
-        cleaned[kind] = clean_value
-
-    applied = []
-    queued = []
-    points_earned = 0
-
-    for kind, value in cleaned.items():
-        meta = DRIVE_REQUEST_KINDS[kind]
-        current = {"name": flp.get("name"), "cover": flp.get("cover"),
-                   "soundcloud": flp.get("soundcloud"), "about": flp.get("about"),
-                   "lyrics": flp.get("lyrics"), "instrumental": flp.get("instrumental_url")}.get(kind)
-        if (current or "").strip().lower() == value.lower():
-            continue
-
-        if can_direct:
-            rid = flp_store.add_request(flp_id, kind, value, "", user["uid"], user["username"],
-                                        0 if _is_owner(user) else meta["points"])
-            if rid is None:
-                return jsonify({"ok": False, "error": "Could not save the edit."}), 500
-            flp_store.set_request_status(rid, "approved")
-            _, bonus = _apply_request({"id": rid, "flp_id": flp_id, "kind": kind, "value": value,
-                                       "user_uid": user["uid"], "points": meta["points"]},
-                                      approval_bonus=0)
-            points_earned += bonus
-            applied.append(kind)
-        else:
-            rid = flp_store.add_request(flp_id, kind, value, "", user["uid"], user["username"], meta["points"])
-            if rid is None:
-                return jsonify({"ok": False, "error": "Could not save the request."}), 500
-            if kind == "soundcloud":
-                auto_ok, auto_reason, _ = _soundcloud_autoconfirm(flp, value)
-                if auto_ok:
-                    flp_store.set_request_status(rid, "approved")
-                    _, bonus = _apply_request({"id": rid, "flp_id": flp_id, "kind": kind, "value": value,
-                                               "user_uid": user["uid"], "points": meta["points"]},
-                                              approval_bonus=10)
-                    points_earned += bonus
-                    applied.append(kind)
-                    for owner_uid in flp_store.get_owner_uids():
-                        flp_store.add_notification(
-                            owner_uid, "autoconfirm", f"Auto-confirmed {meta['label'].title()}",
-                            f"{user['username']} on {flp['display_name']}: {value[:140]} ({auto_reason})",
-                            f"/drive/{flp_id}")
-                else:
-                    queued.append(kind)
-            else:
-                queued.append(kind)
-
-    if not applied and not queued:
-        return jsonify({"ok": True, "applied": [], "queued": [], "points": 0})
-
-    for kind in queued:
-        meta = DRIVE_REQUEST_KINDS[kind]
-        for owner_uid in flp_store.get_owner_uids():
-            flp_store.add_notification(
-                owner_uid, "suggestion", f"New {meta['label'].title()} suggestion",
-                f"{user['username']} on {flp['display_name']}", f"/drive/{flp_id}#suggestions")
-
-    # If anything was applied directly, ping the track's followers.
-    if applied:
-        labels = ", ".join(DRIVE_REQUEST_KINDS[k]["label"].title() for k in applied)
-        for fol in flp_store.list_flp_followers(flp_id):
-            if fol["uid"] == user["uid"]:
-                continue
-            flp_store.add_notification(
-                fol["uid"], "track", f"{flp['display_name']} was updated",
-                f"{user['username']} added {labels}", f"/drive/{flp_id}")
-
-    _drive_request_history[ip].append(now)
-    return jsonify({"ok": True, "applied": applied, "queued": queued, "points": points_earned})
-
-
-@app.route('/api/drive/points')
-def drive_points_route():
-    user = _current_user()
-    if not user:
-        return jsonify({"ok": True, "username": "", "points": 0, "logged_in": False})
-    return jsonify({
-        "ok": True,
-        "username": user["username"],
-        "points": user["points"],
-        "logged_in": True,
-    })
-
-
-@app.route('/api/drive/leaderboard')
-def drive_leaderboard_route():
-    return jsonify({"ok": True, "leaderboard": flp_store.get_leaderboard()})
-
-
-@app.route('/api/drive/account/register', methods=['POST'])
-def drive_register():
-    data = request.get_json(silent=True) or {}
-    username = (data.get("username") or "").strip()
-    password = (data.get("password") or "")
-    # Cloudflare Turnstile: only enforced when BOTH keys are set, so the site
-    # stays usable without it. Bots can only do damage with accounts, so the
-    # challenge runs here (and on login) rather than on every page.
-    if turnstile_enforced():
-        token = (data.get("turnstile") or "").strip()
-        if not token:
-            return jsonify({"ok": False, "error": "Complete the verification challenge first."}), 400
-        if not verify_turnstile(token, _suggestion_client_ip()):
-            # Token was sent but Cloudflare rejected it - almost always a
-            # site/secret key or domain mismatch, not a detection problem.
-            return jsonify({"ok": False, "error": "Verification failed. If it keeps happening, the captcha keys or site domain are misconfigured."}), 400
-    if OWNER_USERNAME and username.lower() == OWNER_USERNAME.lower():
-        return jsonify({"ok": False, "error": "That username is taken."}), 400
-    ok, why = moderation.check_username(username)
-    if not ok:
-        return jsonify({"ok": False, "error": why}), 400
-    user, err = flp_store.register_user(username, password)
-    if err:
-        return jsonify({"ok": False, "error": err}), 400
-    session["drive_uid"] = user["uid"]
-    # Send new accounts straight to their profile to finish setup, per the
-    # Genius-style flow (profile page is where appearance is edited).
-    return jsonify({"ok": True, "username": user["username"], "points": user["points"],
-                    "redirect": f"/drive/u/{user['username']}"})
-
-
-@app.route('/api/drive/account/login', methods=['POST'])
-def drive_login():
-    data = request.get_json(silent=True) or {}
-    username = (data.get("username") or "").strip()
-    password = (data.get("password") or "")
-    user = flp_store.verify_user(username, password)
-    if not user:
-        return jsonify({"ok": False, "error": "Wrong username or password."}), 401
-    session["drive_uid"] = user["uid"]
-    return jsonify({"ok": True, "username": user["username"], "points": user["points"]})
-
-
-@app.route('/api/drive/account/logout', methods=['POST'])
-def drive_logout():
-    session.pop("drive_uid", None)
-    return jsonify({"ok": True})
-
-
-# ----- Google Sign-In (OAuth 2.0) -----
-
-def _google_redirect_uri():
-    """Build the absolute callback URL from the current request."""
-    base = request.host_url.rstrip("/")
-    return base + "/drive/auth/google/callback"
-
-
-@app.route('/drive/auth/google')
-def drive_google_auth():
-    """Redirect to Google's OAuth consent screen."""
-    if not GOOGLE_AUTH_ENABLED:
-        return jsonify({"ok": False, "error": "Google sign-in is not configured on the server."}), 503
-    # Bots must clear the same challenge as register/login - the token is
-    # appended to the link by the auth modal (window.__renderTurnstile).
-    if turnstile_enforced():
-        token = (request.args.get("turnstile") or "").strip()
-        if not token or not verify_turnstile(token, _suggestion_client_ip()):
-            return redirect("/drive?auth_error=captcha", 302)
-    state = secrets.token_urlsafe(24)
-    session["google_oauth_state"] = state
-    params = {
-        "client_id": GOOGLE_CLIENT_ID,
-        "redirect_uri": _google_redirect_uri(),
-        "response_type": "code",
-        "scope": GOOGLE_AUTH_SCOPE,
-        "state": state,
-        "access_type": "online",
-        "prompt": "select_account",
-    }
-    return redirect("https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params), 302)
-
-
-@app.route('/drive/auth/google/callback')
-def drive_google_auth_callback():
-    """Handle Google's redirect back: exchange code, fetch profile, sign in."""
-    if not GOOGLE_AUTH_ENABLED:
-        return jsonify({"ok": False, "error": "Google sign-in is not configured on the server."}), 503
-    error = request.args.get("error")
-    if error:
-        return redirect("/drive?auth_error=" + urlencode({"error": error}), 302)
-    code = request.args.get("code", "")
-    state = request.args.get("state", "")
-    expected_state = session.pop("google_oauth_state", None)
-    if not code or not state or not expected_state or state != expected_state:
-        return redirect("/drive?auth_error=" + urlencode({"error": "State mismatch. Please try again."}), 302)
-
-    # Exchange the code for an access token.
-    try:
-        token_r = requests.post(
-            "https://oauth2.googleapis.com/token",
-            data={
-                "code": code,
-                "client_id": GOOGLE_CLIENT_ID,
-                "client_secret": GOOGLE_CLIENT_SECRET,
-                "redirect_uri": _google_redirect_uri(),
-                "grant_type": "authorization_code",
-            },
-            timeout=10,
-        )
-        if token_r.status_code != 200:
-            return redirect("/drive?auth_error=" + urlencode({"error": "Google token exchange failed."}), 302)
-        token_j = token_r.json()
-        access_token = token_j.get("access_token")
-        if not access_token:
-            return redirect("/drive?auth_error=" + urlencode({"error": "No access token returned."}), 302)
-        # Fetch the user's profile.
-        profile_r = requests.get(
-            "https://www.googleapis.com/oauth2/v3/userinfo",
-            headers={"Authorization": f"Bearer {access_token}"},
-            timeout=10,
-        )
-        if profile_r.status_code != 200:
-            return redirect("/drive?auth_error=" + urlencode({"error": "Could not load Google profile."}), 302)
-        profile = profile_r.json()
-    except requests.RequestException:
-        return redirect("/drive?auth_error=" + urlencode({"error": "Network error during Google sign-in."}), 302)
-
-    google_id = profile.get("sub")
-    email = (profile.get("email") or "").strip().lower()
-    if not google_id:
-        return redirect("/drive?auth_error=" + urlencode({"error": "Google account has no ID."}), 302)
-
-    # If this Google account is already linked, sign in directly.
-    existing = flp_store.get_user_by_google_id(google_id)
-    if existing:
-        session["drive_uid"] = existing["uid"]
-        if email:
-            flp_store.update_profile(existing["uid"], {"email": email, "email_verified": True})
-        return redirect("/drive", 302)
-
-    # Otherwise, link to an existing account by email, or auto-create one.
-    linked = None
-    if email:
-        linked = flp_store.get_user_by_username(email.split("@")[0]) or _find_user_by_email(email)
-    if linked:
-        if not flp_store.link_google_id(linked["uid"], google_id):
-            return redirect("/drive?auth_error=" + urlencode({"error": "That Google account is already linked to another user."}), 302)
-        # Google proved the email - mark it verified.
-        if email:
-            flp_store.update_profile(linked["uid"], {"email": email, "email_verified": True})
-        session["drive_uid"] = linked["uid"]
-        return redirect("/drive", 302)
-
-    # Auto-create an account. Username derived from the Google name (falling
-    # back to email/id), and the Google display name + email are stored so the
-    # profile isn't just the raw email local-part.
-    g_name = (profile.get("name") or profile.get("given_name") or "").strip()
-    base_name = re.sub(r"[^A-Za-z0-9._-]", "", g_name)[:24] if g_name else ""
-    if not base_name:
-        base_name = re.sub(r"[^A-Za-z0-9._-]", "", email.split("@")[0])[:24] if email else ("g" + google_id[-8:])
-    if not base_name:
-        base_name = "user" + google_id[-6:]
-    username = base_name
-    n = 1
-    while True:
-        if not flp_store.get_user_by_username(username):
-            break
-        n += 1
-        suffix = str(n) if n < 100 else google_id[-3:] + str(n)
-        username = (base_name + suffix)[:24]
-    ok, why = moderation.check_username(username)
-    if not ok:
-        return redirect("/drive?auth_error=" + urlencode({"error": why}), 302)
-    user, err = flp_store.register_user(username, secrets.token_urlsafe(20))
-    if err or not user:
-        return redirect("/drive?auth_error=" + urlencode({"error": err or "Could not create account."}), 302)
-    flp_store.link_google_id(user["uid"], google_id)
-    # Store the Google display name + email privately (email is never shown publicly).
-    prof_fields = {}
-    if g_name:
-        prof_fields["display_name"] = g_name
-    if email:
-        prof_fields["email"] = email
-        prof_fields["email_verified"] = True   # Google already verified it
-    if prof_fields:
-        flp_store.update_profile(user["uid"], prof_fields)
-    session["drive_uid"] = user["uid"]
-    return redirect("/drive", 302)
-
-
-def _find_user_by_email(email):
-    """Best-effort: find a user by stored email (profile links dict)."""
-    if not email:
-        return None
-    email_l = email.lower()
-    for u in flp_store.get_leaderboard(limit=100000):
-        pass  # leaderboard doesn't carry emails; email linking is best-effort
-    return None
-
-
-_profile_edit_history = defaultdict(list)
-
-
-def _profile_rate_ok(uid, limit=50, window=3600):
-    now = time.time()
-    hist = [t for t in _profile_edit_history[uid] if now - t < window]
-    if len(hist) >= limit:
-        _profile_edit_history[uid] = hist
+# brand: blocks look-alikes and anything containing it.  exact: only the name itself.
+_DEFAULT_BRAND = ["wifiskeleton", "wifiskel", "vadrifts", "skelarchive", "skeletonarchive"]
+# "skkeletonn" is exact-only: after look-alike folding it equals the everyday word
+# "skeleton", and we don't want to block "skeletonfan99". (Exact still stops
+# "skeleton", "sk3leton", "skkeletonnn" and friends.)
+_DEFAULT_EXACT = ["skkeletonn", "admin", "administrator", "moderator", "mod", "staff",
+                  "owner", "support", "system", "official", "root"]
+
+_CONFUSABLE = str.maketrans({"l": "i", "1": "i", "!": "i", "|": "i", "0": "o", "3": "e",
+                             "4": "a", "@": "a", "5": "s", "$": "s", "7": "t", "+": "t",
+                             "6": "g", "9": "g", "8": "b", "q": "g", "y": "i"})
+
+
+def _canon(name):
+    """Collapse look-alikes so 'W1fi_Skel3ton' and 'wifiskeleton' compare equal."""
+    s = _INVISIBLE.sub("", name or "")
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+    s = s.replace("rn", "m").replace("vv", "w")
+    s = s.translate(_CONFUSABLE)
+    s = re.sub(r"[^a-z0-9]", "", s)
+    return re.sub(r"(.)\1+", r"\1", s)
+
+
+def _edit_distance_le1(a, b):
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
         return False
-    hist.append(now)
-    _profile_edit_history[uid] = hist
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) <= 1
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    i = j = diff = 0
+    while i < len(short) and j < len(long_):
+        if short[i] != long_[j]:
+            diff += 1
+            if diff > 1:
+                return False
+            j += 1
+        else:
+            i += 1
+            j += 1
     return True
 
 
-@app.route('/api/drive/profile', methods=['POST'])
-def drive_profile_save():
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-    if not _profile_rate_ok(user["uid"]):
-        return jsonify({"ok": False, "error": "Slow down. Try again later."}), 429
-    data = request.get_json(silent=True) or {}
-    owner = _is_owner(user)
-    fields = {}
-
-    if "display_name" in data:
-        name = re.sub(r"\s+", " ", (data.get("display_name") or "")).strip()
-        if name:
-            ok, why = moderation.check_display_name(name)
-            if not ok:
-                return jsonify({"ok": False, "error": why}), 400
-            if not owner:
-                if moderation.names_clash(name, OWNER_USERNAME or "\0"):
-                    return jsonify({"ok": False, "error": "That name is reserved. Pick something that's yours."}), 400
-                for r in flp_store.get_leaderboard(limit=100000):
-                    if r["username"].lower() != user["username"].lower() and (
-                            moderation.names_clash(name, r["username"]) or
-                            (r.get("display_name") and moderation.names_clash(name, r["display_name"]))):
-                        return jsonify({"ok": False, "error": "That name is too close to another account's."}), 400
-        fields["display_name"] = name
-
-    if "bio" in data:
-        bio = (data.get("bio") or "").strip()
-        ok, why = moderation.check_bio(bio)
-        if not ok:
-            return jsonify({"ok": False, "error": why}), 400
-        fields["bio"] = bio
-
-    if "links" in data:
-        if not isinstance(data["links"], dict):
-            return jsonify({"ok": False, "error": "Bad links."}), 400
-        clean, why = moderation.check_links_dict(data["links"], is_owner=owner)
-        if why:
-            return jsonify({"ok": False, "error": why}), 400
-        fields["links"] = clean
-
-    if "email" in data:
-        email = (data.get("email") or "").strip().lower()[:120]
-        if email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
-            return jsonify({"ok": False, "error": "That email doesn't look right."}), 400
-        fields["email"] = email
-
-    if data.get("done"):
-        fields["profile_done"] = True
-
-    if not fields:
-        return jsonify({"ok": False, "error": "Nothing to save."}), 400
-    if not flp_store.update_profile(user["uid"], fields):
-        return jsonify({"ok": False, "error": "Could not save your profile."}), 500
-    return jsonify({"ok": True})
-
-
-@app.route('/api/drive/profile/avatar', methods=['POST'])
-def drive_profile_avatar():
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-    if not _profile_rate_ok(user["uid"], limit=20):
-        return jsonify({"ok": False, "error": "Slow down. Try again later."}), 429
-    if request.form.get("remove"):
-        flp_store.set_avatar(user["uid"], None)
-        return jsonify({"ok": True, "avatar_url": ""})
-    f = request.files.get("avatar")
-    if not f:
-        return jsonify({"ok": False, "error": "Choose an image first."}), 400
-    raw = f.read(avatar_tools.MAX_UPLOAD_BYTES + 1)
-    data, why = avatar_tools.process_avatar(raw)
-    if why:
-        return jsonify({"ok": False, "error": why}), 400
-    if not flp_store.set_avatar(user["uid"], data):
-        return jsonify({"ok": False, "error": "Could not save the image."}), 500
-    # First-pass content moderation: auto-flag NSFW/gore avatars (NSFWJS +
-    # Sightengine when keys are set, skin-tone heuristic fallback).
-    flagged, flag_reason = moderation.check_avatar_moderation(raw)
-    flp_store.flag_avatar(user["uid"], flagged, flag_reason if flagged else "")
-    # Auto-approve clean avatars so they show immediately; only flagged ones
-    # stay hidden until the owner clears the flag.
-    flp_store.update_profile(user["uid"], {"avatar_approved": not flagged})
-    prof = flp_store.get_profile(user["uid"])
-    return jsonify({"ok": True, "avatar_url": _avatar_url(user["username"], prof["avatar_v"]),
-                    "auto_flagged": flagged, "pending_review": flagged})
-
-
-@app.route('/api/drive/admin/profile/reset', methods=['POST'])
-def drive_admin_profile_reset():
-    """Owner moderation: wipe someone's display name, bio, links and picture."""
-    if not _is_owner(_current_user()):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-    data = request.get_json(silent=True) or {}
-    target = flp_store.get_user_by_username(data.get("username") or "")
-    if not target:
-        return jsonify({"ok": False, "error": "User not found."}), 404
-    if target.get("role") == "owner":
-        return jsonify({"ok": False, "error": "That's you."}), 400
-    flp_store.reset_profile(target["uid"])
-    flp_store.add_notification(target["uid"], "moderation", "Your profile was reset",
-                               "Your display name, bio, links and picture were removed by the owner.",
-                               f"/drive/u/{target['username']}")
-    return jsonify({"ok": True})
-
-
-@app.route('/api/drive/admin/user/delete', methods=['POST'])
-def drive_admin_user_delete():
-    """Owner moderation: delete a user account and all its data."""
-    if not _is_owner(_current_user()):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-    data = request.get_json(silent=True) or {}
-    target = flp_store.get_user_by_username(data.get("username") or "")
-    if not target:
-        return jsonify({"ok": False, "error": "User not found."}), 404
-    if target.get("role") == "owner":
-        return jsonify({"ok": False, "error": "Owner accounts can't be deleted."}), 400
-    if not flp_store.delete_user(target["uid"]):
-        return jsonify({"ok": False, "error": "Could not delete user."}), 500
-    return jsonify({"ok": True})
-
-
-@app.route('/api/drive/admin/user/verify', methods=['POST'])
-def drive_admin_user_verify():
-    """Owner moderation: manually verify or unverify a user's account."""
-    if not _is_owner(_current_user()):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-    data = request.get_json(silent=True) or {}
-    target = flp_store.get_user_by_username(data.get("username") or "")
-    if not target:
-        return jsonify({"ok": False, "error": "User not found."}), 404
-    flag = bool(data.get("verified", True))
-    flp_store.update_profile(target["uid"], {"verified": flag})
-    return jsonify({"ok": True, "verified": flag})
-
-
-@app.route('/api/drive/track/verify', methods=['POST'])
-def drive_track_verify():
-    """Owner locks a track: once verified, only the owner can edit it.
-    Non-owners can still submit suggestions, but they queue for owner review."""
-    if not _is_owner(_current_user()):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-    data = request.get_json(silent=True) or {}
-    flp_id = (data.get("flp_id") or "").strip()
-    if not flp_id:
-        return jsonify({"ok": False, "error": "Missing FLP."}), 400
-    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
-    if not flp:
-        return jsonify({"ok": False, "error": "FLP not found."}), 404
-    flag = bool(data.get("verified", True))
-    flp_store.save_override(flp_id, {"verified": flag})
-    return jsonify({"ok": True, "verified": flag})
-
-
-@app.route('/api/drive/sizes')
-def drive_sizes():
-    """Per-FLP folder sizes, sourced from GitHub release asset sizes when
-    GITHUB_REPO_FULL is configured. Returns {flp_id: size_in_bytes}."""
-    out = {}
-    repo = (os.environ.get("GITHUB_REPO_FULL") or "").strip()
-    token = (os.environ.get("GITHUB_TOKEN") or "").strip()
-    tag = (os.environ.get("GITHUB_RELEASE_TAG") or "flp-zips").strip()
-    if not repo:
-        return jsonify({"ok": True, "sizes": out})
-    try:
-        headers = {"Accept": "application/vnd.github+json"}
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
-        r = requests.get(url, headers=headers, timeout=15)
-        if r.status_code == 200:
-            for asset in (r.json().get("assets") or []):
-                name = asset.get("name") or ""
-                if name.endswith(".zip"):
-                    out[name[:-4]] = int(asset.get("size") or 0)
-    except Exception as e:
-        logger.warning(f"drive_sizes: GitHub fetch failed: {e}")
-    return jsonify({"ok": True, "sizes": out})
-
-
-@app.route('/api/drive/notifications')
-def drive_notifications_route():
-    user = _current_user()
-    if not user:
-        return jsonify({"ok": True, "logged_in": False, "unread": 0, "items": []})
-    items = [{
-        "id": n["id"], "kind": n["kind"], "title": n["title"], "body": n["body"] or "",
-        "link": n["link"] or "", "read": bool(n["read"]),
-        "when": _fmt_date(n["created_at"], "%b %d, %H:%M"),
-    } for n in flp_store.list_notifications(user["uid"], 30)]
-    return jsonify({"ok": True, "logged_in": True, "unread": flp_store.count_unread(user["uid"]), "items": items})
-
-
-@app.route('/api/drive/notifications/read', methods=['POST'])
-def drive_notifications_read_route():
-    user = _current_user()
-    if not user:
-        return jsonify({"ok": False, "error": "Log in first."}), 401
-    flp_store.mark_notifications_read(user["uid"])
-    return jsonify({"ok": True})
+def is_impersonation(name, owner_name=None):
+    """True if `name` is, contains, or closely imitates a protected name."""
+    if owner_name and (name or "").strip().lower() == owner_name.strip().lower():
+        return False
+    c = _canon(name)
+    if not c:
+        return False
+    brands = {_canon(b) for b in _DEFAULT_BRAND + _csv_env("PROTECTED_NAMES")}
+    for b in brands:
+        if not b:
+            continue
+        if b in c:
+            return True
+        if len(b) >= 7 and any(_edit_distance_le1(c[i:i + len(b)], b)
+                               for i in range(max(1, len(c) - len(b) + 2))):
+            return True
+    return c in {_canon(e) for e in _DEFAULT_EXACT}
 
 
 # --------------------------------------------------------------------------
-# Comments
+# Public checks. Each returns (ok, error_message_or_None).
 # --------------------------------------------------------------------------
 
-@app.route('/api/drive/comments')
-def drive_comments_route():
-    flp_id = (request.args.get("flp_id") or "").strip()
-    if not flp_id:
-        return jsonify({"ok": False, "error": "Missing FLP."}), 400
-    user = _current_user()
-    items = []
-    for c in flp_store.list_comments(flp_id, limit=200):
-        items.append({
-            "id": c["id"], "body": c["body"], "username": c.get("username") or "anonymous",
-            "when": _fmt_date(c.get("created_at"), "%b %d, %Y"),
-            "mine": bool(user and user["uid"] == c.get("user_uid")),
-            "can_delete": bool(user and (user["uid"] == c.get("user_uid") or _is_owner(user))),
-        })
-    return jsonify({"ok": True, "comments": items, "count": len(items)})
+def check_username(name, owner_name=None):
+    owner_name = owner_name or os.environ.get("OWNER_USERNAME")
+    if has_slur(name, strict=True):
+        return False, "That username isn't allowed."
+    if is_impersonation(name, owner_name):
+        return False, "That name is reserved. Pick something that's yours."
+    return True, None
 
 
-@app.route('/api/drive/users/suggest')
-def drive_user_suggest():
-    query = (request.args.get("q") or "").strip().lower()[:24]
-    if len(query) < 1:
-        return jsonify({"ok": True, "items": []})
-    matches = [u for u in flp_store.get_leaderboard(limit=1000)
-               if u.get("username", "").lower().startswith(query)]
-    matches.sort(key=lambda u: u["username"].lower())
-    return jsonify({"ok": True, "items": [
-        {"username": u["username"], "name": u.get("display_name") or u["username"],
-         "avatar": _avatar_url(u["username"], u.get("avatar_v"))}
-        for u in matches[:8]
-    ]})
-
-
-@app.route('/api/drive/comments', methods=['POST'])
-def drive_comment_add():
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-    data = request.get_json(silent=True) or {}
-    flp_id = (data.get("flp_id") or "").strip()
-    body = (data.get("body") or "").strip()
-    if not flp_id:
-        return jsonify({"ok": False, "error": "Missing FLP."}), 400
-    if not body:
-        return jsonify({"ok": False, "error": "Write something."}), 400
-    if len(body) > 1000:
-        return jsonify({"ok": False, "error": "Comments are 1000 characters max."}), 400
-    ok, why = moderation.check_free_text(body, "Your comment")
+def check_display_name(text, owner_name=None):
+    text = re.sub(r"\s+", " ", (text or "")).strip()
+    if not text:
+        return False, "Display name can't be empty."
+    if len(text) > 32:
+        return False, "Display names are 32 characters max."
+    if any(unicodedata.category(c).startswith("C") for c in text):
+        return False, "Display name has characters that aren't allowed."
+    if has_slur(text, strict=True):
+        return False, "That display name isn't allowed."
+    ok, why = check_links(text, allow_links=False)
     if not ok:
-        return jsonify({"ok": False, "error": why}), 400
-    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
-    if not flp:
-        return jsonify({"ok": False, "error": "FLP not found."}), 404
-    allowed, wait = _drive_action_allowed("comment", user["uid"], cooldown=20,
-                                          burst_count=4, burst_window=30, limit=20)
-    if not allowed:
-        return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
-    cid = flp_store.add_comment(flp_id, user["uid"], user["username"], body)
-    if cid is None:
-        return jsonify({"ok": False, "error": "Could not post the comment."}), 500
-    notified = set()
-    for match in list(re.finditer(r"(?<![A-Za-z0-9_.-])@([A-Za-z0-9_.-]{3,24})", body))[:5]:
-        mentioned = flp_store.get_user_by_username(match.group(1))
-        if not mentioned:
-            mentioned = flp_store.get_user_by_username(match.group(1).rstrip(".,!?;:"))
-        if not mentioned or mentioned["uid"] == user["uid"] or mentioned["uid"] in notified:
-            continue
-        notified.add(mentioned["uid"])
-        flp_store.add_notification(
-            mentioned["uid"], "mention", f"{user['username']} mentioned you",
-            f"On {flp['display_name']}: {body[:180]}", f"/drive/{flp_id}#comment-{cid}")
-    return jsonify({"ok": True, "id": cid, "when": _fmt_date(datetime.utcnow().isoformat(), "%b %d, %Y")})
-
-
-@app.route('/api/drive/comments/<int:cid>/delete', methods=['POST'])
-def drive_comment_delete(cid):
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-    is_owner = _is_owner(user)
-    if not flp_store.delete_comment(cid, user["uid"], is_owner=is_owner):
-        return jsonify({"ok": False, "error": "Not allowed."}), 403
-    return jsonify({"ok": True})
-
-
-# --------------------------------------------------------------------------
-# Follows (tracks + users)
-# --------------------------------------------------------------------------
-
-@app.route('/api/drive/follow', methods=['POST'])
-def drive_follow_toggle():
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-    data = request.get_json(silent=True) or {}
-    target_type = (data.get("target_type") or "").strip()
-    target_id = (data.get("target_id") or "").strip()
-    if target_type not in ("flp", "user"):
-        return jsonify({"ok": False, "error": "Bad target."}), 400
-    if not target_id:
-        return jsonify({"ok": False, "error": "Bad target."}), 400
-    if target_type == "flp" and not get_flp_by_id(flps_data, target_id, flp_store.get_overrides(), flp_store.get_drive_file_ids()):
-        return jsonify({"ok": False, "error": "FLP not found."}), 404
-    if target_type == "user" and not flp_store.get_user_by_username(target_id):
-        return jsonify({"ok": False, "error": "User not found."}), 404
-    if target_id.lower() == user["username"].lower() and target_type == "user":
-        return jsonify({"ok": False, "error": "You can't follow yourself."}), 400
-    allowed, wait = _drive_action_allowed("follow", user["uid"], cooldown=20,
-                                          burst_count=8, burst_window=20, limit=120)
-    if not allowed:
-        return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
-    now_following = flp_store.toggle_follow(user["uid"], target_type, target_id)
-    if now_following is None:
-        return jsonify({"ok": False, "error": "Could not update follow."}), 500
-    return jsonify({"ok": True, "following": now_following,
-                    "count": flp_store.follow_count(target_type, target_id)})
-
-
-# --------------------------------------------------------------------------
-# Changelog (per-FLP "what changed" feed)
-# --------------------------------------------------------------------------
-
-@app.route('/api/drive/changelog')
-def drive_changelog_route():
-    flp_id = (request.args.get("flp_id") or "").strip()
-    if not flp_id:
-        return jsonify({"ok": False, "error": "Missing FLP."}), 400
-    items = []
-    for c in flp_store.list_changelog(flp_id, limit=50):
-        items.append({
-            "id": c["id"], "kind": c["kind"], "detail": c.get("detail") or "",
-            "username": c.get("username") or "anonymous",
-            "when": _fmt_date(c.get("created_at"), "%b %d, %Y"),
-        })
-    return jsonify({"ok": True, "changelog": items})
-
-
-# --------------------------------------------------------------------------
-# Hover tooltips: a user's card (bio, links, rank) for any page
-# --------------------------------------------------------------------------
-
-@app.route('/api/drive/usercard/<username>')
-def drive_usercard(username):
-    target = flp_store.get_user_by_username(username)
-    if not target:
-        return jsonify({"ok": False, "error": "User not found."}), 404
-    target = _with_profile(target)
-    links = [{"platform": k, "label": moderation.PROFILE_PLATFORMS[k][0], "url": v}
-             for k, v in target.get("links", {}).items() if k in moderation.PROFILE_PLATFORMS]
-    return jsonify({
-        "ok": True,
-        "username": target["username"],
-        "shown_name": target["shown_name"],
-        "bio": target.get("bio") or "",
-        "links": links,
-        "rank": rank_info(target["points"])["name"],
-        "points": target["points"],
-        "avatar_url": target.get("avatar_url") or "",
-        "discord_username": target.get("discord_username") or "",
-        "discord_linked": bool(target.get("discord_id")),
-        "discord_review": bool(target.get("discord_review")),
-        "discord_verified": bool(target.get("discord_verified")),
-        "totp_verified": bool(target.get("totp_verified")),
-        "verified": bool(target.get("verified")),
-        "is_owner": _is_owner(target),
-    })
-
-
-# --------------------------------------------------------------------------
-# Discord identity linking and allowlisted verification
-# --------------------------------------------------------------------------
-
-def _discord_redirect_uri():
-    return DISCORD_OAUTH_REDIRECT_URI
-
-
-@app.route('/drive/auth/discord')
-def drive_discord_auth():
-    user = _current_user()
-    if not user:
-        return redirect("/drive?auth=login", 302)
-    if not DISCORD_OAUTH_ENABLED:
-        return redirect(f"/drive/u/{user['username']}?discord=unconfigured", 302)
-    state = secrets.token_urlsafe(32)
-    session["discord_oauth_state"] = state
-    session["discord_oauth_uid"] = user["uid"]
-    params = {"client_id": DISCORD_OAUTH_CLIENT_ID, "redirect_uri": _discord_redirect_uri(),
-              "response_type": "code", "scope": "identify", "state": state, "prompt": "consent"}
-    return redirect("https://discord.com/oauth2/authorize?" + urlencode(params), 302)
-
-
-@app.route('/drive/auth/discord/callback')
-def drive_discord_auth_callback():
-    state = request.args.get("state", "")
-    expected = session.pop("discord_oauth_state", None)
-    uid = session.pop("discord_oauth_uid", None)
-    if request.args.get("error"):
-        return redirect("/drive?auth_error=discord_cancelled", 302)
-    if not DISCORD_OAUTH_ENABLED or not uid or not state or state != expected or not request.args.get("code"):
-        return redirect("/drive?auth_error=discord_state", 302)
-    user = flp_store.get_user(uid)
-    if not user:
-        return redirect("/drive?auth_error=discord_account", 302)
-    try:
-        token_r = requests.post("https://discord.com/api/oauth2/token", data={
-            "client_id": DISCORD_OAUTH_CLIENT_ID, "client_secret": DISCORD_OAUTH_CLIENT_SECRET,
-            "grant_type": "authorization_code", "code": request.args["code"],
-            "redirect_uri": _discord_redirect_uri(),
-        }, headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=10)
-        if token_r.status_code != 200:
-            # Surface Discord's actual error so it isn't silently swallowed.
-            logger.error("Discord token exchange failed: %s %s", token_r.status_code, token_r.text)
-            raise ValueError(f"Discord token exchange failed: {token_r.text}")
-        access_token = token_r.json().get("access_token")
-        profile_r = requests.get("https://discord.com/api/users/@me",
-                                headers={"Authorization": f"Bearer {access_token}"}, timeout=10)
-        if profile_r.status_code != 200:
-            logger.error("Discord identity read failed: %s %s", profile_r.status_code, profile_r.text)
-            raise ValueError("Could not read Discord identity")
-        discord_profile = profile_r.json()
-    except (requests.RequestException, ValueError, TypeError) as exc:
-        logger.error("Discord OAuth callback error: %s", exc)
-        return redirect(f"/drive/u/{user['username']}?discord=failed", 302)
-
-    discord_id = str(discord_profile.get("id") or "")
-    discord_name = str(discord_profile.get("global_name") or discord_profile.get("username") or "").strip()[:100]
-    if not discord_id.isdigit() or not discord_name:
-        return redirect(f"/drive/u/{user['username']}?discord=failed", 302)
-    previous = flp_store.get_profile(uid)
-    old_id, old_name = previous.get("discord_id") or "", previous.get("discord_username") or ""
-    other_user = flp_store.get_user_by_discord_id(discord_id)
-    collision = other_user and other_user["uid"] != uid
-    changed_id = bool(old_id and old_id != discord_id)
-    changed_name = bool(old_id == discord_id and old_name and old_name.casefold() != discord_name.casefold())
-    if collision or changed_id:
-        # Do not transfer a badge or overwrite the established identity. Keep
-        # the old link and ask the owner to review this claim.
-        flp_store.update_profile(uid, {"discord_review": True})
-        why = "Discord account already linked to another Drive profile" if collision else "Previously linked Discord account changed"
-        if collision:
-            flp_store.update_profile(other_user["uid"], {"discord_review": True})
-            flp_store.add_notification(other_user["uid"], "verification", "Discord claim needs review",
-                                       f"Another Drive account tried to claim your linked Discord identity ({discord_name}). Your badge is paused while the owner checks it.",
-                                       f"/drive/u/{other_user['username']}")
-        for owner_uid in flp_store.get_owner_uids():
-            flp_store.add_notification(owner_uid, "verification", "Discord identity needs review",
-                                       f"{user.get('username')} attempted to link {discord_name} ({discord_id}): {why}.",
-                                       f"/drive/u/{user.get('username')}")
-        _notify_discord_moderation("Discord identity needs review",
-                                   f"**{user.get('username')}** attempted to link `{discord_name}` (`{discord_id}`): {why}.")
-        return redirect(f"/drive/u/{user['username']}?discord=review", 302)
-
-    # A name change alone shouldn't block verification when the Discord ID
-    # is already on the verified allowlist — the ID is the immutable identity.
-    # Only flag for review if the ID isn't verified (potential account change).
-    review = bool(previous.get("discord_review") or (changed_name and discord_id not in DISCORD_VERIFIED_USER_IDS))
-    flp_store.update_profile(uid, {"discord_id": discord_id, "discord_username": discord_name,
-                                   "discord_review": review})
-    if changed_name:
-        for owner_uid in flp_store.get_owner_uids():
-            flp_store.add_notification(owner_uid, "verification", "Discord username changed",
-                                       f"{user.get('username')}'s linked Discord display name changed from {old_name} to {discord_name}; badge paused pending review.",
-                                       f"/drive/u/{user.get('username')}")
-        _notify_discord_moderation("Discord username changed",
-                                   f"**{user.get('username')}**: `{old_name}` → `{discord_name}` (`{discord_id}`). Review before restoring verification.")
-    return redirect(f"/drive/u/{user['username']}?discord={'review' if review else 'linked'}", 302)
-
-
-# --------------------------------------------------------------------------
-# 2-step verification (authenticator app / TOTP) - free, no external service
-# --------------------------------------------------------------------------
-
-@app.route('/api/drive/verify/status')
-def drive_verify_status():
-    user = _current_user()
-    if not user:
-        return jsonify({"ok": True, "logged_in": False, "verified": False, "has_secret": False})
-    return jsonify({"ok": True, "logged_in": True, "verified": bool(user.get("totp_verified")),
-                    "has_secret": bool(user.get("totp_secret"))})
-
-
-@app.route('/api/drive/verify/setup', methods=['POST'])
-def drive_verify_setup():
-    """Generate a TOTP secret + otpauth URI for the user to enter into their
-    authenticator app. Does not verify yet - they must confirm a code."""
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-    secret = _totp_new_secret()
-    flp_store.update_profile(user["uid"], {"totp_secret": secret, "totp_verified": False})
-    uri = _totp_otpauth_uri(secret, user["username"])
-    return jsonify({"ok": True, "secret": secret, "otpauth_uri": uri})
-
-
-@app.route('/api/drive/verify/confirm', methods=['POST'])
-def drive_verify_confirm():
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-    data = request.get_json(silent=True) or {}
-    code = (data.get("code") or "").strip()
-    if not code:
-        return jsonify({"ok": False, "error": "Enter the 6-digit code."}), 400
-    secret = user.get("totp_secret")
-    if not secret:
-        return jsonify({"ok": False, "error": "Set up authenticator first."}), 400
-    if not _totp_verify(secret, code):
-        return jsonify({"ok": False, "error": "That code didn't work. Check your authenticator and try again."}), 400
-    flp_store.update_profile(user["uid"], {"totp_verified": True})
-    return jsonify({"ok": True, "verified": True})
-
-
-@app.route('/api/drive/verify/reset', methods=['POST'])
-def drive_verify_reset():
-    """Clear the authenticator setup so the user can re-enroll."""
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-    flp_store.update_profile(user["uid"], {"totp_secret": "", "totp_verified": False})
-    return jsonify({"ok": True})
-
-
-# --------------------------------------------------------------------------
-# Email verification (2-step) via Resend, with a UI fallback if not configured
-# --------------------------------------------------------------------------
-
-@app.route('/api/drive/email/send', methods=['POST'])
-def drive_email_send():
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-    data = request.get_json(silent=True) or {}
-    email = (data.get("email") or "").strip().lower()[:120]
-    if not email:
-        return jsonify({"ok": False, "error": "Enter an email."}), 400
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
-        return jsonify({"ok": False, "error": "That email doesn't look right."}), 400
-    code = f"{random.randint(0, 999999):06d}"
-    _email_verify_codes[user["uid"]] = (code, email, time.time() + 15 * 60)
-    sent, err = _send_email(
-        email, "Your Vadrifts verification code",
-        f"<div style='font-family:sans-serif'><p>Your Vadrifts verification code is:</p>"
-        f"<p style='font-size:28px;font-weight:700;letter-spacing:.3em'>{code}</p>"
-        f"<p style='color:#666'>It expires in 15 minutes.</p></div>")
-    if sent:
-        return jsonify({"ok": True, "sent": True})
-    # Email sending isn't configured, or Resend rejected/failed the send.
-    # We deliberately do NOT return the code: showing it in the UI defeats
-    # the purpose of verification (it proves nothing if anyone can read the
-    # code from the page). Surface the real reason instead so the user knows
-    # to fix the sender config / use a deliverable address.
-    logger.warning(f"drive_email_send: email send failed for {user['username']}: {err}")
-    if err == "no_resend":
-        return jsonify({"ok": False, "sent": False,
-                        "error": "Email sending isn't configured on this server. Set RESEND_API_KEY and a verified sending domain to enable verification."}), 503
-    hint = " Check that RESEND_API_KEY is valid and that your sender address is verified (the default onboarding@resend.dev only delivers in sandbox mode - add a sending domain in Resend for real delivery)."
-    return jsonify({"ok": False, "sent": False,
-                    "error": "Email send failed - " + (err or "resend rejected it") + hint}), 502
-
-
-@app.route('/api/drive/email/confirm', methods=['POST'])
-def drive_email_confirm():
-    user, err_resp, err_status = _login_required_api()
-    if err_resp:
-        return err_resp, err_status
-    data = request.get_json(silent=True) or {}
-    code = (data.get("code") or "").strip()
-    entry = _email_verify_codes.get(user["uid"])
-    if not entry:
-        return jsonify({"ok": False, "error": "Request a new code first."}), 400
-    stored, email, expiry = entry
-    if time.time() > expiry:
-        _email_verify_codes.pop(user["uid"], None)
-        return jsonify({"ok": False, "error": "That code expired. Request a new one."}), 400
-    if code != stored:
-        return jsonify({"ok": False, "error": "Wrong code. Try again."}), 400
-    _email_verify_codes.pop(user["uid"], None)
-    flp_store.update_profile(user["uid"], {"email": email, "email_verified": True})
-    return jsonify({"ok": True, "verified": True, "email": email})
-
-
-# --------------------------------------------------------------------------
-# Avatar moderation (owner)
-# --------------------------------------------------------------------------
-
-@app.route('/api/drive/avatar/flag', methods=['POST'])
-def drive_avatar_flag():
-    if not _is_owner(_current_user()):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-    data = request.get_json(silent=True) or {}
-    target = flp_store.get_user_by_username(data.get("username") or "")
-    if not target:
-        return jsonify({"ok": False, "error": "User not found."}), 404
-    if target.get("role") == "owner":
-        return jsonify({"ok": False, "error": "That's you."}), 400
-    flagged = bool(data.get("flagged"))
-    reason = (data.get("reason") or "").strip()[:300]
-    flp_store.flag_avatar(target["uid"], flagged, reason)
-    flp_store.add_notification(target["uid"], "moderation",
-                               "Your profile picture was moderated",
-                               reason or ("Hidden by the owner." if flagged else "Your picture is showing again."),
-                               f"/drive/u/{target['username']}")
-    return jsonify({"ok": True, "flagged": flagged})
-
-
-@app.route('/api/drive/avatar/approve', methods=['POST'])
-def drive_avatar_approve():
-    """Owner: approve a pending avatar (so it shows) or reject it (hide it)."""
-    if not _is_owner(_current_user()):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-    data = request.get_json(silent=True) or {}
-    target = flp_store.get_user_by_username(data.get("username") or "")
-    if not target:
-        return jsonify({"ok": False, "error": "User not found."}), 404
-    if target.get("role") == "owner":
-        return jsonify({"ok": False, "error": "That's you."}), 400
-    approved = bool(data.get("approved"))
-    flp_store.update_profile(target["uid"], {"avatar_approved": approved})
-    flp_store.add_notification(target["uid"], "moderation",
-                               "Your profile picture was approved" if approved else "Your profile picture was rejected",
-                               "It's now visible on your profile." if approved else "It's hidden until you upload a new one.",
-                               f"/drive/u/{target['username']}")
-    return jsonify({"ok": True, "approved": approved})
-
-
-@app.route('/api/drive/user/discord-review', methods=['POST'])
-def drive_discord_review_clear():
-    """Owner confirms a flagged Discord identity after checking the claim."""
-    if not _is_owner(_current_user()):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-    data = request.get_json(silent=True) or {}
-    target = flp_store.get_user_by_username(data.get("username") or "")
-    if not target:
-        return jsonify({"ok": False, "error": "User not found."}), 404
-    profile = flp_store.get_profile(target["uid"])
-    if not profile.get("discord_id"):
-        return jsonify({"ok": False, "error": "This profile has no linked Discord identity."}), 400
-    flp_store.update_profile(target["uid"], {"discord_review": False})
-    flp_store.add_notification(target["uid"], "verification", "Discord identity reviewed",
-                               "The owner reviewed your linked Discord identity. If its ID is on the approved list, your badge is active again.",
-                               f"/drive/u/{target['username']}")
-    return jsonify({"ok": True})
-
-
-@app.route('/api/drive/user/discord-reset', methods=['POST'])
-def drive_discord_link_reset():
-    """Owner removes a disputed Discord link so it can be safely relinked."""
-    if not _is_owner(_current_user()):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-    data = request.get_json(silent=True) or {}
-    target = flp_store.get_user_by_username(data.get("username") or "")
-    if not target:
-        return jsonify({"ok": False, "error": "User not found."}), 404
-    if target.get("role") == "owner":
-        return jsonify({"ok": False, "error": "The owner identity cannot be reset here."}), 400
-    flp_store.update_profile(target["uid"], {"discord_id": None, "discord_username": "", "discord_review": False})
-    flp_store.add_notification(target["uid"], "verification", "Discord link removed",
-                               "The owner removed the disputed Discord link. You can connect the correct account from Settings.",
-                               f"/drive/u/{target['username']}")
-    return jsonify({"ok": True})
-
-
-@app.route('/api/drive/discord/unlink', methods=['POST'])
-def drive_discord_self_unlink():
-    """A user removes their OWN Discord link so they can re-verify cleanly."""
-    user = _current_user()
-    if not user:
-        return jsonify({"ok": False, "error": "Log in first."}), 401
-    if not user.get("discord_id"):
-        return jsonify({"ok": False, "error": "You don't have a Discord link to remove."}), 400
-    flp_store.update_profile(user["uid"], {"discord_id": None, "discord_username": "", "discord_review": False})
-    return jsonify({"ok": True})
-
-
-@app.route('/api/drive/report', methods=['POST'])
-def drive_report():
-    """Report a user or a comment. Creates an owner notification and pings
-    the Discord bot. Anonymous-friendly: reports don't require login so victims
-    can report without an account, but we rate-limit by IP."""
-    data = request.get_json(silent=True) or {}
-    target_type = (data.get("target_type") or "user").strip()   # user | comment
-    target_id = (data.get("target_id") or "").strip()
-    reason = (data.get("reason") or "").strip()[:500]
-    if target_type not in ("user", "comment"):
-        return jsonify({"ok": False, "error": "Invalid report target."}), 400
-    if not target_id:
-        return jsonify({"ok": False, "error": "Nothing to report."}), 400
-    if not reason:
-        return jsonify({"ok": False, "error": "Add a short reason."}), 400
-
-    ip = _suggestion_client_ip()
-    allowed, wait = _drive_action_allowed("report", ip, cooldown=15, limit=5)
-    if not allowed:
-        return jsonify({"ok": False, "error": f"Slow down—try again in {wait}s."}), 429
-
-    who = ""
-    link = "/drive"
-    if target_type == "user":
-        target = flp_store.get_user_by_username(target_id)
-        who = f"user **{target_id}**" if target else f"user **{target_id}** (not found)"
-        link = f"/drive/u/{target_id}" if target else "/drive"
-    else:
-        who = f"comment **{target_id}**"
-        link = "/drive"
-
-    for owner_uid in flp_store.get_owner_uids():
-        flp_store.add_notification(owner_uid, "report", "New report",
-                                   f"{who}: {reason}", link)
-    _notify_discord_moderation("New report", f"**{who}**\n{reason}")
-    return jsonify({"ok": True})
-
-
-# Discord webhook for moderation alerts (reports, flags, verifications).
-# Reuses SUGGESTION_WEBHOOK_URL unless REPORT_WEBHOOK_URL is set separately.
-REPORT_WEBHOOK_URL = os.environ.get("REPORT_WEBHOOK_URL") or os.environ.get("SUGGESTION_WEBHOOK_URL") or ""
-
-
-def _notify_discord_moderation(title, body):
-    """Ping the Discord bot with a moderation alert (reports/flags only)."""
-    if not REPORT_WEBHOOK_URL or requests is None:
-        return
-    embed = {"title": title, "description": body, "color": 0xe30000,
-             "timestamp": datetime.utcnow().isoformat()}
-    try:
-        requests.post(REPORT_WEBHOOK_URL,
-                      json={"username": "vadrifts", "embeds": [embed],
-                            "allowed_mentions": {"parse": []}}, timeout=8)
-    except requests.RequestException as exc:
-        logger.warning(f"Moderation webhook failed (ignored): {exc}")
-
-
-DRIVE_ADMIN_KEY = os.environ.get("FLP_ADMIN_KEY", "")
-
-
-@app.route('/drive/guidelines')
-def drive_guidelines_page():
-    """Community guidelines / terms page for Wifiskeleton Drive."""
-    return render_template('drive_guidelines.html', user=_user_ctx({}))
-
-
-# NOTE: the /drive/admin moderation page was removed (replaced by the
-# notification-driven review flow). The /api/drive/admin/* endpoints remain
-# for backend moderation actions (decide/override/import-ids/profile-reset).
-
-
-@app.route('/api/drive/admin/decide', methods=['POST'])
-def drive_admin_decide():
-    data = request.get_json(silent=True) or {}
-    if not _admin_authorized(data.get("key")):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-
-    rid = data.get("request_id")
-    decision = data.get("decision")
-    reason = (data.get("reason") or "").strip()[:300]
-    if decision not in ("approve", "reject"):
-        return jsonify({"ok": False, "error": "Invalid decision."}), 400
-
-    pending = flp_store.list_requests(status="pending")
-    req = next((r for r in pending if r.get("id") == rid), None)
-    if not req:
-        return jsonify({"ok": False, "error": "Request not found or already handled."}), 404
-
-    flp_store.set_request_status(rid, "approved" if decision == "approve" else "rejected")
-    flp = get_flp_by_id(flps_data, req["flp_id"], flp_store.get_overrides(), flp_store.get_drive_file_ids())
-    flp_name = (flp or {}).get("display_name") or req["flp_id"]
-    label = _KIND_LABEL.get(req["kind"], req["kind"]).lower()
-
-    if decision == "approve":
-        override, bonus = _apply_request(req)
-        if req.get("user_uid"):
-            flp_store.add_notification(
-                req["user_uid"], "accepted", f"Your {label} suggestion was accepted",
-                f"{flp_name}" + (f" · +{bonus} IQ" if bonus else ""), f"/drive/{req['flp_id']}")
-        # Ping everyone following this track that it was updated.
-        for fol in flp_store.list_flp_followers(req["flp_id"]):
-            if req.get("user_uid") and fol["uid"] == req["user_uid"]:
-                continue
-            flp_store.add_notification(
-                fol["uid"], "track", f"{flp_name} was updated",
-                f"{req.get('username') or 'A contributor'}'s {label} suggestion was accepted",
-                f"/drive/{req['flp_id']}")
-        return jsonify({"ok": True, "applied": override, "bonus": bonus})
-
-    if req.get("user_uid"):
-        flp_store.add_notification(
-            req["user_uid"], "rejected", f"Your {label} suggestion wasn't accepted",
-            f"{flp_name}" + (f" · {reason}" if reason else ""), f"/drive/{req['flp_id']}")
-    return jsonify({"ok": True})
-
-
-@app.route('/api/drive/admin/override', methods=['POST'])
-def drive_admin_override():
-    data = request.get_json(silent=True) or {}
-    if not _admin_authorized(data.get("key")):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-
-    flp_id = (data.get("flp_id") or "").strip()
-    flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides())
-    if not flp:
-        return jsonify({"ok": False, "error": "FLP not found."}), 404
-
-    override = {}
-    if "name" in data:
-        override["name"] = (data.get("name") or "").strip() or None
-    if "cover" in data:
-        override["cover"] = (data.get("cover") or "").strip() or None
-    if "soundcloud" in data:
-        override["soundcloud"] = (data.get("soundcloud") or "").strip() or None
-    if "has_instrumental" in data:
-        override["has_instrumental"] = bool(data.get("has_instrumental"))
-    if not override:
-        return jsonify({"ok": False, "error": "Nothing to change."}), 400
-
-    flp_store.save_override(flp_id, override)
-    return jsonify({"ok": True, "override": override})
-
-
-@app.route('/api/drive/admin/override/delete', methods=['POST'])
-def drive_admin_override_delete():
-    data = request.get_json(silent=True) or {}
-    if not _admin_authorized(data.get("key")):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-    flp_id = (data.get("flp_id") or "").strip()
-    flp_store.delete_override(flp_id)
-    return jsonify({"ok": True})
-
-
-@app.route('/api/drive/admin/cache/warm', methods=['POST'])
-def drive_admin_cache_warm():
-    """Owner-only: manually prime the read cache so pages are fast right after a deploy.
-
-    The in-memory cache is lost on every Render restart/redeploy. Hitting this
-    once after deploying forces get_overrides() and get_drive_file_ids() to
-    fetch from Postgres and cache the result, so the first real page loads don't
-    pay the DB round-trip cost. Safe to hit whenever; it just refreshes the cache.
+        return False, why
+    if is_impersonation(text, owner_name or os.environ.get("OWNER_USERNAME")):
+        return False, "That name is reserved. Pick something that's yours."
+    return True, None
+
+
+def check_bio(text):
+    text = (text or "").strip()
+    if len(text) > 200:
+        return False, "Bios are 200 characters max."
+    if has_slur(text):
+        return False, "That bio isn't allowed."
+    ok, why = check_links(text, allow_links=True)
+    if not ok:
+        return False, why
+    return check_openai_moderation(text)
+
+
+def check_free_text(text, label="That", light=False):
+    """Notes / names typed into a suggestion, and comments.
+
+    light=True skips the hosted OpenAI moderation pass and relies only on the
+    built-in slur + link filters. Use this for short free-text fields like
+    FLP name suggestions, where the hosted "harassment" heuristic wrongly
+    flags legitimate titles — the hard-r slur filter already covers real
+    hate speech.
     """
-    if not _is_owner(_current_user()):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-    try:
-        overrides = flp_store.get_overrides()
-        file_ids = flp_store.get_drive_file_ids()
-        return jsonify({
-            "ok": True,
-            "overrides_cached": len(overrides),
-            "file_ids_cached": len(file_ids),
-        })
-    except Exception as e:
-        logger.error(f"Cache warm failed: {e}")
-        return jsonify({"ok": False, "error": str(e)}), 500
+    if has_slur(text):
+        return False, f"{label} contains language that isn't allowed."
+    ok, why = check_links(text, allow_links=False)
+    if not ok:
+        return False, why
+    if light:
+        return True, None
+    return check_openai_moderation(text)
 
 
-@app.route('/api/drive/admin/import-ids', methods=['POST'])
-def drive_admin_import_ids():
-    """Bulk-import per-FLP Drive file IDs from a pasted list.
-
-    Accepts lines in any of these formats (one per line, blank lines ignored):
-      filename, drive_id
-      filename drive_id
-      filename=drive_id
-      https://drive.google.com/file/d/<drive_id>/view
-      https://drive.google.com/file/d/<drive_id>/preview
-
-    Matches filenames case-insensitively against the catalog. Existing mappings
-    are replaced. Returns how many were matched vs. skipped.
-    """
-    data = request.get_json(silent=True) or {}
-    if not _admin_authorized(data.get("key")):
-        return jsonify({"ok": False, "error": "Not authorized."}), 403
-
-    raw = (data.get("text") or "").strip()
-    if not raw:
-        return jsonify({"ok": False, "error": "Nothing to import."}), 400
-
-    # Build a case-insensitive filename -> flp_id lookup from the catalog.
-    name_to_id = {}
-    for flp in flps_data:
-        name_to_id[flp.get("filename", "").strip().lower()] = flp.get("id") or flp.get("filename", "")
-
-    mapping = {}
-    skipped = []
-    import re
-    for line in raw.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        # Pull a Drive file ID out of a URL if present.
-        url_match = re.search(r'/file/d/([A-Za-z0-9_-]+)', line)
-        if url_match:
-            drive_id = url_match.group(1)
-            # filename is whatever precedes the URL, stripped of the URL host.
-            prefix = line[:url_match.start()]
-            # drop a leading "https://drive.google.com" or similar if the URL
-            # was on its own with a filename separated by whitespace
-            prefix = re.split(r'https?://', prefix)[0] if 'http' in prefix else prefix
-            filename = prefix.strip().rstrip(",").strip()
-        else:
-            # split on common separators
-            parts = re.split(r'[,\t=]|\s{2,}', line)
-            if len(parts) >= 2:
-                filename = parts[0].strip()
-                drive_id = parts[1].strip()
-            else:
-                skipped.append(line)
-                continue
-        if not filename or not drive_id:
-            skipped.append(line)
-            continue
-        flp_id = name_to_id.get(filename.lower())
-        if not flp_id:
-            skipped.append(line)
-            continue
-        mapping[flp_id] = drive_id
-
-    if not mapping:
-        return jsonify({"ok": False, "error": "No lines matched a project filename. Check the format.",
-                        "matched": 0, "skipped": skipped}), 400
-
-    flp_store.set_drive_file_ids(mapping)
-    return jsonify({"ok": True, "matched": len(mapping), "skipped": skipped})
-
-
-def _soundcloud_artwork(url):
-    """Fetch artwork for a SoundCloud track via the public oEmbed endpoint."""
-    if not url or "soundcloud.com" not in url:
-        return None
-    try:
-        r = requests.get(
-            "https://soundcloud.com/oembed",
-            params={"url": url, "format": "json"},
-            timeout=8,
+def check_request_value(kind, value, flp_id=None):
+    """Validate a suggestion's main value. Returns (cleaned_value, error)."""
+    value = (value or "").strip()
+    if kind == "soundcloud":
+        return clean_soundcloud_url(value)
+    if kind == "cover":
+        return clean_image_url(value)
+    if kind == "instrumental":
+        safe_id = re.sub(r"[^A-Za-z0-9_.-]", "", str(flp_id or ""))
+        internal = re.fullmatch(
+            r"/drive/media/instrumental/([A-Za-z0-9_.-]+)/[a-f0-9]{32}\.(?:mp3|wav|ogg|m4a|flac)", value
         )
-        if r.status_code == 200:
-            return r.json().get("thumbnail_url")
-    except Exception:
-        pass
-    return None
+        if internal and safe_id and internal.group(1) == safe_id:
+            return value, None
+        return clean_soundcloud_url(value)
+    if kind in ("about", "lyrics"):
+        # Longer free-text fields: full check (slur + links + hosted moderation).
+        ok, why = check_free_text(value, f"That {kind}")
+        if not ok:
+            return None, why
+        return value, None
+    # name: plain text only — skip hosted moderation so legitimate titles
+    # aren't flagged as harassment; the slur filter still blocks real hate.
+    ok, why = check_free_text(value, "That name", light=True)
+    if not ok:
+        return None, why
+    return value, None
 
 
-def _soundcloud_track_info(url):
-    """Fetch track title, author and (best-effort) upload date from SoundCloud.
+# --------------------------------------------------------------------------
+# Profiles: linked accounts and look-alike display names
+# --------------------------------------------------------------------------
 
-    Uses the public oEmbed endpoint for title/author (no API key required),
-    then best-effort scrapes the track page for the upload date. Returns a dict
-    {title, author, created_at} or None if the track can't be resolved.
+# platform -> (label, hostnames that count as that platform)
+PROFILE_PLATFORMS = {
+    "soundcloud": ("SoundCloud", {"soundcloud.com", "m.soundcloud.com", "on.soundcloud.com"}),
+    "youtube":    ("YouTube",    {"youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}),
+    "spotify":    ("Spotify",    {"open.spotify.com"}),
+    "twitter":    ("X",          {"twitter.com", "x.com", "mobile.twitter.com"}),
+    "instagram":  ("Instagram",  {"instagram.com"}),
+    "tiktok":     ("TikTok",     {"tiktok.com", "vm.tiktok.com"}),
+    "twitch":     ("Twitch",     {"twitch.tv", "m.twitch.tv"}),
+    "github":     ("GitHub",     {"github.com"}),
+}
+
+
+def names_clash(a, b):
+    """True if two names are the same once look-alikes are collapsed."""
+    ca, cb = _canon(a), _canon(b)
+    return bool(ca) and ca == cb
+
+
+def check_profile_link(platform, value, is_owner=False):
+    """Validate one linked account. Returns (cleaned_url, error).
+
+    The link has to be on that platform's own domain, and the account name in it
+    can't be a slur or imitate a protected name (so nobody can link themselves to
+    a fake Wifiskeleton / skel archive SoundCloud). The owner is exempt from the
+    impersonation check because the real accounts are theirs.
     """
-    if not url or "soundcloud.com" not in url:
-        return None
-    sess = requests.Session()
-    sess.headers.update({"User-Agent": _DRIVE_UA})
-    info = {"title": "", "author": "", "created_at": None}
+    if platform not in PROFILE_PLATFORMS:
+        return None, "Unknown account type."
+    label, hosts = PROFILE_PLATFORMS[platform]
+    value = (value or "").strip()
+    if not value:
+        return "", None
+    if len(value) > 200:
+        return None, f"That {label} link is too long."
     try:
-        r = sess.get("https://soundcloud.com/oembed",
-                     params={"url": url, "format": "json"}, timeout=8)
-        if r.status_code == 200:
-            j = r.json()
-            info["title"] = (j.get("title") or "").strip()
-            info["author"] = (j.get("author_name") or "").strip()
-    except Exception:
-        return None
-    if not info["title"]:
-        return None
-    # Best-effort upload date: SoundCloud embeds track JSON in the page.
-    try:
-        p = sess.get(url, timeout=8)
-        if p.status_code == 200:
-            m = re.search(r'"created_at"\s*:\s*"([^"]+)"', p.text)
-            if m:
-                raw = m.group(1)
-                try:
-                    info["created_at"] = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-                except ValueError:
-                    try:
-                        info["created_at"] = datetime.strptime(raw[:10], "%Y-%m-%d")
-                    except ValueError:
-                        info["created_at"] = None
-    except Exception:
-        pass
-    return info
+        p = urlparse(value if "://" in value else "https://" + value)
+    except ValueError:
+        return None, f"That isn't a valid {label} link."
+    host = (p.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if p.scheme not in ("http", "https") or p.username or p.port or host not in hosts:
+        return None, f"Use a link to your {label} profile."
+    segs = [x for x in p.path.split("/") if x]
+    if not segs:
+        return None, f"Use a link to your {label} profile, not the {label} homepage."
+    handle = segs[0].lstrip("@")
+    if platform in ("youtube",) and segs[0] in ("channel", "c", "user") and len(segs) > 1:
+        handle = segs[1]
+    if platform == "spotify" and segs[0] in ("user", "artist") and len(segs) > 1:
+        handle = segs[1]
+    if has_slur(handle, strict=True) or has_slur(p.path, strict=True):
+        return None, "That link isn't allowed."
+    if not is_owner and is_impersonation(handle):
+        return None, "That account name is reserved."
+    path = "/" + "/".join(segs)
+    return f"https://{host}{path}", None
+
+
+def check_links_dict(links, is_owner=False):
+    """Validate {platform: url}. Returns (clean_dict, error)."""
+    clean = {}
+    for platform, value in (links or {}).items():
+        url, why = check_profile_link(platform, value, is_owner)
+        if why:
+            return None, why
+        if url:
+            clean[platform] = url
+    return clean, None
 
 
 
-def _soundcloud_author(url):
-    """Return the SoundCloud author/display name for a profile or track URL
-    via the public oEmbed endpoint. Returns "" if it can't be resolved."""
-    if not url or "soundcloud.com" not in url:
-        return ""
-    try:
-        sess = requests.Session()
-        sess.headers.update({"User-Agent": _DRIVE_UA})
-        r = sess.get("https://soundcloud.com/oembed",
-                     params={"url": url, "format": "json"}, timeout=8)
-        if r.status_code == 200:
-            return (r.json().get("author_name") or "").strip()
-    except Exception:
-        pass
-    return ""
+# ==========================================================================
+# API-based moderation (optional - activates when env keys are set)
+# ==========================================================================
+# All checks here fail OPEN: if a key is missing or the API errors out, we
+# fall back to the built-in heuristics above rather than blocking the user.
+# This keeps the site working with zero external accounts and just gets
+# stricter once you add keys.
+
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
+# Sightengine's current image-check API requires the API user + secret pair.
+SIGHTENGINE_API_USER = os.environ.get("SIGHTENGINE_API_USER", "").strip()
+SIGHTENGINE_API_SECRET = os.environ.get("SIGHTENGINE_API_SECRET", "").strip()
+NSFWJS_API_KEY = os.environ.get("NSFWJS_API_KEY", "").strip()
+# Self-hosted NSFWJS (e.g. docker run -p 3333:3333 andresribeiroo/nsfwjs) needs
+# no API key - point this at http://127.0.0.1:3333 (or the container host).
+# Leave unset to use the hosted api.nsfwjs.com endpoint (API key required).
+NSFWJS_BASE_URL = os.environ.get("NSFWJS_BASE_URL", "").strip().rstrip("/")
+
+# OpenAI Moderation is free and flags hate / violence / sexual / self-harm etc.
+_OPENAI_CATEGES = {
+    "hate": "hate", "violence": "violence", "sexual": "sexual",
+    "self-harm": "self-harm", "harassment": "harassment",
+}
 
 
-def _name_matches(track_title, flp):
-    """Check whether a SoundCloud track title matches the FLP's name/filename.
+def check_openai_moderation(text):
+    """Return (ok, reason). Uses OpenAI Moderation when OPENAI_API_KEY is set.
 
-    Compares against the FLP display name and filename using normalized token
-    overlap. Returns True if the track title clearly refers to the same track.
+    Fails open (ok=True) if the key is absent or the API errors, so the
+    built-in text filters still run.
     """
-    if not track_title:
-        return False
-    def _norm(s):
-        s = (s or "").lower()
-        s = re.sub(r"[^a-z0-9\s]", " ", s)
-        return re.sub(r"\s+", " ", s).strip()
-    t = _norm(track_title)
-    if not t:
-        return False
-    candidates = [flp.get("display_name") or "", flp.get("name") or "", flp.get("filename") or ""]
-    for c in candidates:
-        c = _norm(c)
-        if not c:
-            continue
-        if c in t or t in c:
-            return True
-        toks = [w for w in t.split() if len(w) > 2]
-        if not toks:
-            return False
-        hit = sum(1 for w in toks if w in c.split())
-        if hit / len(toks) >= 0.6:
-            return True
-    return False
+    if not OPENAI_API_KEY or requests is None or not (text or "").strip():
+        return True, None
+    try:
+        r = requests.post(
+            "https://api.openai.com/v1/moderations",
+            headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
+            json={"input": (text or "")[:4000]},
+            timeout=10,
+        )
+        if r.status_code != 200:
+            return True, None
+        result = r.json().get("results", [{}])[0]
+        if not result.get("flagged"):
+            return True, None
+        cats = [label for key, label in _OPENAI_CATEGES.items()
+                if result.get("categories", {}).get(key)]
+        return False, "That content was flagged (" + ", ".join(cats) + ")."
+    except requests.RequestException:
+        return True, None
+    except (ValueError, TypeError, KeyError, IndexError):
+        # r.json() can raise JSONDecodeError (a ValueError) if OpenAI returns
+        # a non-JSON body. Moderation must never crash the request - fail open.
+        return True, None
 
 
-# Cutoff for SoundCloud auto-confirm: tracks uploaded before this date are
-# considered "period-correct" and eligible for auto-approval. Override with
-# SOUNDCLOUD_AUTOCONFIRM_CUTOFF (YYYY-MM-DD). Empty/unset = no date check.
-SC_AUTOCONFIRM_CUTOFF = os.environ.get("SOUNDCLOUD_AUTOCONFIRM_CUTOFF", "").strip()
+def _sightengine(raw):
+    """Run current Sightengine nudity and gore models on an uploaded image."""
+    if requests is None or not (SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET):
+        return None, None
+    try:
+        r = requests.post(
+            "https://api.sightengine.com/1.0/check.json",
+            files={"media": ("avatar.jpg", raw, "image/jpeg")},
+            data={"models": "nudity-2.1,gore-2.0",
+                  "api_user": SIGHTENGINE_API_USER,
+                  "api_secret": SIGHTENGINE_API_SECRET},
+            timeout=15,
+        )
+        if r.status_code != 200:
+            return None, None
+        result = r.json()
+        if (result.get("status") != "success" or
+                not isinstance(result.get("nudity"), dict) or
+                not isinstance(result.get("gore"), dict)):
+            return None, None
+        return result, None
+    except (requests.RequestException, ValueError, TypeError):
+        return None, None
 
 
-def _soundcloud_autoconfirm(flp, url):
-    """Attempt to auto-confirm a SoundCloud request.
+def _nsfwjs(raw):
+    """POST an image to NSFWJS. Returns (nsfw_score, None) or (None, None).
 
-    Returns (auto_confirmed, reason, info). Auto-confirms when the track
-    resolves, its title matches the FLP, and (if a cutoff is set) the upload
-    date is before the cutoff. If the date can't be determined the date check
-    is skipped (name match alone is enough) unless the cutoff is explicitly set.
+    Uses the hosted api.nsfwjs.com endpoint (needs NSFWJS_API_KEY), or a
+    self-hosted container (NSFWJS_BASE_URL, no key needed) - e.g.
+    `docker run -p 3333:3333 andresribeiroo/nsfwjs` then set
+    NSFWJS_BASE_URL=http://127.0.0.1:3333. Fails open on any error.
     """
-    info = _soundcloud_track_info(url)
-    if not info:
-        return False, "Couldn't load the SoundCloud track.", None
-    if not _name_matches(info.get("title"), flp):
-        return False, "Track title doesn't match the project name.", info
-    if SC_AUTOCONFIRM_CUTOFF:
-        created = info.get("created_at")
-        if created is None:
-            return False, "Couldn't verify the upload date.", info
+    if requests is None:
+        return None, None
+    self_hosted = bool(NSFWJS_BASE_URL)
+    if not self_hosted and not NSFWJS_API_KEY:
+        return None, None
+    try:
+        headers = {} if self_hosted else {"X-NSFWJS-API-KEY": NSFWJS_API_KEY}
+        r = requests.post(
+            f"{NSFWJS_BASE_URL}/classify" if self_hosted else "https://api.nsfwjs.com/v2/classify",
+            files={"image": ("img.jpg", raw, "image/jpeg")},
+            headers=headers,
+            timeout=15,
+        )
+        if r.status_code != 200:
+            return None, None
+        return r.json().get("nsfw"), None
+    except requests.RequestException:
+        return None, None
+
+
+def check_avatar_moderation(raw):
+    """Return (held_for_review, reason); only clear images with complete scans."""
+    # NSFWJS is an optional extra porn detector. A high score immediately holds
+    # the image; a low score does not clear it because NSFWJS does not check gore.
+    nsfw_score, _ = _nsfwjs(raw)
+    if nsfw_score is not None:
         try:
-            cutoff = datetime.strptime(SC_AUTOCONFIRM_CUTOFF, "%Y-%m-%d").date()
-            created_d = created.date() if isinstance(created, datetime) else None
-            if created_d and created_d > cutoff:
-                return False, "Track is too recent for auto-confirm.", info
-        except ValueError:
-            pass
-    return True, "SoundCloud match auto-confirmed.", info
+            nsfw_score = float(nsfw_score)
+        except (TypeError, ValueError):
+            nsfw_score = None
+        if nsfw_score is not None and nsfw_score >= 0.7:
+            return True, "flagged as NSFW by NSFWJS (auto-hidden for review)"
 
-
-
-if __name__ == '__main__':
-    port = int(os.environ.get("PORT", 5000))
-    # threaded=True is critical: the Flask dev server is single-threaded by
-    # default, so one slow request (YouTube scrape, image processing, Discord
-    # API, DB connect) would block every other page load and cause timeouts/503s.
-    threading.Thread(target=server_pinger, daemon=True).start()
-
-    # Prime the read cache right after startup so the first page loads after a
-    # deploy don't pay the DB round-trip cost. Runs in a background thread so
-    # it never blocks the server from accepting requests.
-    def _warm_cache():
-        try:
-            flp_store.get_overrides()
-            flp_store.get_drive_file_ids()
-            logger.info("Drive store: read cache warmed at startup")
-        except Exception as e:
-            logger.warning(f"Drive store: cache warm at startup failed ({e})")
-
-    threading.Thread(target=_warm_cache, daemon=True).start()
-
-    app.run(host='0.0.0.0', port=port, debug=False, threaded=True)
+    # Sightengine's current endpoint returns calibrated probabilities for both
+    # models. Missing config, API errors, or incomplete results are inconclusive.
+    result, _ = _sightengine(raw)
+    if result is None:
+        return True, "Automated image checks unavailable; held for owner review."
+    nudity = result["nudity"]
+    gore = result["gore"]
+    try:
+        explicit = max(float(nudity[k]) for k in ("sexual_activity", "sexual_display", "erotica"))
+        gore_score = float(gore["prob"])
+    except (KeyError, TypeError, ValueError):
+        return True, "Automated image checks returned incomplete results; held for owner review."
+    if explicit >= 0.65:
+        return True, "flagged as explicit by image moderation (auto-hidden for review)"
+    if gore_score >= 0.5:
+        return True, "flagged as gore by image moderation (auto-hidden for review)"
+    return False, ""
