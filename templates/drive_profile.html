@@ -52,7 +52,9 @@
     .av.is-editing{outline:3px solid var(--btn);outline-offset:3px}
     .hero-main{padding-bottom:6px;min-width:0}
     .namerow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-    h1{font:700 clamp(28px,4.5vw,42px)/1.05 var(--font);letter-spacing:-.035em;word-break:break-word}
+    h1{font:700 clamp(28px,4.5vw,42px)/1.05 var(--font);letter-spacing:-.035em;word-break:break-word;display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap}
+    h1 .crown{width:.78em;height:.78em;color:#ffbd76;vertical-align:-.06em;flex-shrink:0}
+    h1 .vcheck{width:.62em;height:.62em;color:#1d8a3a;vertical-align:.06em;flex-shrink:0}
     /* small IQ right of the name, with a hover explanation */
     .iqmini{display:inline-flex;align-items:center;gap:5px;font:600 14px/1 var(--font);color:var(--c);background:color-mix(in srgb,var(--c) 14%,#fff);padding:7px 12px;border-radius:99px;cursor:help;position:relative}
     .iqmini b{font-size:16px}
@@ -165,7 +167,7 @@
           </div>
           <div class="hero-main">
             <div class="namerow">
-              <h1>{{ p.shown_name }}</h1>
+              <h1>{{ p.shown_name }}{% if p.is_owner_account %}<svg class="crown" viewBox="0 0 24 24" fill="currentColor" aria-label="Owner" title="Owner"><path d="M2 18h20l-1.5-9-4.5 3.5L12 5 9 12.5 4.5 9 3 18zm-.7-2.2L5 9.3l4.2-2.8L12 9l2.8-2.5L19 9.3l2.7 6.5H1.3z"/></svg>{% endif %}{% if p.verified %}<svg class="vcheck" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Verified" title="Verified"><path d="M20 6 9 17l-5-5"/></svg>{% endif %}</h1>
               <span class="iqmini" tabindex="0"><b>{{ p.points }}</b> IQ<span class="tip">IQ is your contribution score — earned when name / cover / SoundCloud suggestions get approved.</span></span>
             </div>
             {% if p.has_display_name %}<p class="handle">@{{ p.username }}</p>{% endif %}
@@ -190,7 +192,9 @@
           {% if p.is_me %}<button type="button" class="pill out" id="settingsBtn">Settings</button>{% endif %}
           {% if user and not p.is_me %}<button type="button" class="pill {% if p.is_following %}following{% else %}primary{% endif %}" id="followBtn" data-u="{{ p.username }}" data-on="{{ 1 if p.is_following else 0 }}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.5 3-3.3 3-5.5A4.5 4.5 0 0 0 12 6 4.5 4.5 0 0 0 2 8.5C2 10.7 3.5 12.5 5 14l7 7z"/></svg> <span id="followLabel">{% if p.is_following %}Following{% else %}Follow{% endif %}</span></button>
           <button type="button" class="pill report" id="reportBtn" data-u="{{ p.username }}">Report</button>{% endif %}
-          {% if viewer_is_owner and not p.is_me and not p.is_owner_account %}<button type="button" class="pill reset" id="resetBtn" data-u="{{ p.username }}">Reset profile</button>{% endif %}
+          {% if viewer_is_owner and not p.is_me and not p.is_owner_account %}<button type="button" class="pill reset" id="resetBtn" data-u="{{ p.username }}">Reset profile</button>
+          <button type="button" class="pill {% if p.verified %}reset{% else %}primary{% endif %}" id="verifyBtn" data-u="{{ p.username }}" data-v="{{ 0 if p.verified else 1 }}">{{ 'Unverify' if p.verified else 'Verify' }} account</button>
+          <button type="button" class="pill report" id="delUserBtn" data-u="{{ p.username }}">Delete account</button>{% endif %}
         </div>
       </div>
     </div>
@@ -411,6 +415,19 @@
         .then(function (r) { return r.json(); }).then(function (j) { if (j.ok) location.reload(); else alert(j.error || 'Failed.'); });
     });
 
+    if ($('#verifyBtn')) $('#verifyBtn').addEventListener('click', function () {
+      var on = this.dataset.v === '1';
+      fetch('/api/drive/admin/user/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: this.dataset.u, verified: on }) })
+        .then(function (r) { return r.json(); }).then(function (j) { if (j.ok) location.reload(); else alert(j.error || 'Failed.'); });
+    });
+
+    if ($('#delUserBtn')) $('#delUserBtn').addEventListener('click', function () {
+      var name = this.dataset.u;
+      if (!confirm('Delete the account "' + name + '" and all their data (profile, points, comments, suggestions)? This cannot be undone.')) return;
+      fetch('/api/drive/admin/user/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: name }) })
+        .then(function (r) { return r.json(); }).then(function (j) { if (j.ok) location.href = '/drive'; else alert(j.error || 'Failed.'); });
+    });
+
     // follow toggle
     (function () {
       var fb = document.getElementById('followBtn'); if (!fb) return;
@@ -524,5 +541,5 @@
     window.addEventListener('resize', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a66dfb0bcedf3bac',t:'MTc5Njc1NjA4Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a66dfb0bcedf3bac',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a66dfb0bcedf3bac',t:'MTc5Njc1NjA4Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a66dfb0bcedf3bac',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a695c0ee9921a398',t:'MTc5NzE3MzEzNw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a695c0ee9921a398',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
