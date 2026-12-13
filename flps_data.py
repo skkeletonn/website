@@ -2234,6 +2234,7 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
             "lyrics": ov.get("lyrics", flp.get("lyrics", "")) or "",
             "category": "instrumental" if has_inst else "song",
             "content_cat": flp_content_category(name),
+            "verified": bool(ov.get("verified") or flp.get("verified")),
             "cover": cover,
             "soundcloud": sc,
             "drive_id": fid,
