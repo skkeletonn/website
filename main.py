@@ -10,6 +10,7 @@ import mimetypes
 import colorsys
 import requests
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from markupsafe import Markup
 from utils import inject_meta_tags, server_pinger
 from functools import wraps, lru_cache
@@ -2529,11 +2530,40 @@ _folder_zip_lock = threading.Lock()
 _FOLDER_ZIP_TTL = 2 * 60 * 60  # keep built zips for 2 hours
 
 
+def _download_one_file(sess, rel_path, fid, tmpdir, idx):
+    """Download a single Drive file to a temp file. Returns (rel_path, tmp_path) on success."""
+    import os as _os
+    tmp_file = _os.path.join(tmpdir, f"{idx}_{_os.path.basename(rel_path)}")
+    try:
+        dl = sess.get(
+            f"https://drive.usercontent.google.com/download?id={fid}&export=download",
+            stream=True, timeout=120, allow_redirects=True,
+        )
+        ct = dl.headers.get("Content-Type", "")
+        if "text/html" in ct:
+            dl.close()
+            return rel_path, None  # skip confirm pages / non-files
+        with open(tmp_file, "wb") as out:
+            for chunk in dl.iter_content(chunk_size=65536):
+                if chunk:
+                    out.write(chunk)
+        dl.close()
+        return rel_path, tmp_file
+    except Exception as e:
+        logger.warning(f"Drive folder-zip: skipped {rel_path}: {e}")
+        return rel_path, None
+
+
 def _build_folder_zip_bg(flp_id, folder_id, file_id, base_name, zip_name):
-    """Background thread: build the folder zip and cache it on disk."""
-    import zipfile, tempfile, os as _os
+    """Background thread: build the folder zip and cache it on disk.
+
+    Files are downloaded in parallel (the per-file Drive download is the slow
+    part), then assembled into the zip sequentially (zipping is near-instant).
+    """
+    import zipfile, tempfile, os as _os, shutil
 
     tmp_path = None
+    tmpdir = None
     try:
         files = _enumerate_folder(folder_id)
         if not files:
@@ -2541,37 +2571,53 @@ def _build_folder_zip_bg(flp_id, folder_id, file_id, base_name, zip_name):
                 _folder_zip_cache[flp_id] = {"status": "failed", "error": "folder empty"}
             return
 
+        # Work dir for parallel downloads
+        tmpdir = tempfile.mkdtemp(prefix=f"flpz_{flp_id}_")
+        sess = requests.Session()
+        sess.headers.update({
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                          "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+        })
+
+        # Download all files concurrently. 8 workers balances throughput
+        # against Google's per-connection throttling.
+        downloaded = []
+        max_workers = 8
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futures = {
+                pool.submit(_download_one_file, sess, rel, fid, tmpdir, i): rel
+                for i, (rel, fid) in enumerate(files)
+            }
+            for fut in as_completed(futures):
+                rel, tmp_file = fut.result()
+                if tmp_file:
+                    downloaded.append((rel, tmp_file))
+
+        if not downloaded:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+            with _folder_zip_lock:
+                _folder_zip_cache[flp_id] = {"status": "failed", "error": "no files downloaded"}
+            return
+
+        # Assemble the zip (fast — ZIP_STORED, no compression)
         tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
         tmp_path = tmp.name
-        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as zf:
-            sess = requests.Session()
-            sess.headers.update({
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                              "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-            })
-            for rel_path, fid in files:
-                try:
-                    dl = sess.get(
-                        f"https://drive.usercontent.google.com/download?id={fid}&export=download",
-                        stream=True, timeout=120, allow_redirects=True,
-                    )
-                    ct = dl.headers.get("Content-Type", "")
-                    if "text/html" in ct:
-                        dl.close()
-                        continue
-                    with zf.open(rel_path, "w") as zdest:
-                        for chunk in dl.iter_content(chunk_size=65536):
-                            if chunk:
-                                zdest.write(chunk)
-                    dl.close()
-                except Exception as e:
-                    logger.warning(f"Drive folder-zip: skipped {rel_path} for {flp_id}: {e}")
         tmp.close()
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_STORED) as zf:
+            for rel, tmp_file in downloaded:
+                try:
+                    zf.write(tmp_file, arcname=rel)
+                except Exception as e:
+                    logger.warning(f"Drive folder-zip: failed to add {rel}: {e}")
+
+        # Clean up the per-file temp downloads
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
         with _folder_zip_lock:
             _folder_zip_cache[flp_id] = {
                 "status": "ready", "path": tmp_path, "built_at": time.time(),
             }
-        logger.info(f"Drive folder-zip built for {flp_id} ({len(files)} files)")
+        logger.info(f"Drive folder-zip built for {flp_id} ({len(downloaded)} files, parallel)")
     except Exception as e:
         logger.error(f"Drive folder-zip build failed for {flp_id}: {e}")
         if tmp_path:
@@ -2579,6 +2625,8 @@ def _build_folder_zip_bg(flp_id, folder_id, file_id, base_name, zip_name):
                 _os.unlink(tmp_path)
             except Exception:
                 pass
+        if tmpdir:
+            shutil.rmtree(tmpdir, ignore_errors=True)
         with _folder_zip_lock:
             _folder_zip_cache[flp_id] = {"status": "failed", "error": str(e)}
 
