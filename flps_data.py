@@ -2217,6 +2217,7 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
         ov = overrides.get(flp.get("id")) or {}
         name = ov.get("name") or flp.get("name")
         instrumental_url = ov.get("instrumental_url") or flp.get("instrumental_url") or ""
+        instrumental_filename = ov.get("instrumental_filename") or flp.get("instrumental_filename") or ""
         has_inst = bool(ov.get("has_instrumental", flp.get("has_instrumental", False)) or instrumental_url)
         cover = ov.get("cover") or flp.get("cover")
         sc = ov.get("soundcloud") or flp.get("soundcloud")
@@ -2230,6 +2231,7 @@ def process_flp_data(flps, overrides=None, drive_ids=None):
             "needs_name": not bool(name),
             "has_instrumental": bool(has_inst),
             "instrumental_url": instrumental_url,
+            "instrumental_filename": instrumental_filename,
             "about": ov.get("about", flp.get("about", "")) or "",
             "lyrics": ov.get("lyrics", flp.get("lyrics", "")) or "",
             "category": "instrumental" if has_inst else "song",
