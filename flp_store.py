@@ -773,7 +773,7 @@ def save_override(flp_id, data):
                 cur = conn.cursor()
                 cur.execute("""
                     INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, vocals_url, vocals_filename, has_instrumental, has_vocals, verified, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (flp_id) DO UPDATE SET
                         name = COALESCE(EXCLUDED.name, drive_overrides.name),
                         cover = COALESCE(EXCLUDED.cover, drive_overrides.cover),
