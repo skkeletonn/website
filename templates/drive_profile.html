@@ -54,7 +54,7 @@
     .namerow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
     h1{font:700 clamp(28px,4.5vw,42px)/1.05 var(--font);letter-spacing:-.035em;word-break:break-word;display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap}
     h1 .crown{width:.78em;height:.78em;color:#ffbd76;vertical-align:-.06em;flex-shrink:0}
-    h1 .vcheck{width:.62em;height:.62em;color:#1d8a3a;vertical-align:.06em;flex-shrink:0}
+    h1 .vcheck{width:.62em;height:.62em;color:#0a84ff;vertical-align:.06em;flex-shrink:0}
     /* small IQ right of the name, with a hover explanation */
     .iqmini{display:inline-flex;align-items:center;gap:5px;font:600 14px/1 var(--font);color:var(--c);background:color-mix(in srgb,var(--c) 14%,#fff);padding:7px 12px;border-radius:99px;cursor:help;position:relative}
     .iqmini b{font-size:16px}
@@ -172,7 +172,7 @@
             </div>
             {% if p.has_display_name %}<p class="handle">@{{ p.username }}</p>{% endif %}
             <div class="htags">
-              {% if p.discord_verified %}<span class="tag blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified</span>{% endif %}
+              {% if p.verified %}<span class="tag blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified</span>{% endif %}
               {% if p.is_owner_account %}<span class="tag solid">Owner</span>{% endif %}
               {% if p.totp_verified %}<span class="tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>2-step verified</span>{% endif %}
               <span class="tag rank">{{ p.rank.name }}</span>
@@ -274,7 +274,7 @@
 
     <main class="main">
       <div class="contrib-tags rv">
-        {% if p.discord_verified %}<span class="ctag verified"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified account</span>{% endif %}
+        {% if p.verified %}<span class="ctag verified"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Verified account</span>{% endif %}
         <span class="ctag rank">{{ p.rank.name }}</span>
         <span class="ctag rank">{{ p.points }} IQ</span>
       </div>
@@ -487,8 +487,10 @@
           '<div style="width:40px;height:40px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:linear-gradient(145deg,#0071e3,#1d1d1f 135%);color:#fff;font-weight:700;font-size:16px;flex-shrink:0">' +
             (j.avatar_url ? '<img src="' + esc(j.avatar_url) + '" style="width:100%;height:100%;object-fit:cover">' : esc(j.shown_name.charAt(0).toUpperCase())) +
           '</div>' +
-          '<div style="min-width:0"><div style="font-weight:700;font-size:15px">' + esc(j.shown_name) +
-            (j.discord_verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1d8a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
+          '<div style="min-width:0"><div style="font-weight:700;font-size:15px;display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap">' +
+            (j.is_owner ? '<svg viewBox="0 0 24 24" width="15" height="15" fill="#ffbd76" style="vertical-align:-2px;flex-shrink:0" aria-label="Owner"><path d="M2 18h20l-1.5-9-4.5 3.5L12 5 9 12.5 4.5 9 3 18zm-.7-2.2L5 9.3l4.2-2.8L12 9l2.8-2.5L19 9.3l2.7 6.5H1.3z"/></svg>' : '') +
+            esc(j.shown_name) +
+            (j.verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#0a84ff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
           '</div><div style="font-size:12px;color:#6e6e73">' + esc(j.rank) + ' · ' + j.points + ' IQ</div></div></div>' +
         (j.bio ? '<div style="font-size:13px;line-height:1.4;color:#1d1d1f;margin:4px 0 6px;white-space:pre-line">' + esc(j.bio) + '</div>' : '') +
         (links ? '<div>' + links + '</div>' : '');
@@ -541,5 +543,5 @@
     window.addEventListener('resize', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a66dfb0bcedf3bac',t:'MTc5Njc1NjA4Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a66dfb0bcedf3bac',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a695c0ee9921a398',t:'MTc5NzE3MzEzNw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a695c0ee9921a398',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a66dfb0bcedf3bac',t:'MTc5Njc1NjA4Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a66dfb0bcedf3bac',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a695ea8d0fc21bee',t:'MTc5NzE3NDg0Mg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a695ea8d0fc21bee',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
