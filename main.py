@@ -2318,6 +2318,24 @@ def _smtp_pick_account():
         return None
 
 
+def _resolve_ipv4(host):
+    """Resolve a hostname to its IPv4 address.
+
+    Render free instances have no IPv6 egress, so connecting to an IPv6
+    address gives 'Network is unreachable' (Errno 101) at the socket level.
+    Resolving to IPv4 explicitly fixes SMTP (and any other outbound TCP).
+    Returns (ipv4_addr, original_host) or (None, original_host) if no IPv4.
+    """
+    import socket
+    try:
+        infos = socket.getaddrinfo(host, None, family=socket.AF_INET, type=socket.SOCK_STREAM)
+        if infos:
+            return infos[0][4][0], host
+    except Exception:
+        pass
+    return None, host
+
+
 def _smtp_send_one(acct, to, subject, html_body):
     """Send one email via a single SMTP account. Returns (ok, err)."""
     try:
@@ -2329,8 +2347,15 @@ def _smtp_send_one(acct, to, subject, html_body):
         msg["To"] = to
         msg["Subject"] = subject
         msg.attach(MIMEText(html_body, "html"))
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as s:
-            s.starttls()
+        # Force IPv4: Render has no IPv6 egress, so smtp.gmail.com's IPv6
+        # address would fail with 'Network is unreachable'. Connect to the
+        # resolved IPv4 but pass the real hostname to starttls for the TLS
+        # SNI/cert so Gmail still validates the connection.
+        ip, host = _resolve_ipv4(SMTP_HOST)
+        with smtplib.SMTP(ip or SMTP_HOST, SMTP_PORT, timeout=15) as s:
+            s.ehlo(host)
+            s.starttls(host=host)
+            s.ehlo(host)
             s.login(acct["user"], acct["pass"])
             s.sendmail(acct["user"], [to], msg.as_string())
         return True, None
@@ -2367,6 +2392,10 @@ def _send_email(to, subject, html_body):
 
 # in-memory email verification codes: {uid: (code, email, expiry_timestamp)}
 _email_verify_codes = {}
+
+# pending 2-step logins: {uid: {"method": "email"|"totp", "code": str|None, "expiry": ts}}
+# After a correct username+password, login is held until a code is verified.
+_pending_logins = {}
 
 
 @app.route('/drive/<flp_id>')
@@ -3399,14 +3428,91 @@ def drive_login():
     user = flp_store.verify_user(username, password)
     if not user:
         return jsonify({"ok": False, "error": "Wrong username or password."}), 401
-    session["drive_uid"] = user["uid"]
-    return jsonify({"ok": True, "username": user["username"], "points": user["points"]})
+    # 2-step login: after credentials check, hold the session until a code is
+    # verified. Prefer email code (Gmail SMTP); fall back to authenticator
+    # (TOTP) if the user set one up. If neither is available, allow direct
+    # login so accounts without email/authenticator aren't locked out.
+    totp_secret = user.get("totp_secret")
+    has_email = bool(user.get("email_verified"))
+    method = None
+    if has_email:
+        method = "email"
+    elif totp_secret:
+        method = "totp"
+    if method is None:
+        # No 2FA configured for this account - log in directly.
+        session["drive_uid"] = user["uid"]
+        return jsonify({"ok": True, "username": user["username"], "points": user["points"],
+                        "needs_code": False})
+    _pending_logins[user["uid"]] = {
+        "method": method, "code": None, "expiry": time.time() + 15 * 60,
+    }
+    return jsonify({"ok": True, "username": user["username"], "needs_code": True,
+                    "method": method})
 
 
 @app.route('/api/drive/account/logout', methods=['POST'])
 def drive_logout():
     session.pop("drive_uid", None)
     return jsonify({"ok": True})
+
+
+# 2-step login: after username+password passes, send a code (email or
+# authenticator) and verify it before completing the session.
+@app.route('/api/drive/login/send-code', methods=['POST'])
+def drive_login_send_code():
+    data = request.get_json(silent=True) or {}
+    username = (data.get("username") or "").strip()
+    user = flp_store.get_user_by_username(username)
+    if not user:
+        return jsonify({"ok": False, "error": "Wrong username or password."}), 401
+    pending = _pending_logins.get(user["uid"])
+    if not pending or time.time() > pending["expiry"]:
+        return jsonify({"ok": False, "error": "Your login session expired. Please log in again."}), 400
+    if pending["method"] == "email":
+        email = user.get("email") or ""
+        if not email:
+            return jsonify({"ok": False, "error": "No email on this account. Use the authenticator code instead."}), 400
+        code = f"{random.randint(0, 999999):06d}"
+        pending["code"] = code
+        sent, err = _send_email(
+            email, "Your Vadrifts login code",
+            f"<div style='font-family:sans-serif'><p>Your Vadrifts login code is:</p>"
+            f"<p style='font-size:28px;font-weight:700;letter-spacing:.3em'>{code}</p>"
+            f"<p style='color:#666'>It expires in 15 minutes.</p></div>")
+        if sent:
+            return jsonify({"ok": True, "sent": True, "method": "email"})
+        hint = " Check your SMTP account credentials and app password (Gmail requires an app password, not your login password) and that the account hasn't hit its daily send cap."
+        return jsonify({"ok": False, "sent": False, "method": "email",
+                        "error": "Email send failed - " + (err or "SMTP rejected it") + hint}), 502
+    # TOTP method - no code to send; the user enters the authenticator code directly.
+    return jsonify({"ok": True, "sent": False, "method": "totp"})
+
+
+@app.route('/api/drive/login/verify', methods=['POST'])
+def drive_login_verify():
+    data = request.get_json(silent=True) or {}
+    username = (data.get("username") or "").strip()
+    code = (data.get("code") or "").strip()
+    user = flp_store.get_user_by_username(username)
+    if not user:
+        return jsonify({"ok": False, "error": "Wrong username or password."}), 401
+    pending = _pending_logins.get(user["uid"])
+    if not pending or time.time() > pending["expiry"]:
+        _pending_logins.pop(user["uid"], None)
+        return jsonify({"ok": False, "error": "Your login session expired. Please log in again."}), 400
+    if pending["method"] == "email":
+        if code != pending["code"]:
+            return jsonify({"ok": False, "error": "Wrong code. Try again."}), 400
+    elif pending["method"] == "totp":
+        secret = user.get("totp_secret")
+        if not secret or not _totp_verify(secret, code):
+            return jsonify({"ok": False, "error": "That authenticator code didn't work. Check your app and try again."}), 400
+    else:
+        return jsonify({"ok": False, "error": "No verification method. Please log in again."}), 400
+    _pending_logins.pop(user["uid"], None)
+    session["drive_uid"] = user["uid"]
+    return jsonify({"ok": True, "username": user["username"], "points": user["points"]})
 
 
 # ----- Google Sign-In (OAuth 2.0) -----
@@ -3921,15 +4027,32 @@ def drive_changelog_route():
 # Hover tooltips: a user's card (bio, links, rank) for any page
 # --------------------------------------------------------------------------
 
+# Short-TTL cache for hover usercards. Hovering usernames fires a request
+# per user; without caching every first-hover is a remote DB round-trip, which
+# feels slow (especially across Supabase blips). 60s TTL keeps hovers instant
+# while staying fresh enough that profile edits show up quickly.
+_usercard_cache = {}  # username_lower -> (expires_at, response_dict)
+_usercard_cache_lock = __import__("threading").Lock()
+_USERCARD_TTL = 60
+
+
 @app.route('/api/drive/usercard/<username>')
 def drive_usercard(username):
+    uname_lower = (username or "").lower()
+    now = time.time()
+    with _usercard_cache_lock:
+        cached = _usercard_cache.get(uname_lower)
+        if cached and cached[0] > now:
+            return jsonify(cached[1])
     target = flp_store.get_user_by_username(username)
     if not target:
+        with _usercard_cache_lock:
+            _usercard_cache[uname_lower] = (now + _USERCARD_TTL, {"ok": False, "error": "User not found."})
         return jsonify({"ok": False, "error": "User not found."}), 404
     target = _with_profile(target)
     links = [{"platform": k, "label": moderation.PROFILE_PLATFORMS[k][0], "url": v}
              for k, v in target.get("links", {}).items() if k in moderation.PROFILE_PLATFORMS]
-    return jsonify({
+    resp = {
         "ok": True,
         "username": target["username"],
         "shown_name": target["shown_name"],
@@ -3945,7 +4068,10 @@ def drive_usercard(username):
         "totp_verified": bool(target.get("totp_verified")),
         "verified": bool(target.get("verified")),
         "is_owner": _is_owner(target),
-    })
+    }
+    with _usercard_cache_lock:
+        _usercard_cache[uname_lower] = (now + _USERCARD_TTL, resp)
+    return jsonify(resp)
 
 
 # --------------------------------------------------------------------------
