@@ -2811,7 +2811,13 @@ def _sync_vocals_from_drive(force=False):
                 with open(tmp_path, "rb") as f:
                     data = f.read()
                 if not flp_store.save_audio_file("vocals", flp_id, stored_name, mimetype, data):
-                    logger.warning(f"Drive vocals sync: store failed for {flp_id} ({rel})")
+                    err = flp_store.last_save_error()
+                    if err and ("read-only" in err or "read only" in err):
+                        # Supabase is in maintenance/read-only mode. Pause longer
+                        # and let save_audio_file's retry handle it on the next
+                        # file rather than hammering a read-only DB.
+                        logger.warning(f"Drive vocals sync: DB read-only, pausing 15s for {flp_id}")
+                        time.sleep(15)
                     del data  # free memory promptly (avoids OOM on 512MB Render)
                     continue
                 del data
