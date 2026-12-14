@@ -237,15 +237,24 @@ if psycopg2 and DATABASE_URL:
             )
         """)
         # Migration for existing DBs: the old table used flp_id as PK (one row
-        # per FLP). Add an id column, drop the old PK, re-key, and index flp_id
-        # so multiple vocal stems per FLP are supported.
+        # per FLP). Add an id column with a proper sequence, drop the old PK,
+        # re-key on id, and index flp_id so multiple vocal stems per FLP are
+        # supported. Each step is kept simple and separate so a failure in one
+        # doesn't block the rest. SERIAL is NOT used in ALTER TABLE (it's only
+        # valid in CREATE TABLE) - we build the sequence explicitly.
         try:
-            _cur.execute("ALTER TABLE drive_vocals_files ADD COLUMN IF NOT EXISTS id SERIAL")
+            _cur.execute("ALTER TABLE drive_vocals_files ADD COLUMN IF NOT EXISTS id INTEGER")
+            _cur.execute("CREATE SEQUENCE IF NOT EXISTS drive_vocals_files_id_seq")
+            _cur.execute("ALTER TABLE drive_vocals_files ALTER COLUMN id SET DEFAULT nextval('drive_vocals_files_id_seq')")
+            _cur.execute("ALTER TABLE drive_vocals_files ALTER COLUMN id SET NOT NULL")
             _cur.execute("ALTER TABLE drive_vocals_files DROP CONSTRAINT IF EXISTS drive_vocals_files_pkey")
             _cur.execute("ALTER TABLE drive_vocals_files ADD PRIMARY KEY (id)")
             _cur.execute("CREATE INDEX IF NOT EXISTS drive_vocals_files_flp_id_idx ON drive_vocals_files(flp_id)")
+            _conn.commit()
+            logger.info("Drive store: vocals table migrated to multi-row schema")
         except Exception as e:
-            logger.warning(f"Drive store: vocals table migration note: {e}")
+            logger.error(f"Drive store: vocals table migration FAILED: {e}")
+            _conn.rollback()
         _conn.commit()
         _cur.close()
         _conn.close()
@@ -865,6 +874,9 @@ _AUDIO_SLOTS = {
     "vocals":       {"table": "drive_vocals_files",       "dir": "vocals"},
 }
 
+# Last error from save_audio_file (for the sync to detect read-only mode etc.)
+_last_save_error = ""
+
 
 def save_audio_file(slot, flp_id, filename, mimetype, data):
     """Store audio durably for a slot (instrumental/vocals).
@@ -901,8 +913,30 @@ def save_audio_file(slot, flp_id, filename, mimetype, data):
                 _put_conn(conn)
                 return True
             except Exception as e:
+                err_msg = str(e)
+                # Supabase enters read-only mode during maintenance/restarts.
+                # Retry once after a short pause instead of failing outright.
+                if "read-only" in err_msg or "read only" in err_msg:
+                    try:
+                        time.sleep(3)
+                        conn2 = _get_conn()
+                        cur2 = conn2.cursor()
+                        cur2.execute(f"""
+                            INSERT INTO {table}
+                                (flp_id, filename, mimetype, size, data, created_at)
+                            VALUES (%s, %s, %s, %s, %s, %s){conflict_clause}
+                        """, (flp_id, filename, mimetype, len(data),
+                              psycopg2.Binary(data), datetime.utcnow()))
+                        conn2.commit()
+                        cur2.close()
+                        _put_conn(conn2)
+                        return True
+                    except Exception as e2:
+                        logger.error(f"Drive store: save_audio_file ({slot}) retry failed: {e2}")
+                        return False
+                global _last_save_error
+                _last_save_error = str(e)
                 logger.error(f"Drive store: save_audio_file ({slot}) failed: {e}")
-                return False
         # JSON fallback: write to disk under the per-FLP slot folder.
         directory = os.path.join(DATA_DIR, meta["dir"], flp_id)
         try:
@@ -1013,6 +1047,11 @@ def list_audio_files(slot, flp_id):
             "url": f"/drive/media/{slot}/{flp_id}/{fname}",
         })
     return results
+
+
+def last_save_error():
+    """Return the last error string from save_audio_file (empty if none)."""
+    return _last_save_error
 
 
 # Backward-compat wrappers (instrumental-only).
