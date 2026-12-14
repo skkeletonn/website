@@ -2257,7 +2257,9 @@ def _totp_otpauth_uri(secret, username):
 # --------------------------------------------------------------------------
 
 SMTP_HOST = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip()
-SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+# Port 465 (SMTPS/direct SSL) is more reliable than 587 (STARTTLS) on some
+# hosting networks. Override with SMTP_PORT env var if needed.
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "465"))
 SMTP_USER = os.environ.get("SMTP_USER", "").strip()
 SMTP_PASS = os.environ.get("SMTP_PASS", "").strip()
 SMTP_FROM = os.environ.get("SMTP_FROM", "").strip()
@@ -2349,20 +2351,27 @@ def _smtp_send_one(acct, to, subject, html_body):
         msg.attach(MIMEText(html_body, "html"))
         # Force IPv4: Render has no IPv6 egress, so smtp.gmail.com's IPv6
         # address would fail with 'Network is unreachable'. Connect to the
-        # resolved IPv4 but pass the real hostname to starttls for the TLS
-        # SNI/cert so Gmail still validates the connection.
+        # resolved IPv4 but pass the real hostname for TLS SNI/cert.
         ip, host = _resolve_ipv4(SMTP_HOST)
+        # Port 465 = direct SMTPS (SSL from the start). Port 587 = STARTTLS
+        # (upgrade to TLS after connecting). Use whichever the port implies.
+        use_ssl = SMTP_PORT == 465
         # Retry once on timeout: Render's outbound connections can be slow,
-        # and a 15s timeout on the first attempt can fail even when the
-        # second attempt succeeds. Gmail SMTP is reliable once connected.
+        # and a 30s timeout on the first attempt can fail even when the
+        # second attempt succeeds.
         for attempt in range(2):
             try:
-                with smtplib.SMTP(ip or SMTP_HOST, SMTP_PORT, timeout=30) as s:
-                    s.ehlo(host)
-                    s.starttls(host=host)
-                    s.ehlo(host)
-                    s.login(acct["user"], acct["pass"])
-                    s.sendmail(acct["user"], [to], msg.as_string())
+                if use_ssl:
+                    with smtplib.SMTP_SSL(ip or SMTP_HOST, SMTP_PORT, timeout=30, context=None) as s:
+                        s.login(acct["user"], acct["pass"])
+                        s.sendmail(acct["user"], [to], msg.as_string())
+                else:
+                    with smtplib.SMTP(ip or SMTP_HOST, SMTP_PORT, timeout=30) as s:
+                        s.ehlo(host)
+                        s.starttls(host=host)
+                        s.ehlo(host)
+                        s.login(acct["user"], acct["pass"])
+                        s.sendmail(acct["user"], [to], msg.as_string())
                 return True, None
             except (smtplib.SMTPException, OSError) as e:
                 if attempt == 0:
