@@ -2407,7 +2407,7 @@ def _send_email_brevo_api(to, subject, html_body):
                      "api-key": SMTP_API_KEY},
             json={
                 "sender": {"email": SMTP_API_FROM, "name": "Vadrifts"},
-                "to": [{"email": to, "name": ""}],
+                "to": [{"email": to, "name": "Vadrifts User"}],
                 "subject": subject,
                 "htmlContent": html_body,
             },
