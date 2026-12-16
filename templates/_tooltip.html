@@ -10,7 +10,7 @@
     tip.innerHTML = '<div id="tipInner"></div>';
     document.body.appendChild(tip);
     var cache = {};
-    var activeEl = null, hideTimer = null;
+    var activeEl = null, hideTimer = null, showTimer = null, requestId = 0;
 
     function esc(s) { return (s || '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
@@ -18,16 +18,18 @@
       var inner = tip.querySelector('#tipInner');
       if (cache[username]) { render(inner, cache[username]); place(el); return; }
       clearTimeout(hideTimer);
+      var request = ++requestId;
       inner.innerHTML = '<div style="text-align:center;color:#6e6e73;font-size:13px">Loading…</div>';
       tip.style.opacity = '1'; tip.style.visibility = 'visible'; place(el);
       fetch('/api/drive/usercard/' + encodeURIComponent(username))
         .then(function (r) { return r.json(); })
         .then(function (j) {
+          if (request !== requestId || !activeEl || activeEl.getAttribute('data-user') !== username) return;
           if (!j.ok) { cache[username] = null; hide(); return; }
           cache[username] = j;
           render(inner, j); place(el);
         })
-        .catch(function () { cache[username] = null; hide(); });
+        .catch(function () { if (request === requestId) { cache[username] = null; hide(); } });
     }
 
     function render(inner, j) {
@@ -64,13 +66,18 @@
       if (!el) return;
       activeEl = el;
       clearTimeout(hideTimer);
-      show(el, el.getAttribute('data-user'));
+      clearTimeout(showTimer);
+      // Avoid starting a request for quick pass-throughs; keep the wait short
+      // so the card feels responsive while still reducing needless lookups.
+      showTimer = setTimeout(function () { if (activeEl === el) show(el, el.getAttribute('data-user')); }, 70);
     });
     document.addEventListener('mouseout', function (e) {
       var el = e.target.closest('[data-user]');
       if (!el) return;
       var rel = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('[data-user]');
       if (rel === el) return;
+      clearTimeout(showTimer);
+      requestId++;
       hideTimer = setTimeout(hide, 120);
     });
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });

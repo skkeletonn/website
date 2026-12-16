@@ -115,6 +115,8 @@ if psycopg2 and DATABASE_URL:
                 has_instrumental BOOLEAN,
                 has_vocals       BOOLEAN,
                 verified         BOOLEAN,
+                alt_titles       TEXT,
+                soundcloud_links TEXT,
                 updated_at       TIMESTAMP NOT NULL
             )
         """)
@@ -126,6 +128,8 @@ if psycopg2 and DATABASE_URL:
         """)
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user'")
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS display_name TEXT")
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS username_changed_at TIMESTAMP")
+        _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS display_name_changed_at TIMESTAMP")
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS bio TEXT")
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS links TEXT")
         _cur.execute("ALTER TABLE drive_users ADD COLUMN IF NOT EXISTS avatar BYTEA")
@@ -150,6 +154,8 @@ if psycopg2 and DATABASE_URL:
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS vocals_url TEXT")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS vocals_filename TEXT")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS has_vocals BOOLEAN")
+        _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS alt_titles TEXT")
+        _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS soundcloud_links TEXT")
         _cur.execute("ALTER TABLE drive_requests ADD COLUMN IF NOT EXISTS extra TEXT")
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_notifications (
@@ -573,14 +579,16 @@ def verify_user(username, password):
             conn = _get_conn()
             cur = conn.cursor()
             cur.execute(
-                "SELECT uid, username, password_hash, points, role FROM drive_users WHERE username = %s",
+                "SELECT uid, username, password_hash, points, role, email, email_verified, totp_secret FROM drive_users WHERE LOWER(username) = LOWER(%s)",
                 (username,),
             )
             row = cur.fetchone()
             cur.close()
             _put_conn(conn)
             if row and check_password_hash(row[2], password):
-                return {"uid": row[0], "username": row[1], "points": row[3], "role": row[4]}
+                return {"uid": row[0], "username": row[1], "points": row[3], "role": row[4],
+                        "email": row[5] or "", "email_verified": bool(row[6]),
+                        "totp_secret": row[7] or ""}
             return None
         except Exception as e:
             logger.error(f"Drive store: verify_user failed: {e}")
@@ -588,7 +596,10 @@ def verify_user(username, password):
     user = next((u for u in _json_load("drive_users.json", {}).values()
                  if u["username"].lower() == username.lower()), None)
     if user and check_password_hash(user["password_hash"], password):
-        return {"uid": user["uid"], "username": user["username"], "points": user.get("points", 0), "role": user.get("role", "user")}
+        return {"uid": user["uid"], "username": user["username"], "points": user.get("points", 0),
+                "role": user.get("role", "user"), "email": user.get("email") or "",
+                "email_verified": bool(user.get("email_verified")),
+                "totp_secret": user.get("totp_secret") or ""}
     return None
 
 
@@ -611,6 +622,69 @@ def get_user(uid):
     if not user:
         return None
     return {"uid": user["uid"], "username": user["username"], "points": user.get("points", 0), "role": user.get("role", "user")}
+
+
+def rename_user(uid, username, changed_at=None):
+    """Change an account handle and refresh its denormalized public labels."""
+    username = (username or "").strip()
+    if not uid or not _USERNAME_RE.match(username):
+        return False, "Username: 3-24 characters, letters, numbers, . _ - only."
+    with _lock:
+        if _pg_available:
+            try:
+                conn = _get_conn()
+                cur = conn.cursor()
+                cur.execute("SELECT 1 FROM drive_users WHERE LOWER(username) = LOWER(%s) AND uid <> %s", (username, uid))
+                if cur.fetchone():
+                    cur.close(); _put_conn(conn)
+                    return False, "That username is taken."
+                cur.execute("SELECT username FROM drive_users WHERE uid = %s", (uid,))
+                old_row = cur.fetchone()
+                old_username = old_row[0] if old_row else None
+                cur.execute("UPDATE drive_users SET username = %s, username_changed_at = %s WHERE uid = %s", (username, changed_at, uid))
+                if cur.rowcount != 1:
+                    conn.rollback(); cur.close(); _put_conn(conn)
+                    return False, "Account not found."
+                cur.execute("UPDATE drive_points SET username = %s WHERE uid = %s", (username, uid))
+                for table in ("drive_requests", "drive_comments", "drive_changelog"):
+                    cur.execute(f"UPDATE {table} SET username = %s WHERE user_uid = %s", (username, uid))
+                if old_username:
+                    cur.execute("UPDATE drive_follows SET target_id = %s WHERE target_type = 'user' AND target_id = %s", (username, old_username))
+                conn.commit(); cur.close(); _put_conn(conn)
+                _cache_invalidate("leaderboard")
+                _cache_invalidate("requests")
+                return True, None
+            except Exception as e:
+                logger.error(f"Drive store: rename_user failed: {e}")
+                return False, "Could not save your username."
+        users = _json_load("drive_users.json", {})
+        if uid not in users:
+            return False, "Account not found."
+        if any(u.get("uid") != uid and u.get("username", "").lower() == username.lower() for u in users.values()):
+            return False, "That username is taken."
+        old = users[uid].get("username")
+        users[uid]["username"] = username
+        users[uid]["username_changed_at"] = changed_at.isoformat() if hasattr(changed_at, "isoformat") else changed_at
+        _json_save("drive_users.json", users)
+        points = _json_load("drive_points.json", {})
+        if uid in points:
+            points[uid]["username"] = username
+        _json_save("drive_points.json", points)
+        for fname in ("drive_requests.json", "drive_comments.json", "drive_changelog.json"):
+            records = _json_load(fname, [])
+            values = records.values() if isinstance(records, dict) else records
+            for rec in values:
+                if rec.get("user_uid") == uid:
+                    rec["username"] = username
+            _json_save(fname, records)
+        follows = _json_load("drive_follows.json", [])
+        for follow in (follows.values() if isinstance(follows, dict) else follows):
+            if follow.get("target_type") == "user" and follow.get("target_id", "").lower() == (old or "").lower():
+                follow["target_id"] = username
+        _json_save("drive_follows.json", follows)
+        _cache_invalidate("leaderboard")
+        _cache_invalidate("requests")
+        return True, None
 
 
 # --------------------------------------------------------------------------
@@ -688,6 +762,34 @@ def get_user_by_google_id(google_id):
     return None
 
 
+def get_user_by_email(email):
+    """Find an account by its stored verified email address."""
+    email = (email or "").strip().lower()
+    if not email:
+        return None
+    if _pg_available:
+        try:
+            conn = _get_conn()
+            cur = conn.cursor()
+            cur.execute("SELECT uid, username, points, role FROM drive_users WHERE LOWER(email) = %s AND email_verified = TRUE LIMIT 2", (email,))
+            rows = cur.fetchall()
+            cur.close(); _put_conn(conn)
+            if len(rows) != 1:
+                return None
+            row = rows[0]
+            return {"uid": row[0], "username": row[1], "points": row[2], "role": row[3]}
+        except Exception as e:
+            logger.error(f"Drive store: get_user_by_email failed: {e}")
+            return None
+    matches = [u for u in _json_load("drive_users.json", {}).values()
+               if u.get("email_verified") and (u.get("email") or "").strip().lower() == email]
+    if len(matches) != 1:
+        return None
+    user = matches[0]
+    return {"uid": user["uid"], "username": user["username"],
+            "points": user.get("points", 0), "role": user.get("role", "user")}
+
+
 def get_user_by_discord_id(discord_id):
     """Look up a user by their linked Discord account ID. Returns user dict or None."""
     if not discord_id:
@@ -723,6 +825,7 @@ def get_user_by_discord_id(discord_id):
 
 _UID_SAFE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 _PROFILE_DEFAULT = {"display_name": "", "bio": "", "links": {}, "avatar_v": 0, "profile_done": False,
+                    "username_changed_at": None, "display_name_changed_at": None,
                     "email": "", "email_verified": False, "verified_sc": "", "totp_secret": "", "totp_verified": False,
                     "avatar_approved": False, "verified": False,
                     "discord_id": "", "discord_username": "", "discord_review": False}
@@ -743,7 +846,7 @@ def get_profile(uid):
         try:
             conn = _get_conn()
             cur = conn.cursor()
-            cur.execute("SELECT display_name, bio, links, avatar_v, profile_done, email, email_verified, verified_sc, totp_secret, totp_verified, avatar_approved, verified, discord_id, discord_username, discord_review FROM drive_users WHERE uid = %s", (uid,))
+            cur.execute("SELECT display_name, bio, links, avatar_v, profile_done, email, email_verified, verified_sc, totp_secret, totp_verified, avatar_approved, verified, discord_id, discord_username, discord_review, username_changed_at, display_name_changed_at FROM drive_users WHERE uid = %s", (uid,))
             row = cur.fetchone()
             cur.close()
             _put_conn(conn)
@@ -758,7 +861,8 @@ def get_profile(uid):
                            verified_sc=row[7] or "",
                            totp_secret=row[8] or "", totp_verified=bool(row[9]),
                            avatar_approved=bool(row[10]), verified=bool(row[11]),
-                           discord_id=row[12] or "", discord_username=row[13] or "", discord_review=bool(row[14]))
+                           discord_id=row[12] or "", discord_username=row[13] or "", discord_review=bool(row[14]),
+                           username_changed_at=row[15], display_name_changed_at=row[16])
             return out
         except Exception as e:
             logger.error(f"Drive store: get_profile failed: {e}")
@@ -772,13 +876,14 @@ def get_profile(uid):
                totp_secret=u.get("totp_secret") or "", totp_verified=bool(u.get("totp_verified")),
                avatar_approved=bool(u.get("avatar_approved")), verified=bool(u.get("verified")),
                discord_id=u.get("discord_id") or "", discord_username=u.get("discord_username") or "",
-               discord_review=bool(u.get("discord_review")))
+               discord_review=bool(u.get("discord_review")), username_changed_at=u.get("username_changed_at"),
+               display_name_changed_at=u.get("display_name_changed_at"))
     return out
 
 
 def update_profile(uid, fields):
-    """Save any of display_name, bio, links (dict), profile_done, email, email_verified, verified_sc, totp_secret, totp_verified, avatar_approved, verified."""
-    allowed = {k: fields[k] for k in ("display_name", "bio", "links", "profile_done", "email", "email_verified", "verified_sc", "totp_secret", "totp_verified", "avatar_approved", "verified", "discord_id", "discord_username", "discord_review") if k in fields}
+    """Save profile fields and their cooldown timestamps."""
+    allowed = {k: fields[k] for k in ("display_name", "bio", "links", "profile_done", "email", "email_verified", "verified_sc", "totp_secret", "totp_verified", "avatar_approved", "verified", "discord_id", "discord_username", "discord_review", "username_changed_at", "display_name_changed_at") if k in fields}
     if not uid or not allowed:
         return False
     with _lock:
@@ -804,6 +909,9 @@ def update_profile(uid, fields):
         users = _json_load("drive_users.json", {})
         if uid not in users:
             return False
+        for key in ("username_changed_at", "display_name_changed_at"):
+            if hasattr(allowed.get(key), "isoformat"):
+                allowed[key] = allowed[key].isoformat()
         users[uid].update(allowed)
         _json_save("drive_users.json", users)
         return True
@@ -889,7 +997,7 @@ def get_overrides():
         try:
             conn = _get_conn()
             cur = conn.cursor()
-            cur.execute("SELECT flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, vocals_url, vocals_filename, has_instrumental, has_vocals, verified FROM drive_overrides")
+            cur.execute("SELECT flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, vocals_url, vocals_filename, has_instrumental, has_vocals, verified, alt_titles, soundcloud_links FROM drive_overrides")
             rows = cur.fetchall()
             cur.close()
             _put_conn(conn)
@@ -899,7 +1007,8 @@ def get_overrides():
                        "instrumental_filename": r[7], "vocals_url": r[8],
                        "vocals_filename": r[9],
                        "has_instrumental": r[10], "has_vocals": r[11],
-                       "verified": r[12]}
+                       "verified": r[12], "alt_titles": r[13],
+                       "soundcloud_links": r[14]}
                 for r in rows
             }
             _cache_set("overrides", result)
@@ -920,8 +1029,8 @@ def save_override(flp_id, data):
                 conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("""
-                    INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, vocals_url, vocals_filename, has_instrumental, has_vocals, verified, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, vocals_url, vocals_filename, has_instrumental, has_vocals, verified, alt_titles, soundcloud_links, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (flp_id) DO UPDATE SET
                         name = COALESCE(EXCLUDED.name, drive_overrides.name),
                         cover = COALESCE(EXCLUDED.cover, drive_overrides.cover),
@@ -935,6 +1044,8 @@ def save_override(flp_id, data):
                         has_instrumental = COALESCE(EXCLUDED.has_instrumental, drive_overrides.has_instrumental),
                         has_vocals = COALESCE(EXCLUDED.has_vocals, drive_overrides.has_vocals),
                         verified = COALESCE(EXCLUDED.verified, drive_overrides.verified),
+                        alt_titles = COALESCE(EXCLUDED.alt_titles, drive_overrides.alt_titles),
+                        soundcloud_links = COALESCE(EXCLUDED.soundcloud_links, drive_overrides.soundcloud_links),
                         updated_at = EXCLUDED.updated_at
                 """, (
                     flp_id, data.get("name"), data.get("cover"),
@@ -942,6 +1053,8 @@ def save_override(flp_id, data):
                     data.get("instrumental_url"), data.get("instrumental_filename"),
                     data.get("vocals_url"), data.get("vocals_filename"),
                     data.get("has_instrumental"), data.get("has_vocals"), data.get("verified"),
+                    json.dumps(data.get("alt_titles")) if isinstance(data.get("alt_titles"), list) else data.get("alt_titles"),
+                    json.dumps(data.get("soundcloud_links")) if isinstance(data.get("soundcloud_links"), list) else data.get("soundcloud_links"),
                     datetime.utcnow(),
                 ))
                 conn.commit()
@@ -954,7 +1067,7 @@ def save_override(flp_id, data):
                 return False
         overrides = _json_load("drive_overrides.json", {})
         entry = overrides.setdefault(flp_id, {})
-        for key in ("name", "cover", "soundcloud", "about", "lyrics", "instrumental_url", "instrumental_filename", "vocals_url", "vocals_filename", "has_instrumental", "has_vocals", "verified"):
+        for key in ("name", "cover", "soundcloud", "about", "lyrics", "instrumental_url", "instrumental_filename", "vocals_url", "vocals_filename", "has_instrumental", "has_vocals", "verified", "alt_titles", "soundcloud_links"):
             if key in data and data[key] is not None:
                 entry[key] = data[key]
         _json_save("drive_overrides.json", overrides)

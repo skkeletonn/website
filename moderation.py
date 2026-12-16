@@ -362,6 +362,30 @@ def check_request_value(kind, value, flp_id=None):
     value = (value or "").strip()
     if kind == "soundcloud":
         return clean_soundcloud_url(value)
+    if kind == "soundcloud_links":
+        urls = [line.strip() for line in value.splitlines() if line.strip()]
+        if not urls or len(urls) > 10:
+            return None, "Add between 1 and 10 SoundCloud links, one per line."
+        clean = []
+        for url in urls:
+            item, error = clean_soundcloud_url(url)
+            if error:
+                return None, error
+            if item not in clean:
+                clean.append(item)
+        return "\n".join(clean), None
+    if kind == "alt_titles":
+        titles = [re.sub(r"\s+", " ", line).strip() for line in value.splitlines() if line.strip()]
+        if len(titles) > 20 or any(len(title) > 100 for title in titles):
+            return None, "Add up to 20 alternate titles, each 100 characters or fewer."
+        clean = []
+        for title in titles:
+            ok, why = check_free_text(title, "That alternate title", light=True)
+            if not ok:
+                return None, why
+            if title.casefold() not in {x.casefold() for x in clean}:
+                clean.append(title)
+        return "\n".join(clean), None
     if kind == "cover":
         return clean_image_url(value)
     if kind in ("instrumental", "vocals"):

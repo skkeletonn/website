@@ -294,6 +294,7 @@
           <span class="badge badge-verified"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>verified</span>
           {% endif %}
         </div>
+        {% if flp.alt_titles %}<div class="alt-title-row" aria-label="Alternate titles"><span>Also known as</span>{% for title in flp.alt_titles %}<span class="alt-title-chip">{{ title }}</span>{% endfor %}</div>{% endif %}
       </div>
       </div>
     </header>
@@ -353,8 +354,12 @@
             <p class="edit-intro">Leave a field blank to keep what’s there. Every filled field is included in this one submission.</p>
             <label for="ed-name">Track name</label>
             <input type="text" id="ed-name" maxlength="500" placeholder="Current: {{ flp.display_name }}">
-            <label for="ed-sc">SoundCloud track</label>
-            <input type="text" id="ed-sc" maxlength="500" placeholder="Paste a SoundCloud track URL to capture its cover art">
+            <label for="ed-alt-titles">Alternate titles</label>
+            <textarea id="ed-alt-titles" maxlength="2500" rows="3" placeholder="One title per line — useful when one FLP contains several songs">{{ flp.alt_titles|join('\n') }}</textarea>
+            <p class="hint">Up to 20 titles. Put one title on each line.</p>
+            <label for="ed-sc">SoundCloud tracks</label>
+            <textarea id="ed-sc" maxlength="6000" rows="4" placeholder="One SoundCloud URL per line">{{ flp.soundcloud_links|join('\n') }}</textarea>
+            <p class="hint">Add multiple links when the project contains several songs.</p>
             <label for="ed-about">About</label>
             <textarea id="ed-about" maxlength="1200" placeholder="Short context about this project…"></textarea>
             <label for="ed-lyrics">Lyrics</label>
@@ -394,6 +399,7 @@
       </div>
       <div class="audio-tab-panels">
         <div class="audio-tab-panel active" data-panel="instrumental">
+          {% if flp.soundcloud_links %}<div class="sc-track-list"><b>SoundCloud tracks</b>{% for link in flp.soundcloud_links %}<div class="sc-track-item"><a href="{{ link }}" target="_blank" rel="noopener noreferrer">Track {{ loop.index }} · Open SoundCloud</a><button class="sc-track-play" type="button" data-sc-url="{{ link }}">Play here</button><div class="sc-track-player" hidden></div></div>{% endfor %}</div>{% endif %}
           {% if flp.instrumental_url %}
             {% if 'soundcloud.com' in flp.instrumental_url %}<div class="instrumental-sc"><iframe title="Instrumental SoundCloud player" src="https://w.soundcloud.com/player/?url={{ flp.instrumental_url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" allow="autoplay"></iframe></div>
             {% else %}<div class="audio-player" data-src="{{ flp.instrumental_url }}"><button type="button" class="ap-play" aria-label="Play"><svg class="i" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button><div class="ap-track" role="slider" aria-label="Seek" tabindex="0"><div class="ap-fill"></div></div><span class="ap-time">0:00 / 0:00</span>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="ap-dl" href="{{ flp.instrumental_url }}?download=1" download="{{ flp.instrumental_filename or 'instrumental' }}">Download</a>{% endif %}<audio preload="metadata" src="{{ flp.instrumental_url }}"></audio></div>{% endif %}
@@ -644,13 +650,24 @@
         close.addEventListener('click', function () { coverPlayer.hidden = true; coverPlayer.replaceChildren(); coverPlay.hidden = false; });
         coverPlayer.replaceChildren(frame, close); coverPlayer.hidden = false; coverPlay.hidden = true;
       });
+      $$('.sc-track-play').forEach(function (button) {
+        button.addEventListener('click', function () {
+          var slot = button.parentElement.querySelector('.sc-track-player');
+          if (!slot.hidden) { slot.hidden = true; slot.replaceChildren(); button.textContent = 'Play here'; return; }
+          var frame = document.createElement('iframe');
+          frame.title = 'SoundCloud track player'; frame.allow = 'autoplay';
+          frame.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(button.dataset.scUrl) + '&color=%23c7f36b&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false';
+          slot.replaceChildren(frame); slot.hidden = false; button.textContent = 'Stop player';
+        });
+      });
 
       // combined save
       var saveBtn = $('#saveEdits');
       if (saveBtn) saveBtn.addEventListener('click', function () {
         var edits = {};
         if ($('#ed-name').value.trim()) edits.name = $('#ed-name').value.trim();
-        if ($('#ed-sc').value.trim()) edits.soundcloud = $('#ed-sc').value.trim();
+        if ($('#ed-sc').value.trim()) edits.soundcloud_links = $('#ed-sc').value.trim();
+        if ($('#ed-alt-titles').value.trim()) edits.alt_titles = $('#ed-alt-titles').value.trim();
         if ($('#ed-about').value.trim()) edits.about = $('#ed-about').value.trim();
         if ($('#ed-lyrics').value.trim()) edits.lyrics = $('#ed-lyrics').value.trim();
         if ($('#ed-instrumental').value.trim()) edits.instrumental = $('#ed-instrumental').value.trim();
@@ -680,7 +697,7 @@
       // clear
       var clearBtn = $('#clearEdits');
       if (clearBtn) clearBtn.addEventListener('click', function () {
-        ['ed-name','ed-sc','ed-about','ed-lyrics','ed-instrumental','ed-instrumental-filename','ed-vocals','ed-vocals-filename'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
+        ['ed-name','ed-sc','ed-alt-titles','ed-about','ed-lyrics','ed-instrumental','ed-instrumental-filename','ed-vocals','ed-vocals-filename'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
         var file=$('#instFile');if(file)file.value='';
       });
 
