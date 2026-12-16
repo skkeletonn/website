@@ -4239,12 +4239,11 @@ def drive_usercard(username):
         cached = _usercard_cache.get(uname_lower)
         if cached and cached[0] > now:
             return jsonify(cached[1])
-    target = flp_store.get_user_by_username(username)
+    target = flp_store.get_user_card(username)
     if not target:
         with _usercard_cache_lock:
             _usercard_cache[uname_lower] = (now + _USERCARD_TTL, {"ok": False, "error": "User not found."})
         return jsonify({"ok": False, "error": "User not found."}), 404
-    target = _with_profile(target)
     links = [{"platform": k, "label": moderation.PROFILE_PLATFORMS[k][0], "url": v}
              for k, v in target.get("links", {}).items() if k in moderation.PROFILE_PLATFORMS]
     resp = {
@@ -4274,7 +4273,16 @@ def drive_usercard(username):
 # --------------------------------------------------------------------------
 
 def _discord_redirect_uri():
-    return DISCORD_OAUTH_REDIRECT_URI
+    """Build the absolute callback URL from the current request.
+
+    Uses the request host so the callback matches whichever domain the user
+    is actually on (vadrifts.onrender.com or valorium.onrender.com). Must
+    match the URI registered in the Discord Developer Portal exactly.
+    """
+    if DISCORD_OAUTH_REDIRECT_URI:
+        return DISCORD_OAUTH_REDIRECT_URI
+    base = request.host_url.rstrip("/")
+    return base + "/drive/auth/discord/callback"
 
 
 @app.route('/drive/auth/discord')
