@@ -347,6 +347,30 @@ def _put_conn(conn):
         pass
 
 
+def _pg_retry_op(op_fn, max_retries=3):
+    """Run a PG operation function with retry on transient SSL/connection errors.
+
+    Supabase periodically drops connections mid-query (SSL SYSCALL EOF,
+    "connection has been closed"). Retry with backoff so a brief blip doesn't
+    surface as an empty result to the user.
+    """
+    for attempt in range(max_retries):
+        try:
+            return op_fn()
+        except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
+            msg = str(e)
+            if any(x in msg for x in ["SSL SYSCALL", "EOF", "closed unexpectedly", "Hot standby"]):
+                if attempt < max_retries - 1:
+                    logger.warning(
+                        f"Drive store: transient PG error, retry {attempt+1}/{max_retries}: {msg}")
+                    time.sleep(0.8 * (attempt + 1))
+                    continue
+            raise
+        except Exception:
+            raise
+    return None
+
+
 # Short-TTL in-memory cache for read-heavy, rarely-changing data. Every
 # page load calls get_overrides() and get_drive_file_ids(); each is a
 # separate round-trip to a remote database (Supabase). Caching them cuts
@@ -1442,7 +1466,7 @@ def award_points(user_uid, points, username=None):
 def get_leaderboard(limit=50):
     """[{username, points, display_name, avatar_v}] best first."""
     if _pg_available:
-        try:
+        def _op():
             conn = _get_conn()
             cur = conn.cursor()
             cur.execute("SELECT username, points, display_name, avatar_v FROM drive_users ORDER BY points DESC, username LIMIT %s", (limit,))
@@ -1450,6 +1474,8 @@ def get_leaderboard(limit=50):
             cur.close()
             _put_conn(conn)
             return [{"username": r[0], "points": r[1], "display_name": r[2] or "", "avatar_v": int(r[3] or 0)} for r in rows]
+        try:
+            return _pg_retry_op(_op)
         except Exception as e:
             logger.error(f"Drive store: get_leaderboard failed: {e}")
             return []
