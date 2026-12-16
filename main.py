@@ -3269,8 +3269,17 @@ def _drive_audio_media(slot, flp_id, filename):
     download = request.args.get("download") == "1"
     dl_name = None
     if download:
-        ov = flp_store.get_overrides().get(safe_id) or {}
-        dl_name = ov.get(f"{slot}_filename") or stored_name
+        if slot == "vocals":
+            # Vocals: use the actual stored filename so each multi-stem
+            # vocal downloads with its own correct name. The override's
+            # vocals_filename only holds one value and can't represent
+            # each individual stem.
+            dl_name = stored_name
+        else:
+            # Instrumental (single file): use the user's custom filename
+            # from the override, falling back to the stored name.
+            ov = flp_store.get_overrides().get(safe_id) or {}
+            dl_name = ov.get(f"{slot}_filename") or stored_name
     return send_file(io.BytesIO(data), mimetype=mimetype,
                      as_attachment=bool(download), download_name=dl_name if download else None,
                      conditional=True, max_age=31536000)
