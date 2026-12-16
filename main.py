@@ -2869,17 +2869,17 @@ def _sync_vocals_from_drive(force=False):
                 if file_size > 50 * 1024 * 1024:
                     logger.warning(f"Drive vocals sync: skipping {flp_id} ({rel}) - file is {file_size // (1024*1024)}MB (over 50MB limit)")
                     continue
-                with open(tmp_path, "rb") as f:
-                    data = f.read()
                 # Prefer GitHub Releases for storage (unlimited bandwidth, $0).
                 # Render's 5GB/month free bandwidth cap gets consumed by audio
                 # streaming, so hosting audio on GitHub eliminates that cost.
+                # Pass the file path directly - _upload_audio_to_github streams
+                # it to GitHub, and save_audio_file reads size from the path.
                 github_url = None
-                if _upload_audio_to_github("vocals", flp_id, stored_name, data):
+                if _upload_audio_to_github("vocals", flp_id, stored_name, tmp_path):
                     github_url = _github_audio_url("vocals", flp_id, stored_name)
                 # Store metadata + github_url in the DB. Audio bytes are NOT
                 # stored in the DB - they live on GitHub Releases.
-                if not flp_store.save_audio_file("vocals", flp_id, stored_name, mimetype, data, github_url=github_url):
+                if not flp_store.save_audio_file("vocals", flp_id, stored_name, mimetype, tmp_path, github_url=github_url):
                     err = flp_store.last_save_error()
                     if err and ("read-only" in err or "read only" in err):
                         # Supabase is in maintenance/read-only mode. Pause longer
@@ -3146,15 +3146,43 @@ def _drive_audio_upload(slot):
     filename = secrets.token_hex(16) + ext
     original_name = secure_filename(upload.filename) or f"{slot}{ext}"
     mimetype = mimetypes.guess_type(upload.filename)[0] or "application/octet-stream"
-    # Read the bytes and upload to GitHub Releases (unlimited bandwidth, $0).
-    # Audio bytes are NOT stored in the DB - only metadata + github_url.
-    data = upload.read()
+    # Save uploaded file to a temp file, then stream-upload to GitHub
+    # Releases. Loading the full file into memory causes Render's proxy to
+    # mangle large request bodies, resulting in 422 file_content errors.
+    tmpdir = tempfile.mkdtemp(prefix="upld_")
+    tmp_path = os.path.join(tmpdir, filename)
+    data_size = 0
+    try:
+        with open(tmp_path, "wb") as tf:
+            while True:
+                chunk = upload.stream.read(1024 * 1024)
+                if not chunk:
+                    break
+                tf.write(chunk)
+                data_size += len(chunk)
+    except Exception as e:
+        logger.error(f"GitHub audio: failed to save upload temp file: {e}")
+        return jsonify({"ok": False, "error": "Could not process that audio file."}), 500
+    if data_size == 0 or data_size > _DRIVE_AUDIO_MAX_BYTES:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        return jsonify({"ok": False, "error": "Audio files must be under 100 MB. For larger files, use a SoundCloud link instead."}), 400
     gh_url = None
-    if _upload_audio_to_github(slot, safe_id, filename, data):
+    if _upload_audio_to_github(slot, safe_id, filename, tmp_path):
         gh_url = _github_audio_url(slot, safe_id, filename)
     # Store metadata + github_url in the DB (no BYTEA).
-    if not flp_store.save_audio_file(slot, safe_id, filename, mimetype, data, github_url=gh_url):
+    if not flp_store.save_audio_file(slot, safe_id, filename, mimetype, tmp_path, github_url=gh_url):
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
         return jsonify({"ok": False, "error": "Could not store that audio file."}), 500
+    try:
+        os.unlink(tmp_path)
+    except OSError:
+        pass
     return jsonify({"ok": True, "url": gh_url or f"/drive/media/{slot}/{safe_id}/{filename}",
                     "filename": original_name})
 
@@ -3185,12 +3213,16 @@ def _github_audio_url(slot, flp_id, filename):
     )
 
 
-def _upload_audio_to_github(slot, flp_id, filename, data):
-    """Upload audio bytes to GitHub Releases as an asset. Returns True on success.
+def _upload_audio_to_github(slot, flp_id, filename, src):
+    """Upload audio to GitHub Releases as an asset. Returns True on success.
+
+    `src` can be raw bytes or a file path (str). If it's a file path, the
+    file is streamed to GitHub in chunks, avoiding loading the entire
+    file into memory and preventing Render's proxy from mangling large
+    in-memory request bodies (which caused 422 file_content errors).
 
     Uses the same PAT (GITHUB_TOKEN) that build_github_releases.py uses for
-    zips. If GITHUB_TOKEN or GITHUB_REPO_FULL aren't set, returns False
-    (the caller falls back to BYTEA storage).
+    zips. If GITHUB_TOKEN or GITHUB_REPO_FULL aren't set, returns False.
     """
     if not GITHUB_TOKEN or not GITHUB_REPO_FULL:
         return False
@@ -3234,18 +3266,35 @@ def _upload_audio_to_github(slot, flp_id, filename, data):
                                     timeout=30)
     except Exception:
         pass
-    if not data:
+    # Build the request body: stream from file if path, else use bytes
+    file_size = 0
+    body = None
+    if isinstance(src, (str, bytes)):
+        # str = file path, bytes = raw data
+        if isinstance(src, str):
+            try:
+                file_size = os.path.getsize(src)
+            except OSError:
+                logger.error(f"GitHub audio: file not found for upload: {src}")
+                return False
+            body = open(src, "rb")
+        else:
+            file_size = len(src)
+            body = src
+    if file_size == 0:
         logger.error(f"GitHub audio: upload skipped, empty data for {slot}/{flp_id}/{filename}")
         return False
-    logger.info(f"GitHub audio: uploading {slot}/{flp_id}/{filename} ({len(data)} bytes)")
+    logger.info(f"GitHub audio: uploading {slot}/{flp_id}/{filename} ({file_size} bytes)")
     r = requests.post(
         f"https://uploads.github.com/repos/{GITHUB_REPO_FULL}/releases/{release_id}/assets?name={asset_name}",
         headers={"Authorization": f"token {GITHUB_TOKEN}",
                  "Content-Type": "application/octet-stream"},
-        data=data, timeout=300,
+        data=body, timeout=300,
     )
+    if hasattr(body, "close"):
+        body.close()
     if r.status_code in (201, 202):
-        logger.info(f"GitHub audio: uploaded {slot}/{flp_id}/{filename} ({len(data)//1024}KB)")
+        logger.info(f"GitHub audio: uploaded {slot}/{flp_id}/{filename} ({file_size//1024}KB)")
         return True
     logger.error(f"GitHub audio: upload failed {r.status_code}: {r.text[:200]}")
     return False
