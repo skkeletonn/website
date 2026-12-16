@@ -2827,6 +2827,11 @@ def _sync_vocals_from_drive(force=False):
     if not DRIVE_API_KEY:
         logger.warning("Drive vocals sync: DRIVE_API_KEY not set, skipping")
         return 0
+    # Check disk usage before syncing - warn if DB is near the limit.
+    disk = flp_store.check_disk_usage()
+    if disk:
+        logger.info(f"Drive vocals sync: DB disk usage is {disk['db_size_mb']:.1f}MB "
+                     f"({disk['percent']}% of 500MB limit)")
     synced = 0
     session = requests.Session()
     total = len(FLP_DRIVE_FOLDER_IDS)
@@ -2872,9 +2877,9 @@ def _sync_vocals_from_drive(force=False):
                 github_url = None
                 if _upload_audio_to_github("vocals", flp_id, stored_name, data):
                     github_url = _github_audio_url("vocals", flp_id, stored_name)
-                # Also store in BYTEA as fallback (serves from local if GitHub
-                # is unavailable, and for the media route's by-filename lookup).
-                if not flp_store.save_audio_file("vocals", flp_id, stored_name, mimetype, data):
+                # Store metadata + github_url in the DB. Audio bytes are NOT
+                # stored in the DB - they live on GitHub Releases.
+                if not flp_store.save_audio_file("vocals", flp_id, stored_name, mimetype, data, github_url=github_url):
                     err = flp_store.last_save_error()
                     if err and ("read-only" in err or "read only" in err):
                         # Supabase is in maintenance/read-only mode. Pause longer
@@ -3141,18 +3146,16 @@ def _drive_audio_upload(slot):
     filename = secrets.token_hex(16) + ext
     original_name = secure_filename(upload.filename) or f"{slot}{ext}"
     mimetype = mimetypes.guess_type(upload.filename)[0] or "application/octet-stream"
-    # Read the bytes and store them durably (Postgres BYTEA survives Render's
-    # ephemeral disk; disk is only the local-dev fallback).
+    # Read the bytes and upload to GitHub Releases (unlimited bandwidth, $0).
+    # Audio bytes are NOT stored in the DB - only metadata + github_url.
     data = upload.read()
-    if not flp_store.save_audio_file(slot, safe_id, filename, mimetype, data):
-        return jsonify({"ok": False, "error": "Could not store that audio file."}), 500
-    # Also upload to GitHub Releases so the media route redirects there
-    # (unlimited bandwidth, $0). Render's 5GB/month cap gets consumed by
-    # audio streaming, so hosting audio on GitHub eliminates that cost.
+    gh_url = None
     if _upload_audio_to_github(slot, safe_id, filename, data):
         gh_url = _github_audio_url(slot, safe_id, filename)
-        return jsonify({"ok": True, "url": gh_url, "filename": original_name})
-    return jsonify({"ok": True, "url": f"/drive/media/{slot}/{safe_id}/{filename}",
+    # Store metadata + github_url in the DB (no BYTEA).
+    if not flp_store.save_audio_file(slot, safe_id, filename, mimetype, data, github_url=gh_url):
+        return jsonify({"ok": False, "error": "Could not store that audio file."}), 500
+    return jsonify({"ok": True, "url": gh_url or f"/drive/media/{slot}/{safe_id}/{filename}",
                     "filename": original_name})
 
 
@@ -3246,41 +3249,47 @@ def _upload_audio_to_github(slot, flp_id, filename, data):
 
 
 def _drive_audio_media(slot, flp_id, filename):
-    """Serve a slot's audio. If the audio is on GitHub Releases, redirect there
-    (unlimited bandwidth, $0). Otherwise stream from BYTEA (Render bandwidth)."""
+    """Serve a slot's audio. Audio lives on GitHub Releases - redirect there
+    (unlimited bandwidth, $0). The DB only stores metadata + github_url."""
     safe_id = secure_filename(flp_id)
     safe_name = secure_filename(filename)
     if safe_id != flp_id or safe_name != filename or os.path.splitext(filename)[1].lower() not in _DRIVE_AUDIO_EXTENSIONS:
         return jsonify({"error": "Not found."}), 404
-    # Check if this audio is hosted on GitHub Releases (unlimited bandwidth,
-    # $0 - Render's 5GB/month cap gets consumed by audio streaming). Construct
-    # the GitHub URL directly from the asset naming convention so each file
-    # redirects to its own asset (works for multiple vocals per FLP).
-    gh_url = _github_audio_url(slot, safe_id, safe_name)
-    if gh_url and GITHUB_REPO_FULL:
-        return redirect(gh_url)
+    # Look up the audio metadata (github_url) from the DB.
     rec = flp_store.get_audio_file(slot, safe_id, filename)
     if not rec:
         return jsonify({"error": f"This {slot} file is no longer available on the site. It may have been removed or replaced."}), 410
-    stored_name, mimetype, data = rec
-    # Inline (streamed) for the <audio> player; attachment with the uploader's
-    # original filename when ?download=1 so the saved file matches what they
-    # named it.
+    stored_name, mimetype, github_url = rec
+    # If we have a GitHub URL, redirect there (audio is hosted on GitHub
+    # Releases - unlimited bandwidth, $0). Construct the URL from the asset
+    # naming convention if github_url isn't stored, so old rows still work.
+    gh_url = github_url or _github_audio_url(slot, safe_id, safe_name)
+    if gh_url and GITHUB_REPO_FULL:
+        # For downloads, append ?download=1 is meaningless on GitHub - the
+        # browser will download the asset. For inline playback, GitHub serves
+        # the file directly. Both work.
+        return redirect(gh_url)
+    # Fallback: no GitHub URL and GITHUB_REPO_FULL not set. This only happens
+    # in local-dev (where bytes exist on disk). In production, audio is always
+    # on GitHub.
+    data_bytes = None
+    if not github_url:
+        # Local-dev: read from disk as a last resort.
+        directory = os.path.join(flp_store.DATA_DIR, flp_store._AUDIO_SLOTS[slot]["dir"], safe_id)
+        path = os.path.join(directory, safe_name)
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                data_bytes = f.read()
+    if data_bytes is None:
+        return jsonify({"error": f"This {slot} file is no longer available."}), 410
     download = request.args.get("download") == "1"
-    dl_name = None
-    if download:
-        if slot == "vocals":
-            # Vocals: use the actual stored filename so each multi-stem
-            # vocal downloads with its own correct name. The override's
-            # vocals_filename only holds one value and can't represent
-            # each individual stem.
-            dl_name = stored_name
-        else:
-            # Instrumental (single file): use the user's custom filename
-            # from the override, falling back to the stored name.
-            ov = flp_store.get_overrides().get(safe_id) or {}
-            dl_name = ov.get(f"{slot}_filename") or stored_name
-    return send_file(io.BytesIO(data), mimetype=mimetype,
+    dl_name = stored_name
+    if download and slot == "instrumental":
+        # Instrumental (single file): use the user's custom filename from
+        # the override, falling back to the stored name.
+        ov = flp_store.get_overrides().get(safe_id) or {}
+        dl_name = ov.get(f"{slot}_filename") or stored_name
+    return send_file(io.BytesIO(data_bytes), mimetype=mimetype,
                      as_attachment=bool(download), download_name=dl_name if download else None,
                      conditional=True, max_age=31536000)
 
