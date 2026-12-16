@@ -986,6 +986,16 @@ def save_audio_file(slot, flp_id, filename, mimetype, data, github_url=None):
     if not meta:
         return False
     table = meta["table"]
+    # data can be raw bytes or a file path (str). If it's a path, resolve
+    # the size from the file and read from it for the disk fallback.
+    if isinstance(data, str):
+        try:
+            data_size = os.path.getsize(data)
+        except OSError:
+            logger.error(f"Drive store: save_audio_file ({slot}) file not found: {data}")
+            return False
+    else:
+        data_size = len(data)
     # Instrumental: one file per FLP (ON CONFLICT replaces it).
     # Vocals: multiple stems per FLP (plain INSERT adds a new row each time).
     conflict_clause = (
