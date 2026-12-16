@@ -3234,11 +3234,14 @@ def _upload_audio_to_github(slot, flp_id, filename, data):
                                     timeout=30)
     except Exception:
         pass
+    if not data:
+        logger.error(f"GitHub audio: upload skipped, empty data for {slot}/{flp_id}/{filename}")
+        return False
+    logger.info(f"GitHub audio: uploading {slot}/{flp_id}/{filename} ({len(data)} bytes)")
     r = requests.post(
         f"https://uploads.github.com/repos/{GITHUB_REPO_FULL}/releases/{release_id}/assets?name={asset_name}",
         headers={"Authorization": f"token {GITHUB_TOKEN}",
-                 "Content-Type": "application/octet-stream",
-                 "Content-Length": str(len(data))},
+                 "Content-Type": "application/octet-stream"},
         data=data, timeout=300,
     )
     if r.status_code in (201, 202):
