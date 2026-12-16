@@ -2819,6 +2819,14 @@ def _sync_vocals_from_drive(force=False):
                     continue
                 with open(tmp_path, "rb") as f:
                     data = f.read()
+                # Prefer GitHub Releases for storage (unlimited bandwidth, $0).
+                # Render's 5GB/month free bandwidth cap gets consumed by audio
+                # streaming, so hosting audio on GitHub eliminates that cost.
+                github_url = None
+                if _upload_audio_to_github("vocals", flp_id, stored_name, data):
+                    github_url = _github_audio_url("vocals", flp_id, stored_name)
+                # Also store in BYTEA as fallback (serves from local if GitHub
+                # is unavailable, and for the media route's by-filename lookup).
                 if not flp_store.save_audio_file("vocals", flp_id, stored_name, mimetype, data):
                     err = flp_store.last_save_error()
                     if err and ("read-only" in err or "read only" in err):
@@ -2827,19 +2835,20 @@ def _sync_vocals_from_drive(force=False):
                         # file rather than hammering a read-only DB.
                         logger.warning(f"Drive vocals sync: DB read-only, pausing 15s for {flp_id}")
                         time.sleep(15)
-                    del data  # free memory promptly (avoids OOM on 512MB Render)
+                    del data
                     continue
                 del data
-                url = f"/drive/media/vocals/{flp_id}/{stored_name}"
+                # Use the GitHub URL as the primary vocals_url so the media
+                # route redirects there (no Render bandwidth). Fall back to
+                # the local media URL if GitHub upload didn't happen.
+                url = github_url or f"/drive/media/vocals/{flp_id}/{stored_name}"
                 flp_store.save_override(flp_id, {"vocals_url": url,
                                                  "vocals_filename": original_name,
                                                  "has_vocals": True})
                 synced += 1
+                if synced % 10 == 0:
+                    logger.info(f"Drive vocals sync: {synced} synced so far ({i + 1}/{total})")
                 time.sleep(0.3)  # small pause between multiple files in a folder
-            continue
-            ext = os.path.splitext(original_name)[1].lower()
-            if synced % 10 == 0:
-                logger.info(f"Drive vocals sync: {synced} synced so far ({i + 1}/{total})")
         except Exception as e:
             logger.warning(f"Drive vocals sync: error on {flp_id}: {e}")
         finally:
@@ -3090,6 +3099,12 @@ def _drive_audio_upload(slot):
     data = upload.read()
     if not flp_store.save_audio_file(slot, safe_id, filename, mimetype, data):
         return jsonify({"ok": False, "error": "Could not store that audio file."}), 500
+    # Also upload to GitHub Releases so the media route redirects there
+    # (unlimited bandwidth, $0). Render's 5GB/month cap gets consumed by
+    # audio streaming, so hosting audio on GitHub eliminates that cost.
+    if _upload_audio_to_github(slot, safe_id, filename, data):
+        gh_url = _github_audio_url(slot, safe_id, filename)
+        return jsonify({"ok": True, "url": gh_url, "filename": original_name})
     return jsonify({"ok": True, "url": f"/drive/media/{slot}/{safe_id}/{filename}",
                     "filename": original_name})
 
@@ -3104,12 +3119,99 @@ def drive_vocals_upload():
     return _drive_audio_upload("vocals")
 
 
+def _github_audio_url(slot, flp_id, filename):
+    """Build the GitHub Releases download URL for an audio asset.
+
+    Audio is hosted on GitHub Releases (unlimited bandwidth, $0) instead of
+    streaming through Render (which counts against the 5GB/month free cap).
+    The asset name is {slot}_{flp_id}_{filename} to avoid collisions.
+    """
+    if not GITHUB_REPO_FULL:
+        return None
+    asset_name = f"{slot}_{flp_id}_{filename}"
+    return (
+        f"https://github.com/{GITHUB_REPO_FULL}"
+        f"/releases/download/{GITHUB_RELEASE_TAG}/{asset_name}"
+    )
+
+
+def _upload_audio_to_github(slot, flp_id, filename, data):
+    """Upload audio bytes to GitHub Releases as an asset. Returns True on success.
+
+    Uses the same PAT (GITHUB_TOKEN) that build_github_releases.py uses for
+    zips. If GITHUB_TOKEN or GITHUB_REPO_FULL aren't set, returns False
+    (the caller falls back to BYTEA storage).
+    """
+    if not GITHUB_TOKEN or not GITHUB_REPO_FULL:
+        return False
+    asset_name = f"{slot}_{flp_id}_{filename}"
+    # Get or create the release
+    r = requests.get(
+        f"https://api.github.com/repos/{GITHUB_REPO_FULL}/releases/tags/{GITHUB_RELEASE_TAG}",
+        headers={"Authorization": f"token {GITHUB_TOKEN}",
+                 "Accept": "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28"},
+        timeout=30,
+    )
+    if r.status_code == 404:
+        r = requests.post(
+            f"https://api.github.com/repos/{GITHUB_REPO_FULL}/releases",
+            headers={"Authorization": f"token {GITHUB_TOKEN}",
+                     "Accept": "application/vnd.github+json",
+                     "X-GitHub-Api-Version": "2022-11-28"},
+            json={"tag_name": GITHUB_RELEASE_TAG, "name": GITHUB_RELEASE_TAG,
+                  "draft": False, "prerelease": False},
+            timeout=30,
+        )
+        if r.status_code not in (201, 202):
+            logger.error(f"GitHub audio: failed to create release: {r.status_code} {r.text[:200]}")
+            return False
+        release = r.json()
+    else:
+        release = r.json()
+    release_id = release.get("id")
+    if not release_id:
+        return False
+    # Delete existing asset with same name (update), then upload fresh
+    assets_url = release.get("assets_url", "")
+    try:
+        ar = requests.get(assets_url, headers={"Authorization": f"token {GITHUB_TOKEN}"},
+                          params={"per_page": 100}, timeout=30)
+        if ar.status_code == 200:
+            for a in ar.json():
+                if a.get("name") == asset_name:
+                    requests.delete(a["url"], headers={"Authorization": f"token {GITHUB_TOKEN}"},
+                                    timeout=30)
+    except Exception:
+        pass
+    r = requests.post(
+        f"https://uploads.github.com/repos/{GITHUB_REPO_FULL}/releases/{release_id}/assets?name={asset_name}",
+        headers={"Authorization": f"token {GITHUB_TOKEN}",
+                 "Content-Type": "application/octet-stream",
+                 "Content-Length": str(len(data))},
+        data=data, timeout=300,
+    )
+    if r.status_code in (201, 202):
+        logger.info(f"GitHub audio: uploaded {slot}/{flp_id}/{filename} ({len(data)//1024}KB)")
+        return True
+    logger.error(f"GitHub audio: upload failed {r.status_code}: {r.text[:200]}")
+    return False
+
+
 def _drive_audio_media(slot, flp_id, filename):
-    """Serve a slot's audio from the durable store (PG BYTEA / disk fallback)."""
+    """Serve a slot's audio. If the audio is on GitHub Releases, redirect there
+    (unlimited bandwidth, $0). Otherwise stream from BYTEA (Render bandwidth)."""
     safe_id = secure_filename(flp_id)
     safe_name = secure_filename(filename)
     if safe_id != flp_id or safe_name != filename or os.path.splitext(filename)[1].lower() not in _DRIVE_AUDIO_EXTENSIONS:
         return jsonify({"error": "Not found."}), 404
+    # Check if this audio is hosted on GitHub Releases (unlimited bandwidth,
+    # $0 - Render's 5GB/month cap gets consumed by audio streaming). Construct
+    # the GitHub URL directly from the asset naming convention so each file
+    # redirects to its own asset (works for multiple vocals per FLP).
+    gh_url = _github_audio_url(slot, safe_id, safe_name)
+    if gh_url and GITHUB_REPO_FULL:
+        return redirect(gh_url)
     rec = flp_store.get_audio_file(slot, safe_id, filename)
     if not rec:
         return jsonify({"error": f"This {slot} file is no longer available on the site. It may have been removed or replaced."}), 410
