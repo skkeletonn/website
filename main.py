@@ -4296,8 +4296,11 @@ def _discord_redirect_uri():
     Uses the request host so the callback matches whichever domain the user
     is actually on (vadrifts.onrender.com or valorium.onrender.com). Must
     match the URI registered in the Discord Developer Portal exactly.
+
+    DISCORD_OAUTH_REDIRECT_URI env var only takes effect if set to a custom
+    URL (not the default vadrifts fallback) - otherwise dynamic host wins.
     """
-    if DISCORD_OAUTH_REDIRECT_URI:
+    if DISCORD_OAUTH_REDIRECT_URI and "vadrifts" not in DISCORD_OAUTH_REDIRECT_URI:
         return DISCORD_OAUTH_REDIRECT_URI
     base = request.host_url.rstrip("/")
     return base + "/drive/auth/discord/callback"
