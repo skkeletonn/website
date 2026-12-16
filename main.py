@@ -4267,7 +4267,7 @@ def drive_usercard(username):
     resp = {
         "ok": True,
         "username": target["username"],
-        "shown_name": target["shown_name"],
+        "shown_name": target.get("display_name") or target["username"],
         "bio": target.get("bio") or "",
         "links": links,
         "rank": rank_info(target["points"])["name"],
