@@ -472,10 +472,9 @@ def get_user_card(username):
             conn = _get_conn()
             cur = conn.cursor()
             cur.execute(
-                "SELECT uid, username, points, created_at, role, display_name, bio, links, "
-                "avatar_v, profile_done, email, email_verified, verified_sc, totp_secret, "
-                "totp_verified, avatar_approved, verified, discord_id, discord_username, "
-                "discord_review FROM drive_users WHERE LOWER(username) = LOWER(%s)",
+                "SELECT uid, username, points, role, display_name, bio, avatar_v, "
+                "verified, discord_id, discord_review "
+                "FROM drive_users WHERE LOWER(username) = LOWER(%s)",
                 (username,),
             )
             row = cur.fetchone()
@@ -483,22 +482,12 @@ def get_user_card(username):
             _put_conn(conn)
             if not row:
                 return None
-            try:
-                links = json.loads(row[7]) if row[7] else {}
-            except Exception:
-                links = {}
             return {
                 "uid": row[0], "username": row[1], "points": row[2],
-                "created_at": row[3], "role": row[4],
-                "display_name": row[5] or "", "bio": row[6] or "",
-                "links": links if isinstance(links, dict) else {},
-                "avatar_v": int(row[8] or 0), "profile_done": bool(row[9]),
-                "email": row[10] or "", "email_verified": bool(row[11]),
-                "verified_sc": row[12] or "", "totp_secret": row[13] or "",
-                "totp_verified": bool(row[14]), "avatar_approved": bool(row[15]),
-                "verified": bool(row[16]),
-                "discord_id": row[17] or "", "discord_username": row[18] or "",
-                "discord_review": bool(row[19]),
+                "role": row[3], "display_name": row[4] or "",
+                "bio": row[5] or "", "avatar_v": int(row[6] or 0),
+                "verified": bool(row[7]), "discord_id": row[8] or "",
+                "discord_review": bool(row[9]),
             }
         except Exception as e:
             logger.error(f"Drive store: get_user_card failed: {e}")
@@ -511,20 +500,14 @@ def get_user_card(username):
                 break
     if not u:
         return None
-    links = u.get("links") if isinstance(u.get("links"), dict) else {}
     return {
         "uid": u.get("uid"), "username": u.get("username"),
-        "points": u.get("points", 0), "created_at": u.get("created_at"),
+        "points": u.get("points", 0),
         "role": u.get("role", "user"),
         "display_name": u.get("display_name") or "", "bio": u.get("bio") or "",
-        "links": links,
-        "avatar_v": int(u.get("avatar_v") or 0), "profile_done": bool(u.get("profile_done")),
-        "email": u.get("email") or "", "email_verified": bool(u.get("email_verified")),
-        "verified_sc": u.get("verified_sc") or "", "totp_secret": u.get("totp_secret") or "",
-        "totp_verified": bool(u.get("totp_verified")),
-        "avatar_approved": bool(u.get("avatar_approved")),
+        "avatar_v": int(u.get("avatar_v") or 0),
         "verified": bool(u.get("verified")),
-        "discord_id": u.get("discord_id") or "", "discord_username": u.get("discord_username") or "",
+        "discord_id": u.get("discord_id") or "",
         "discord_review": bool(u.get("discord_review")),
     }
 
