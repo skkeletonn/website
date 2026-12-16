@@ -2291,6 +2291,14 @@ def _parse_smtp_accounts():
 
 
 _SMTP_ACCOUNTS = _parse_smtp_accounts()
+
+# Brevo HTTP API sender (fallback to SMTP). Render's outbound network blocks
+# external SMTP ports (587/465), causing timeouts with Gmail/Brevo SMTP. The
+# Brevo REST API uses HTTPS (port 443) which Render always allows. If
+# SMTP_API_KEY is set, email sending uses the Brevo HTTP API instead of SMTP.
+SMTP_API_KEY = os.environ.get("SMTP_API_KEY", "").strip()
+SMTP_API_FROM = os.environ.get("SMTP_API_FROM", "").strip()
+SMTP_API_HOST = os.environ.get("SMTP_API_HOST", "https://api.brevo.com").strip()
 # Per-account send tracking + round-robin rotation. Reset daily.
 _smtp_state = {}
 _smtp_lock = threading.Lock()
@@ -2384,10 +2392,49 @@ def _smtp_send_one(acct, to, subject, html_body):
         return False, f"smtp_error: {e}"
 
 
+def _send_email_brevo_api(to, subject, html_body):
+    """Send an email via Brevo's REST API (HTTPS, port 443).
+
+    Render's outbound network blocks external SMTP ports (587/465), which
+    causes timeouts with Gmail/Brevo SMTP. The Brevo REST API uses HTTPS
+    (port 443) which Render always allows. This bypasses the SMTP port
+    block entirely.
+    """
+    try:
+        r = requests.post(
+            f"{SMTP_API_HOST}/v3/smtp/email",
+            headers={"accept": "application/json", "content-type": "application/json",
+                     "api-key": SMTP_API_KEY},
+            json={
+                "sender": {"email": SMTP_API_FROM, "name": "Vadrifts"},
+                "to": [{"email": to, "name": ""}],
+                "subject": subject,
+                "htmlContent": html_body,
+            },
+            timeout=15,
+        )
+        if r.status_code in (200, 201, 202):
+            return True, None
+        err = r.json().get("message", r.text[:200]) if r.headers.get("content-type", "").startswith("application/json") else r.text[:200]
+        return False, f"brevo_api_{r.status_code}: {err}"
+    except requests.RequestException as e:
+        return False, f"brevo_api_error: {e}"
+    except Exception as e:
+        return False, f"brevo_api_error: {e}"
+
+
 def _send_email(to, subject, html_body):
-    """Send an email via Gmail SMTP (with account rotation).
-    Returns (ok, error_or_None). If no SMTP is configured, returns
-    (False, 'no_smtp') so the caller can surface that clearly."""
+    """Send an email. Brevo HTTP API (primary, bypasses SMTP port block) or
+    Gmail SMTP (fallback). Returns (ok, error_or_None). If neither is
+    configured, returns (False, 'no_smtp')."""
+    # Primary: Brevo HTTP API (HTTPS port 443 - Render allows this)
+    if SMTP_API_KEY:
+        ok, err = _send_email_brevo_api(to, subject, html_body)
+        if ok:
+            return True, None
+        logger.warning(f"Brevo API send failed: {err}")
+        # Fall through to SMTP if Brevo API also fails
+    # Fallback: SMTP (if Brevo API not configured or failed)
     smtp_err = None
     if _SMTP_ACCOUNTS:
         picked = _smtp_pick_account()
@@ -2404,8 +2451,8 @@ def _send_email(to, subject, html_body):
             logger.warning(f"SMTP send failed via {acct['user']}: {err}")
         else:
             smtp_err = "all_smtp_accounts_exhausted"
-    # No SMTP account delivered. Surface the error (or a clear
-    # "not configured" message if no SMTP accounts were set up at all).
+    # Neither Brevo API nor SMTP delivered. Surface the error (or a clear
+    # "not configured" message if nothing is set up at all).
     return False, smtp_err or "no_smtp"
 
 
