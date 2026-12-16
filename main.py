@@ -3266,33 +3266,45 @@ def _upload_audio_to_github(slot, flp_id, filename, src):
                                     timeout=30)
     except Exception:
         pass
-    # Build the request body: stream from file if path, else use bytes
+    # Build the request body as a generator that streams chunks, with
+    # explicit Content-Length. A raw file handle makes requests use chunked
+    # transfer encoding (no Content-Length), which GitHub's upload API
+    # rejects with 422 file_content (it sees an empty body). The generator
+    # approach streams the file in 1MB chunks while setting Content-Length
+    # so GitHub receives the full body.
     file_size = 0
-    body = None
     if isinstance(src, (str, bytes)):
-        # str = file path, bytes = raw data
         if isinstance(src, str):
             try:
                 file_size = os.path.getsize(src)
             except OSError:
                 logger.error(f"GitHub audio: file not found for upload: {src}")
                 return False
-            body = open(src, "rb")
         else:
             file_size = len(src)
-            body = src
     if file_size == 0:
         logger.error(f"GitHub audio: upload skipped, empty data for {slot}/{flp_id}/{filename}")
         return False
     logger.info(f"GitHub audio: uploading {slot}/{flp_id}/{filename} ({file_size} bytes)")
+
+    def _stream_body():
+        if isinstance(src, str):
+            with open(src, "rb") as f:
+                while True:
+                    chunk = f.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    yield chunk
+        else:
+            yield src
+
     r = requests.post(
         f"https://uploads.github.com/repos/{GITHUB_REPO_FULL}/releases/{release_id}/assets?name={asset_name}",
         headers={"Authorization": f"token {GITHUB_TOKEN}",
-                 "Content-Type": "application/octet-stream"},
-        data=body, timeout=300,
+                 "Content-Type": "application/octet-stream",
+                 "Content-Length": str(file_size)},
+        data=_stream_body(), timeout=300,
     )
-    if hasattr(body, "close"):
-        body.close()
     if r.status_code in (201, 202):
         logger.info(f"GitHub audio: uploaded {slot}/{flp_id}/{filename} ({file_size//1024}KB)")
         return True
