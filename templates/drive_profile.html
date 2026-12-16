@@ -221,8 +221,14 @@
       <div class="card editable rv" id="appearanceCard">
         <h3 id="about">Appearance</h3>
         <div class="field">
-          <label>Display name</label>
-          <input type="text" id="pfName" maxlength="32" value="{{ p.display_name or p.username }}">
+          <label for="pfUsername">Username</label>
+          <input type="text" id="pfUsername" maxlength="24" value="{{ p.username }}" autocomplete="username"{% if p.username_wait %} disabled{% endif %}>
+          <small>{% if p.username_wait %}Username changes unlock in {{ (p.username_wait + 86399) // 86400 }} day(s).{% else %}You can change your username once every 7 days.{% endif %}</small>
+        </div>
+        <div class="field">
+          <label for="pfName">Display name</label>
+          <input type="text" id="pfName" maxlength="32" value="{{ p.display_name or p.username }}"{% if p.display_name_wait %} disabled{% endif %}>
+          <small>{% if p.display_name_wait %}Display name changes unlock in {{ (p.display_name_wait + 86399) // 86400 }} day(s).{% else %}You can change your display name once every 5 days.{% endif %}</small>
         </div>
         <div class="field">
           <label>Bio</label>
@@ -403,8 +409,8 @@
         var links = {};
         $$('#pfLinks input').forEach(function (inp) { if (inp.value.trim()) links[inp.dataset.k] = inp.value.trim(); });
         var btn = this; btn.disabled = true;
-        post('/api/drive/profile', { display_name: $('#pfName').value, bio: $('#pfBio').value, links: links, done: true })
-          .then(function (j) { if (j.ok) ok('Saved.'); else err(j.error || 'Could not save.'); btn.disabled = false; })
+        post('/api/drive/profile', { username: $('#pfUsername').value, display_name: $('#pfName').value, bio: $('#pfBio').value, links: links, done: true })
+          .then(function (j) { if (j.ok) { ok('Saved.'); if (j.username && j.username !== {{ p.username|tojson }}) setTimeout(function () { location.href = '/drive/u/' + encodeURIComponent(j.username); }, 700); } else err(j.error || 'Could not save.'); btn.disabled = false; })
           .catch(function () { err('Network error, try again.'); btn.disabled = false; });
       });
     })();

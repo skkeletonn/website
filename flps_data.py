@@ -10,6 +10,7 @@ approved overrides are merged on top of this list from data/flp_overrides.json.
 
 import re
 import hashlib
+import json
 
 FLP_DRIVE_FILE_ID = "1LmcVLoOQ_b-VuhPcU7vt_avWbi5-h_P7"
 
@@ -2233,6 +2234,22 @@ def process_flp_data(flps, overrides=None, drive_ids=None, vocals_files=None):
         has_voc = bool(ov.get("has_vocals", flp.get("has_vocals", False)) or vocals_url)
         cover = ov.get("cover") or flp.get("cover")
         sc = ov.get("soundcloud") or flp.get("soundcloud")
+        def _list_value(value):
+            if isinstance(value, list):
+                return [str(x).strip() for x in value if str(x).strip()]
+            if isinstance(value, str) and value.strip():
+                try:
+                    parsed = json.loads(value)
+                    if isinstance(parsed, list):
+                        return [str(x).strip() for x in parsed if str(x).strip()]
+                except (ValueError, TypeError):
+                    pass
+                return [line.strip() for line in value.splitlines() if line.strip()]
+            return []
+        alt_titles = _list_value(ov.get("alt_titles"))
+        sc_links = _list_value(ov.get("soundcloud_links"))
+        if sc and sc not in sc_links:
+            sc_links.insert(0, sc)
         # Per-project Drive file ID if set; otherwise fall back to the whole zip.
         fid = drive_ids.get(flp.get("id")) or ov.get("drive_id") or flp.get("drive_id") or FLP_DRIVE_FILE_ID
         processed.append({
@@ -2255,6 +2272,8 @@ def process_flp_data(flps, overrides=None, drive_ids=None, vocals_files=None):
             "verified": bool(ov.get("verified") or flp.get("verified")),
             "cover": cover,
             "soundcloud": sc,
+            "soundcloud_links": sc_links,
+            "alt_titles": alt_titles,
             "drive_id": fid,
         })
     processed.sort(key=lambda f: (f["needs_name"], f["display_name"].lower()))

@@ -1804,6 +1804,8 @@ DRIVE_REQUEST_KINDS = {
     "name":       {"label": "NAME CHANGE",  "points": 10, "color": 0xC77DFF, "placeholder": "Proposed real name for this FLP"},
     "cover":      {"label": "COVER IMAGE",  "points": 15, "color": 0x4CC9F0, "placeholder": "Direct image URL (imgur, etc.)"},
     "soundcloud": {"label": "SOUNDCLOUD",   "points": 15, "color": 0xFFD166, "placeholder": "https://soundcloud.com/..."},
+    "soundcloud_links": {"label": "SOUNDCLOUD LINKS", "points": 15, "color": 0xFFD166, "placeholder": "One SoundCloud URL per line"},
+    "alt_titles": {"label": "ALTERNATE TITLES", "points": 10, "color": 0xC77DFF, "placeholder": "One alternate title per line"},
     "about":      {"label": "TRACK BIO",   "points": 10, "color": 0x8DE3A4, "placeholder": "A short note about this project"},
     "lyrics":     {"label": "LYRICS",      "points": 20, "color": 0xC7F36B, "placeholder": "Paste or edit lyrics"},
     "instrumental": {"label": "INSTRUMENTAL", "points": 15, "color": 0x8DE3A4, "placeholder": "SoundCloud link or uploaded audio"},
@@ -1870,6 +1872,8 @@ def _with_profile(u):
     u["links"] = prof["links"]
     u["avatar_url"] = _avatar_url(u["username"], prof["avatar_v"])
     u["profile_done"] = prof["profile_done"]
+    u["username_changed_at"] = prof.get("username_changed_at")
+    u["display_name_changed_at"] = prof.get("display_name_changed_at")
     u["email"] = prof.get("email") or ""
     u["email_verified"] = bool(prof.get("email_verified"))
     u["verified_sc"] = prof.get("verified_sc") or ""
@@ -1934,12 +1938,26 @@ def _apply_request(req, approval_bonus=10):
         override["cover"] = req["value"]
     elif req["kind"] == "soundcloud":
         override["soundcloud"] = req["value"]
+        override["soundcloud_links"] = [req["value"]]
         try:
             art = _soundcloud_artwork(req["value"])
             if art:
                 override["cover"] = art
         except Exception as e:
             logger.warning(f"SoundCloud artwork fetch failed: {e}")
+    elif req["kind"] == "soundcloud_links":
+        links = [line.strip() for line in req["value"].splitlines() if line.strip()]
+        override["soundcloud_links"] = links
+        if links:
+            override["soundcloud"] = links[0]
+            try:
+                art = _soundcloud_artwork(links[0])
+                if art:
+                    override["cover"] = art
+            except Exception as e:
+                logger.warning(f"SoundCloud artwork fetch failed: {e}")
+    elif req["kind"] == "alt_titles":
+        override["alt_titles"] = [line.strip() for line in req["value"].splitlines() if line.strip()]
     elif req["kind"] in ("about", "lyrics"):
         override[req["kind"]] = req["value"]
     elif req["kind"] == "instrumental":
@@ -1972,7 +1990,7 @@ def _apply_request(req, approval_bonus=10):
     return override, bonus
 
 
-_KIND_LABEL = {"name": "Name", "cover": "Cover", "soundcloud": "SoundCloud", "about": "About", "lyrics": "Lyrics", "instrumental": "Instrumental", "vocals": "Vocals"}
+_KIND_LABEL = {"name": "Name", "cover": "Cover", "soundcloud": "SoundCloud", "soundcloud_links": "SoundCloud links", "alt_titles": "Alternate titles", "about": "About", "lyrics": "Lyrics", "instrumental": "Instrumental", "vocals": "Vocals"}
 
 
 def _fmt_date(v, fmt="%b %d, %Y"):
@@ -1982,6 +2000,19 @@ def _fmt_date(v, fmt="%b %d, %Y"):
         return v.strftime(fmt)
     except Exception:
         return ""
+
+
+def _cooldown_remaining(changed_at, days):
+    if not changed_at:
+        return 0
+    try:
+        if isinstance(changed_at, str):
+            changed_at = datetime.fromisoformat(changed_at.replace("Z", "+00:00"))
+        if changed_at.tzinfo:
+            changed_at = changed_at.replace(tzinfo=None)
+        return max(0, int((changed_at + timedelta(days=days) - datetime.utcnow()).total_seconds()))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _decorate_requests(reqs, names):
@@ -2038,6 +2069,12 @@ def _render_drive(all_page=False):
                             shown_name=r.get("display_name") or r["username"],
                             avatar_url=_avatar_url(r["username"], r.get("avatar_v")))
                        for r in flp_store.get_leaderboard(limit=50)]
+        google_pending_username = session.get("google_pending_username", "")
+        pending_user = flp_store.get_user_by_username(google_pending_username) if google_pending_username else None
+        pending_login = _pending_logins.get(pending_user["uid"]) if pending_user else None
+        if not pending_login or time.time() > pending_login.get("expiry", 0):
+            session.pop("google_pending_username", None)
+            google_pending_username = ""
         html_content = render_template(
             'drive.html',
             flps=flps,
@@ -2050,6 +2087,7 @@ def _render_drive(all_page=False):
             user=_user_ctx(names),
             all_page=all_page,
             google_auth_enabled=GOOGLE_AUTH_ENABLED,
+            google_pending_username=google_pending_username,
             turnstile_site_key=TURNSTILE_SITE_KEY,
         )
         return inject_meta_tags(html_content, DRIVE_META_TAGS)
@@ -2081,6 +2119,7 @@ def drive_search_suggestions():
         filename = (item.get('filename') or '').strip()
         n = name.casefold()
         f = filename.casefold()
+        aliases = [str(alias).casefold() for alias in item.get("alt_titles", [])]
         score = 0
         if n == query:
             score = 100
@@ -2092,6 +2131,12 @@ def drive_search_suggestions():
             score = 70
         elif query in f:
             score = 60
+        elif any(query == alias for alias in aliases):
+            score = 88
+        elif any(alias.startswith(query) for alias in aliases):
+            score = 78
+        elif any(query in alias for alias in aliases):
+            score = 68
         if score:
             ranked.append((score, item))
     ranked.sort(key=lambda pair: (-pair[0], (pair[1].get('display_name') or '').casefold()))
@@ -2112,10 +2157,13 @@ def drive_profile_page(username):
     board = flp_store.get_leaderboard(limit=1000)
     place = next((i + 1 for i, r in enumerate(board) if r["username"].lower() == target["username"].lower()), None)
     viewer = _user_ctx(names)
+    is_me = bool(viewer and viewer["uid"] == target["uid"])
     links = [{"platform": k, "label": moderation.PROFILE_PLATFORMS[k][0], "url": v}
              for k, v in target["links"].items() if k in moderation.PROFILE_PLATFORMS]
     profile = {
         "username": target["username"],
+        "username_wait": _cooldown_remaining(target.get("username_changed_at"), 7) if is_me else 0,
+        "display_name_wait": _cooldown_remaining(target.get("display_name_changed_at"), 5) if is_me else 0,
         "shown_name": target["shown_name"],
         "has_display_name": bool(target["display_name"]),
         "bio": target["bio"],
@@ -2128,7 +2176,7 @@ def drive_profile_page(username):
         "place": place,
         "summary": _contrib_summary(reqs),
         "contribs": _decorate_requests(reqs[:50], names),
-        "is_me": bool(viewer and viewer["uid"] == target["uid"]),
+        "is_me": is_me,
         "email": target.get("email") or "",
         "discord_username": target.get("discord_username") or "",
         "discord_linked": bool(target.get("discord_id")),
@@ -2887,9 +2935,7 @@ def _sync_vocals_from_drive(force=False):
                         # file rather than hammering a read-only DB.
                         logger.warning(f"Drive vocals sync: DB read-only, pausing 15s for {flp_id}")
                         time.sleep(15)
-                    del data
                     continue
-                del data
                 # Use the GitHub URL as the primary vocals_url so the media
                 # route redirects there (no Render bandwidth). Fall back to
                 # the local media URL if GitHub upload didn't happen.
@@ -3216,10 +3262,9 @@ def _github_audio_url(slot, flp_id, filename):
 def _upload_audio_to_github(slot, flp_id, filename, src):
     """Upload audio to GitHub Releases as an asset. Returns True on success.
 
-    `src` can be raw bytes or a file path (str). If it's a file path, the
-    file is streamed to GitHub in chunks, avoiding loading the entire
-    file into memory and preventing Render's proxy from mangling large
-    in-memory request bodies (which caused 422 file_content errors).
+    `src` can be raw bytes or a file path (str). File paths are passed as
+    seekable file objects so requests streams them and sends their exact size
+    as Content-Length without chunked-transfer conflicts.
 
     Uses the same PAT (GITHUB_TOKEN) that build_github_releases.py uses for
     zips. If GITHUB_TOKEN or GITHUB_REPO_FULL aren't set, returns False.
@@ -3287,24 +3332,21 @@ def _upload_audio_to_github(slot, flp_id, filename, src):
         return False
     logger.info(f"GitHub audio: uploading {slot}/{flp_id}/{filename} ({file_size} bytes)")
 
-    def _stream_body():
-        if isinstance(src, str):
-            with open(src, "rb") as f:
-                while True:
-                    chunk = f.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    yield chunk
-        else:
-            yield src
-
-    r = requests.post(
-        f"https://uploads.github.com/repos/{GITHUB_REPO_FULL}/releases/{release_id}/assets?name={asset_name}",
-        headers={"Authorization": f"token {GITHUB_TOKEN}",
-                 "Content-Type": "application/octet-stream",
-                 "Content-Length": str(file_size)},
-        data=_stream_body(), timeout=300,
-    )
+    upload_headers = {"Authorization": f"token {GITHUB_TOKEN}",
+                      "Content-Type": "application/octet-stream",
+                      "Content-Length": str(file_size)}
+    upload_url = (f"https://uploads.github.com/repos/{GITHUB_REPO_FULL}/releases/"
+                  f"{release_id}/assets?name={asset_name}")
+    # requests can add Transfer-Encoding: chunked to generator bodies, which
+    # conflicts with the explicit length and makes GitHub reject the upload.
+    # A regular file object is seekable, so requests sends the exact length.
+    if isinstance(src, str):
+        with open(src, "rb") as upload_file:
+            r = requests.post(upload_url, headers=upload_headers,
+                              data=upload_file, timeout=300)
+    else:
+        r = requests.post(upload_url, headers=upload_headers,
+                          data=src, timeout=300)
     if r.status_code in (201, 202):
         logger.info(f"GitHub audio: uploaded {slot}/{flp_id}/{filename} ({file_size//1024}KB)")
         return True
@@ -3386,7 +3428,7 @@ def submit_drive_request():
         return jsonify({"ok": False, "error": "Unknown request type."}), 400
     if not value:
         return jsonify({"ok": False, "error": "Add something to the request."}), 400
-    value_limit = 20000 if kind == "lyrics" else 1200 if kind == "about" else 500
+    value_limit = 20000 if kind == "lyrics" else 6000 if kind == "soundcloud_links" else 2500 if kind == "alt_titles" else 1200 if kind == "about" else 500
     if len(value) > value_limit:
         return jsonify({"ok": False, "error": f"That value is too long ({value_limit} chars max)."}), 400
 
@@ -3408,6 +3450,8 @@ def submit_drive_request():
 
     # Nothing to do if it already says that.
     current = {"name": flp.get("name"), "cover": flp.get("cover"), "soundcloud": flp.get("soundcloud"),
+               "soundcloud_links": "\n".join(flp.get("soundcloud_links") or []),
+               "alt_titles": "\n".join(flp.get("alt_titles") or []),
                "about": flp.get("about"), "lyrics": flp.get("lyrics"),
                "instrumental": flp.get("instrumental_url")}.get(kind)
     if (current or "").strip().lower() == value.lower():
@@ -3528,7 +3572,7 @@ def submit_drive_edit_batch():
 
     # Normalise: only keep valid kinds with a non-empty value.
     cleaned = {}
-    limits = {"name": 500, "cover": 500, "soundcloud": 500, "about": 1200,
+    limits = {"name": 500, "cover": 500, "soundcloud": 500, "soundcloud_links": 6000, "alt_titles": 2500, "about": 1200,
               "lyrics": 20000, "instrumental": 500, "instrumental_filename": 300,
               "vocals": 500, "vocals_filename": 300}
     for kind, limit in limits.items():
@@ -3578,7 +3622,8 @@ def submit_drive_edit_batch():
     for kind, value in cleaned.items():
         meta = DRIVE_REQUEST_KINDS[kind]
         current = {"name": flp.get("name"), "cover": flp.get("cover"),
-                   "soundcloud": flp.get("soundcloud"), "about": flp.get("about"),
+                   "soundcloud": flp.get("soundcloud"), "soundcloud_links": "\n".join(flp.get("soundcloud_links") or []),
+                   "alt_titles": "\n".join(flp.get("alt_titles") or []), "about": flp.get("about"),
                    "lyrics": flp.get("lyrics"), "instrumental": flp.get("instrumental_url")}.get(kind)
         if (current or "").strip().lower() == value.lower():
             continue
@@ -3710,7 +3755,7 @@ def drive_login():
     # (TOTP) if the user set one up. If neither is available, allow direct
     # login so accounts without email/authenticator aren't locked out.
     totp_secret = user.get("totp_secret")
-    has_email = bool(user.get("email_verified"))
+    has_email = bool(user.get("email"))
     method = None
     if has_email:
         method = "email"
@@ -3723,6 +3768,7 @@ def drive_login():
                         "needs_code": False})
     _pending_logins[user["uid"]] = {
         "method": method, "code": None, "expiry": time.time() + 15 * 60,
+        "attempts": 0, "last_sent": 0,
     }
     return jsonify({"ok": True, "username": user["username"], "needs_code": True,
                     "method": method})
@@ -3747,11 +3793,15 @@ def drive_login_send_code():
     if not pending or time.time() > pending["expiry"]:
         return jsonify({"ok": False, "error": "Your login session expired. Please log in again."}), 400
     if pending["method"] == "email":
-        email = user.get("email") or ""
+        if time.time() - pending.get("last_sent", 0) < 45:
+            return jsonify({"ok": False, "error": "Wait a moment before requesting another code."}), 429
+        profile = flp_store.get_profile(user["uid"])
+        email = profile.get("email") or ""
         if not email:
             return jsonify({"ok": False, "error": "No email on this account. Use the authenticator code instead."}), 400
-        code = f"{random.randint(0, 999999):06d}"
+        code = f"{secrets.randbelow(1000000):06d}"
         pending["code"] = code
+        pending["last_sent"] = time.time()
         sent, err = _send_email(
             email, "Your Vadrifts login code",
             f"<div style='font-family:sans-serif'><p>Your Vadrifts login code is:</p>"
@@ -3780,15 +3830,26 @@ def drive_login_verify():
         return jsonify({"ok": False, "error": "Your login session expired. Please log in again."}), 400
     if pending["method"] == "email":
         if code != pending["code"]:
+            pending["attempts"] = pending.get("attempts", 0) + 1
+            if pending["attempts"] >= 6:
+                _pending_logins.pop(user["uid"], None)
+                return jsonify({"ok": False, "error": "Too many incorrect codes. Please log in again."}), 429
             return jsonify({"ok": False, "error": "Wrong code. Try again."}), 400
+        flp_store.update_profile(user["uid"], {"email_verified": True})
     elif pending["method"] == "totp":
         secret = user.get("totp_secret")
         if not secret or not _totp_verify(secret, code):
+            pending["attempts"] = pending.get("attempts", 0) + 1
+            if pending["attempts"] >= 6:
+                _pending_logins.pop(user["uid"], None)
+                return jsonify({"ok": False, "error": "Too many incorrect codes. Please log in again."}), 429
             return jsonify({"ok": False, "error": "That authenticator code didn't work. Check your app and try again."}), 400
     else:
         return jsonify({"ok": False, "error": "No verification method. Please log in again."}), 400
     _pending_logins.pop(user["uid"], None)
     session["drive_uid"] = user["uid"]
+    if session.get("google_pending_username", "").lower() == username.lower():
+        session.pop("google_pending_username", None)
     return jsonify({"ok": True, "username": user["username"], "points": user["points"]})
 
 
@@ -3874,27 +3935,33 @@ def drive_google_auth_callback():
     email = (profile.get("email") or "").strip().lower()
     if not google_id:
         return redirect("/drive?auth_error=" + urlencode({"error": "Google account has no ID."}), 302)
+    if not email or not profile.get("email_verified"):
+        return redirect("/drive?auth_error=" + urlencode({"error": "Google must provide a verified email to sign in."}), 302)
 
     # If this Google account is already linked, sign in directly.
     existing = flp_store.get_user_by_google_id(google_id)
     if existing:
-        session["drive_uid"] = existing["uid"]
         if email:
             flp_store.update_profile(existing["uid"], {"email": email, "email_verified": True})
-        return redirect("/drive", 302)
+        else:
+            return redirect("/drive?auth_error=" + urlencode({"error": "Google did not return an email for this account."}), 302)
+        _pending_logins[existing["uid"]] = {"method": "email", "code": None, "expiry": time.time() + 15 * 60, "attempts": 0, "last_sent": 0}
+        session["google_pending_username"] = existing["username"]
+        return redirect("/drive?google_code=1", 302)
 
     # Otherwise, link to an existing account by email, or auto-create one.
     linked = None
     if email:
-        linked = flp_store.get_user_by_username(email.split("@")[0]) or _find_user_by_email(email)
+        linked = _find_user_by_email(email)
     if linked:
         if not flp_store.link_google_id(linked["uid"], google_id):
             return redirect("/drive?auth_error=" + urlencode({"error": "That Google account is already linked to another user."}), 302)
         # Google proved the email - mark it verified.
         if email:
             flp_store.update_profile(linked["uid"], {"email": email, "email_verified": True})
-        session["drive_uid"] = linked["uid"]
-        return redirect("/drive", 302)
+        _pending_logins[linked["uid"]] = {"method": "email", "code": None, "expiry": time.time() + 15 * 60, "attempts": 0, "last_sent": 0}
+        session["google_pending_username"] = linked["username"]
+        return redirect("/drive?google_code=1", 302)
 
     # Auto-create an account. Username derived from the Google name (falling
     # back to email/id), and the Google display name + email are stored so the
@@ -3929,18 +3996,14 @@ def drive_google_auth_callback():
         prof_fields["email_verified"] = True   # Google already verified it
     if prof_fields:
         flp_store.update_profile(user["uid"], prof_fields)
-    session["drive_uid"] = user["uid"]
-    return redirect("/drive", 302)
+    _pending_logins[user["uid"]] = {"method": "email", "code": None, "expiry": time.time() + 15 * 60, "attempts": 0, "last_sent": 0}
+    session["google_pending_username"] = user["username"]
+    return redirect("/drive?google_code=1", 302)
 
 
 def _find_user_by_email(email):
-    """Best-effort: find a user by stored email (profile links dict)."""
-    if not email:
-        return None
-    email_l = email.lower()
-    for u in flp_store.get_leaderboard(limit=100000):
-        pass  # leaderboard doesn't carry emails; email linking is best-effort
-    return None
+    """Find an account only when its email was previously verified."""
+    return flp_store.get_user_by_email(email)
 
 
 _profile_edit_history = defaultdict(list)
@@ -3967,9 +4030,29 @@ def drive_profile_save():
     data = request.get_json(silent=True) or {}
     owner = _is_owner(user)
     fields = {}
+    profile_now = flp_store.get_profile(user["uid"])
+    rename_to = None
+
+    if "username" in data:
+        candidate = re.sub(r"\s+", "", (data.get("username") or "")).strip()
+        if candidate.lower() != user["username"].lower():
+            remaining = _cooldown_remaining(profile_now.get("username_changed_at"), 7)
+            if remaining:
+                return jsonify({"ok": False, "error": f"You can change your username again in {max(1, (remaining + 86399) // 86400)} day(s)."}), 429
+            ok, why = moderation.check_username(candidate)
+            if not ok:
+                return jsonify({"ok": False, "error": why}), 400
+            if OWNER_USERNAME and candidate.lower() == OWNER_USERNAME.lower():
+                return jsonify({"ok": False, "error": "That username is reserved."}), 400
+            rename_to = candidate
 
     if "display_name" in data:
         name = re.sub(r"\s+", " ", (data.get("display_name") or "")).strip()
+        existing_display_name = profile_now.get("display_name") or user["username"]
+        if name != existing_display_name:
+            remaining = _cooldown_remaining(profile_now.get("display_name_changed_at"), 5)
+            if remaining:
+                return jsonify({"ok": False, "error": f"You can change your display name again in {max(1, (remaining + 86399) // 86400)} day(s)."}), 429
         if name:
             ok, why = moderation.check_display_name(name)
             if not ok:
@@ -3982,7 +4065,9 @@ def drive_profile_save():
                             moderation.names_clash(name, r["username"]) or
                             (r.get("display_name") and moderation.names_clash(name, r["display_name"]))):
                         return jsonify({"ok": False, "error": "That name is too close to another account's."}), 400
-        fields["display_name"] = name
+        if name != (profile_now.get("display_name") or user["username"]):
+            fields["display_name"] = name
+            fields["display_name_changed_at"] = datetime.utcnow()
 
     if "bio" in data:
         bio = (data.get("bio") or "").strip()
@@ -4004,15 +4089,24 @@ def drive_profile_save():
         if email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
             return jsonify({"ok": False, "error": "That email doesn't look right."}), 400
         fields["email"] = email
+        if email != (profile_now.get("email") or ""):
+            fields["email_verified"] = False
 
     if data.get("done"):
         fields["profile_done"] = True
 
+    if rename_to:
+        if not flp_store.rename_user(user["uid"], rename_to, datetime.utcnow()):
+            return jsonify({"ok": False, "error": "That username is taken or could not be saved."}), 400
+        with _usercard_cache_lock:
+            _usercard_cache.clear()
     if not fields:
+        if rename_to:
+            return jsonify({"ok": True, "username": rename_to})
         return jsonify({"ok": False, "error": "Nothing to save."}), 400
     if not flp_store.update_profile(user["uid"], fields):
         return jsonify({"ok": False, "error": "Could not save your profile."}), 500
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "username": rename_to or user["username"]})
 
 
 @app.route('/api/drive/profile/avatar', methods=['POST'])

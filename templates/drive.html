@@ -414,7 +414,7 @@
       <div class="grid{% if all_page %} compact{% endif %}" id="grid">
         {% for flp in flps %}
         {% set rc = request_counts.get(flp.id, 0) %}
-        <article class="tile" data-id="{{ flp.id }}" data-name="{{ (flp.display_name ~ ' ' ~ flp.filename)|lower }}" data-cat="{{ flp.content_cat }}" data-inst="{{ 1 if flp.has_instrumental else 0 }}" data-requests="{{ rc }}" data-soundcloud="{{ flp.soundcloud or '' }}">
+        <article class="tile" data-id="{{ flp.id }}" data-name="{{ (flp.display_name ~ ' ' ~ flp.filename ~ ' ' ~ (flp.alt_titles|join(' ')))|lower }}" data-cat="{{ flp.content_cat }}" data-inst="{{ 1 if flp.has_instrumental else 0 }}" data-requests="{{ rc }}" data-soundcloud="{{ flp.soundcloud or '' }}">
           <div class="tx">
             <span class="eb{% if flp.needs_name %} n{% elif flp.has_instrumental %} i{% endif %}">{% if flp.needs_name %}Needs a name{% elif flp.has_instrumental %}Instrumental included{% else %}FL Studio project{% endif %}</span>
             <h3 class="tn"><a href="/drive/{{ flp.id }}">{{ flp.display_name }}</a></h3>
@@ -524,6 +524,7 @@
             <input type="text" id="authCode" placeholder="6-digit code" autocapitalize="none" inputmode="numeric" maxlength="8" autocomplete="one-time-code">
             <div class="err" id="codeErr"></div>
             <button type="submit" class="full" id="codeSubmit">Verify &amp; log in</button>
+            <button type="button" class="full ghost" id="codeResend">Send a new code</button>
             <button type="button" class="full ghost" id="codeBack">&larr; Back to login</button>
           </form>
           {% if google_auth_enabled %}
@@ -908,6 +909,7 @@
             $('#codeMsg').textContent = j.method === 'email'
               ? 'A code was sent to your email. Enter it below.'
               : 'Enter the 6-digit code from your authenticator app.';
+            $('#codeResend').style.display = j.method === 'email' ? '' : 'none';
             $('#codeErr').classList.remove('show');
             setTimeout(function () { $('#authCode').focus(); }, 400);
             // Kick off the code send (email) or just confirm TOTP method.
@@ -946,7 +948,34 @@
         })
         .catch(function () { badc('Network error. Try again.'); });
     });
-    $('#codeBack').addEventListener('click', function () { setAuth(picked($('#authKinds'))); $('#authUser').focus(); });
+    $('#codeResend').addEventListener('click', function () {
+      var button = this, username = $('#authUser').value.trim();
+      button.disabled = true;
+      fetch('/api/drive/login/send-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: username }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { $('#codeMsg').textContent = j.ok ? 'A new code was sent. It expires in 15 minutes.' : (j.error || 'Could not send a new code.'); })
+        .catch(function () { $('#codeMsg').textContent = 'Could not send a new code. Try again.'; })
+        .then(function () { setTimeout(function () { button.disabled = false; }, 45000); });
+    });
+    $('#codeBack').addEventListener('click', function () {
+      if ({{ google_pending_username|tojson }} ) { close(authBack); return; }
+      setAuth(picked($('#authKinds'))); $('#authUser').focus();
+    });
+    var googlePendingUsername = {{ google_pending_username|tojson }};
+    if (googlePendingUsername) {
+      setAuth('login'); open(authBack);
+      $('#authKinds').style.display = 'none';
+      $('#authForm').style.display = 'none'; $('#codeForm').style.display = '';
+      $('#googleAuthBtn').style.display = 'none';
+      $('#authUser').value = googlePendingUsername;
+      $('#codeResend').style.display = '';
+      $('#authT').textContent = 'Check your Gmail';
+      $('#codeMsg').textContent = 'Google confirmed your account. Enter the verification code sent to your Gmail to finish signing in.';
+      fetch('/api/drive/login/send-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: googlePendingUsername }) })
+        .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) $('#codeMsg').textContent = j.error || 'Could not send the verification code.'; })
+        .catch(function () { $('#codeMsg').textContent = 'Could not send the verification code. Try again.'; });
+      setTimeout(function () { $('#authCode').focus(); }, 250);
+    }
 
     /* notifications: bell badge refreshes every minute, opening the inbox marks everything read */
     var IS_OWNER = {{ 'true' if user and user.is_owner else 'false' }};
