@@ -2922,9 +2922,11 @@ def _sync_vocals_from_drive(force=False):
                 # streaming, so hosting audio on GitHub eliminates that cost.
                 # Pass the file path directly - _upload_audio_to_github streams
                 # it to GitHub, and save_audio_file reads size from the path.
-                github_url = None
-                if _upload_audio_to_github("vocals", flp_id, stored_name, tmp_path):
-                    github_url = _github_audio_url("vocals", flp_id, stored_name)
+                github_url = _upload_audio_to_github("vocals", flp_id, stored_name, tmp_path)
+                if GITHUB_REPO_FULL and not github_url:
+                    logger.warning(f"Drive vocals sync: GitHub rejected {flp_id} ({rel}); leaving it for a later sync")
+                    shutil.rmtree(tmpdir, ignore_errors=True)
+                    continue
                 # Store metadata + github_url in the DB. Audio bytes are NOT
                 # stored in the DB - they live on GitHub Releases.
                 if not flp_store.save_audio_file("vocals", flp_id, stored_name, mimetype, tmp_path, github_url=github_url):
@@ -3162,6 +3164,8 @@ def _drive_audio_upload(slot):
     user, err_resp, err_status = _login_required_api()
     if err_resp:
         return err_resp, err_status
+    if slot == "vocals" and not _is_owner(user):
+        return jsonify({"ok": False, "error": "Vocal uploads are handled by the site owner."}), 403
     if request.content_length and request.content_length > _DRIVE_AUDIO_MAX_BYTES + 1024 * 1024:
         return jsonify({"ok": False, "error": "Audio files must be under 100 MB. For larger files, use a SoundCloud link instead."}), 413
     flp_id = (request.form.get("flp_id") or "").strip()
@@ -3215,9 +3219,13 @@ def _drive_audio_upload(slot):
         except OSError:
             pass
         return jsonify({"ok": False, "error": "Audio files must be under 100 MB. For larger files, use a SoundCloud link instead."}), 400
-    gh_url = None
-    if _upload_audio_to_github(slot, safe_id, filename, tmp_path):
-        gh_url = _github_audio_url(slot, safe_id, filename)
+    gh_url = _upload_audio_to_github(slot, safe_id, filename, tmp_path)
+    if GITHUB_REPO_FULL and not gh_url:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        return jsonify({"ok": False, "error": "GitHub could not store this audio. The upload was not saved; check the server log for the full GitHub error."}), 502
     # Store metadata + github_url in the DB (no BYTEA).
     if not flp_store.save_audio_file(slot, safe_id, filename, mimetype, tmp_path, github_url=gh_url):
         try:
@@ -3243,116 +3251,115 @@ def drive_vocals_upload():
     return _drive_audio_upload("vocals")
 
 
-def _github_audio_url(slot, flp_id, filename):
-    """Build the GitHub Releases download URL for an audio asset.
-
-    Audio is hosted on GitHub Releases (unlimited bandwidth, $0) instead of
-    streaming through Render (which counts against the 5GB/month free cap).
-    The asset name is {slot}_{flp_id}_{filename} to avoid collisions.
-    """
+def _github_audio_url(slot, flp_id, filename, release_tag=None):
+    """Build the GitHub Releases download URL for an audio asset."""
     if not GITHUB_REPO_FULL:
         return None
     asset_name = f"{slot}_{flp_id}_{filename}"
-    return (
-        f"https://github.com/{GITHUB_REPO_FULL}"
-        f"/releases/download/{GITHUB_RELEASE_TAG}/{asset_name}"
-    )
+    return (f"https://github.com/{GITHUB_REPO_FULL}"
+            f"/releases/download/{release_tag or GITHUB_RELEASE_TAG}/{asset_name}")
 
 
 def _upload_audio_to_github(slot, flp_id, filename, src):
-    """Upload audio to GitHub Releases as an asset. Returns True on success.
+    """Upload audio into a sharded release and return its durable URL.
 
-    `src` can be raw bytes or a file path (str). File paths are passed as
-    seekable file objects so requests streams them and sends their exact size
-    as Content-Length without chunked-transfer conflicts.
-
-    Uses the same PAT (GITHUB_TOKEN) that build_github_releases.py uses for
-    zips. If GITHUB_TOKEN or GITHUB_REPO_FULL aren't set, returns False.
+    ZIPs remain on GITHUB_RELEASE_TAG. Audio is separated into numbered
+    releases, each kept below GitHub's 1,000 asset ceiling.
     """
     if not GITHUB_TOKEN or not GITHUB_REPO_FULL:
-        return False
+        return None
     asset_name = f"{slot}_{flp_id}_{filename}"
-    # Get or create the release
-    r = requests.get(
-        f"https://api.github.com/repos/{GITHUB_REPO_FULL}/releases/tags/{GITHUB_RELEASE_TAG}",
-        headers={"Authorization": f"token {GITHUB_TOKEN}",
-                 "Accept": "application/vnd.github+json",
-                 "X-GitHub-Api-Version": "2022-11-28"},
-        timeout=30,
-    )
-    if r.status_code == 404:
-        r = requests.post(
-            f"https://api.github.com/repos/{GITHUB_REPO_FULL}/releases",
-            headers={"Authorization": f"token {GITHUB_TOKEN}",
-                     "Accept": "application/vnd.github+json",
-                     "X-GitHub-Api-Version": "2022-11-28"},
-            json={"tag_name": GITHUB_RELEASE_TAG, "name": GITHUB_RELEASE_TAG,
-                  "draft": False, "prerelease": False},
-            timeout=30,
-        )
-        if r.status_code not in (201, 202):
-            logger.error(f"GitHub audio: failed to create release: {r.status_code} {r.text[:200]}")
-            return False
-        release = r.json()
-    else:
-        release = r.json()
+    api_headers = {"Authorization": f"Bearer {GITHUB_TOKEN}",
+                   "Accept": "application/vnd.github+json",
+                   "X-GitHub-Api-Version": "2022-11-28"}
+    release = release_tag = None
+    for shard in range(1, 10000):
+        candidate_tag = f"flp-audio-{shard:03d}"
+        r = requests.get(
+            f"https://api.github.com/repos/{GITHUB_REPO_FULL}/releases/tags/{candidate_tag}",
+            headers=api_headers, timeout=30)
+        if r.status_code == 404:
+            r = requests.post(
+                f"https://api.github.com/repos/{GITHUB_REPO_FULL}/releases",
+                headers=api_headers,
+                json={"tag_name": candidate_tag, "name": f"FLP audio {shard}",
+                      "draft": False, "prerelease": False}, timeout=30)
+            if r.status_code not in (201, 202):
+                logger.error(f"GitHub audio: release create failed tag={candidate_tag} status={r.status_code} body={r.text[:2000]}")
+                return None
+            release, release_tag = r.json(), candidate_tag
+            break
+        if r.status_code != 200:
+            logger.error(f"GitHub audio: release lookup failed tag={candidate_tag} status={r.status_code} body={r.text[:2000]}")
+            return None
+        candidate = r.json()
+        assets_url = candidate.get("assets_url")
+        if not assets_url:
+            logger.error(f"GitHub audio: release {candidate_tag} had no assets URL")
+            return None
+        assets, page_url = [], assets_url
+        while page_url:
+            ar = requests.get(page_url, headers=api_headers,
+                              params={"per_page": 100} if page_url == assets_url else None,
+                              timeout=30)
+            if ar.status_code != 200:
+                logger.error(f"GitHub audio: asset list failed tag={candidate_tag} status={ar.status_code} body={ar.text[:2000]}")
+                return None
+            assets.extend(ar.json())
+            page_url = ar.links.get("next", {}).get("url")
+        existing = next((a for a in assets if a.get("name") == asset_name), None)
+        if existing:
+            dr = requests.delete(existing["url"], headers=api_headers, timeout=30)
+            if dr.status_code != 204:
+                logger.error(f"GitHub audio: existing asset delete failed tag={candidate_tag} status={dr.status_code} body={dr.text[:2000]}")
+                return None
+            release, release_tag = candidate, candidate_tag
+            break
+        if len(assets) < 950:
+            release, release_tag = candidate, candidate_tag
+            break
+    if not release:
+        logger.error("GitHub audio: no available release shard found")
+        return None
     release_id = release.get("id")
     if not release_id:
-        return False
-    # Delete existing asset with same name (update), then upload fresh
-    assets_url = release.get("assets_url", "")
-    try:
-        ar = requests.get(assets_url, headers={"Authorization": f"token {GITHUB_TOKEN}"},
-                          params={"per_page": 100}, timeout=30)
-        if ar.status_code == 200:
-            for a in ar.json():
-                if a.get("name") == asset_name:
-                    requests.delete(a["url"], headers={"Authorization": f"token {GITHUB_TOKEN}"},
-                                    timeout=30)
-    except Exception:
-        pass
-    # Build the request body as a generator that streams chunks, with
-    # explicit Content-Length. A raw file handle makes requests use chunked
-    # transfer encoding (no Content-Length), which GitHub's upload API
-    # rejects with 422 file_content (it sees an empty body). The generator
-    # approach streams the file in 1MB chunks while setting Content-Length
-    # so GitHub receives the full body.
-    file_size = 0
-    if isinstance(src, (str, bytes)):
-        if isinstance(src, str):
-            try:
-                file_size = os.path.getsize(src)
-            except OSError:
-                logger.error(f"GitHub audio: file not found for upload: {src}")
-                return False
-        else:
-            file_size = len(src)
-    if file_size == 0:
+        logger.error(f"GitHub audio: release {release_tag} has no ID")
+        return None
+    if isinstance(src, str):
+        try:
+            file_size = os.path.getsize(src)
+        except OSError:
+            logger.error(f"GitHub audio: file not found for upload: {src}")
+            return None
+    elif isinstance(src, bytes):
+        file_size = len(src)
+    else:
+        logger.error("GitHub audio: unsupported upload source")
+        return None
+    if file_size <= 0:
         logger.error(f"GitHub audio: upload skipped, empty data for {slot}/{flp_id}/{filename}")
-        return False
-    logger.info(f"GitHub audio: uploading {slot}/{flp_id}/{filename} ({file_size} bytes)")
-
-    upload_headers = {"Authorization": f"token {GITHUB_TOKEN}",
+        return None
+    logger.info(f"GitHub audio: uploading {slot}/{flp_id}/{filename} ({file_size} bytes) to {release_tag}")
+    upload_headers = {"Authorization": f"Bearer {GITHUB_TOKEN}",
                       "Content-Type": "application/octet-stream",
                       "Content-Length": str(file_size)}
     upload_url = (f"https://uploads.github.com/repos/{GITHUB_REPO_FULL}/releases/"
-                  f"{release_id}/assets?name={asset_name}")
-    # requests can add Transfer-Encoding: chunked to generator bodies, which
-    # conflicts with the explicit length and makes GitHub reject the upload.
-    # A regular file object is seekable, so requests sends the exact length.
+                  f"{release_id}/assets?name={requests.utils.quote(asset_name, safe='')}")
     if isinstance(src, str):
         with open(src, "rb") as upload_file:
             r = requests.post(upload_url, headers=upload_headers,
                               data=upload_file, timeout=300)
     else:
-        r = requests.post(upload_url, headers=upload_headers,
-                          data=src, timeout=300)
+        r = requests.post(upload_url, headers=upload_headers, data=src, timeout=300)
     if r.status_code in (201, 202):
         logger.info(f"GitHub audio: uploaded {slot}/{flp_id}/{filename} ({file_size//1024}KB)")
-        return True
-    logger.error(f"GitHub audio: upload failed {r.status_code}: {r.text[:200]}")
-    return False
-
+        return _github_audio_url(slot, flp_id, filename, release_tag)
+    try:
+        detail = json.dumps(r.json(), ensure_ascii=False, separators=(",", ":"))
+    except Exception:
+        detail = r.text
+    logger.error(f"GitHub audio: upload failed status={r.status_code} tag={release_tag} asset={asset_name} bytes={file_size} body={detail[:4000]}")
+    return None
 
 def _drive_audio_media(slot, flp_id, filename):
     """Serve a slot's audio. Audio lives on GitHub Releases - redirect there
@@ -3670,7 +3677,7 @@ def submit_drive_edit_batch():
                 queued.append(kind)
 
     if not applied and not queued:
-        return jsonify({"ok": True, "applied": [], "queued": [], "points": 0})
+        return jsonify({"ok": False, "error": "Nothing changed. Edit at least one field before submitting."}), 400
 
     for kind in queued:
         meta = DRIVE_REQUEST_KINDS[kind]
@@ -4420,22 +4427,14 @@ def drive_usercard(username):
         with _usercard_cache_lock:
             _usercard_cache[uname_lower] = (now + _USERCARD_TTL, {"ok": False, "error": "User not found."})
         return jsonify({"ok": False, "error": "User not found."}), 404
-    links = [{"platform": k, "label": moderation.PROFILE_PLATFORMS[k][0], "url": v}
-             for k, v in target.get("links", {}).items() if k in moderation.PROFILE_PLATFORMS]
     resp = {
         "ok": True,
         "username": target["username"],
         "shown_name": target.get("display_name") or target["username"],
         "bio": target.get("bio") or "",
-        "links": links,
         "rank": rank_info(target["points"])["name"],
         "points": target["points"],
-        "avatar_url": target.get("avatar_url") or "",
-        "discord_username": target.get("discord_username") or "",
-        "discord_linked": bool(target.get("discord_id")),
-        "discord_review": bool(target.get("discord_review")),
-        "discord_verified": bool(target.get("discord_verified")),
-        "totp_verified": bool(target.get("totp_verified")),
+        "avatar_url": _avatar_url(target["username"], target.get("avatar_v")),
         "discord_verified": bool(target.get("discord_id") and target.get("discord_id") in DISCORD_VERIFIED_USER_IDS and not target.get("discord_review")),
         "verified": bool(target.get("verified")) or bool(target.get("discord_id") and target.get("discord_id") in DISCORD_VERIFIED_USER_IDS and not target.get("discord_review")) or _is_owner(target),
         "is_owner": _is_owner(target),
