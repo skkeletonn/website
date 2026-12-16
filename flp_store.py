@@ -246,6 +246,10 @@ if psycopg2 and DATABASE_URL:
             _cur.execute("ALTER TABLE drive_vocals_files ADD COLUMN IF NOT EXISTS id INTEGER")
             _cur.execute("CREATE SEQUENCE IF NOT EXISTS drive_vocals_files_id_seq")
             _cur.execute("ALTER TABLE drive_vocals_files ALTER COLUMN id SET DEFAULT nextval('drive_vocals_files_id_seq')")
+            # Existing rows have NULL id (column was just added). Populate them
+            # from the sequence BEFORE setting NOT NULL, otherwise SET NOT NULL
+            # fails and the whole migration rolls back (leaving flp_id as PK).
+            _cur.execute("UPDATE drive_vocals_files SET id = nextval('drive_vocals_files_id_seq') WHERE id IS NULL")
             _cur.execute("ALTER TABLE drive_vocals_files ALTER COLUMN id SET NOT NULL")
             _cur.execute("ALTER TABLE drive_vocals_files DROP CONSTRAINT IF EXISTS drive_vocals_files_pkey")
             _cur.execute("ALTER TABLE drive_vocals_files ADD PRIMARY KEY (id)")
