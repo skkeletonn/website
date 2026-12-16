@@ -1004,7 +1004,7 @@ def save_audio_file(slot, flp_id, filename, mimetype, data, github_url=None):
                     INSERT INTO {table}
                         (flp_id, filename, mimetype, size, github_url, created_at)
                     VALUES (%s, %s, %s, %s, %s, %s){conflict_clause}
-                """, (flp_id, filename, mimetype, len(data),
+                """, (flp_id, filename, mimetype, data_size,
                       github_url, datetime.utcnow()))
                 conn.commit()
                 cur.close()
@@ -1023,7 +1023,7 @@ def save_audio_file(slot, flp_id, filename, mimetype, data, github_url=None):
                             INSERT INTO {table}
                                 (flp_id, filename, mimetype, size, github_url, created_at)
                             VALUES (%s, %s, %s, %s, %s, %s){conflict_clause}
-                        """, (flp_id, filename, mimetype, len(data),
+                        """, (flp_id, filename, mimetype, data_size,
                               github_url, datetime.utcnow()))
                         conn2.commit()
                         cur2.close()
@@ -1039,8 +1039,12 @@ def save_audio_file(slot, flp_id, filename, mimetype, data, github_url=None):
         directory = os.path.join(DATA_DIR, meta["dir"], flp_id)
         try:
             os.makedirs(directory, exist_ok=True)
-            with open(os.path.join(directory, filename), "wb") as f:
-                f.write(data)
+            if isinstance(data, str):
+                with open(data, "rb") as src, open(os.path.join(directory, filename), "wb") as f:
+                    f.write(src.read())
+            else:
+                with open(os.path.join(directory, filename), "wb") as f:
+                    f.write(data)
             return True
         except OSError as e:
             logger.error(f"Drive store: save_audio_file ({slot}, disk) failed: {e}")
