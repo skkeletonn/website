@@ -218,7 +218,7 @@ if psycopg2 and DATABASE_URL:
                 filename  TEXT NOT NULL,
                 mimetype  TEXT,
                 size      INT NOT NULL,
-                data      BYTEA NOT NULL,
+                github_url TEXT,
                 created_at TIMESTAMP NOT NULL
             )
         """)
@@ -232,7 +232,7 @@ if psycopg2 and DATABASE_URL:
                 filename  TEXT NOT NULL,
                 mimetype  TEXT,
                 size      INT NOT NULL,
-                data      BYTEA NOT NULL,
+                github_url TEXT,
                 created_at TIMESTAMP NOT NULL
             )
         """)
@@ -974,11 +974,12 @@ _AUDIO_SLOTS = {
 _last_save_error = ""
 
 
-def save_audio_file(slot, flp_id, filename, mimetype, data):
-    """Store audio durably for a slot (instrumental/vocals).
+def save_audio_file(slot, flp_id, filename, mimetype, data, github_url=None):
+    """Store audio metadata durably for a slot (instrumental/vocals).
 
-    Postgres BYTEA survives Render's ephemeral disk (wiped on every redeploy);
-    the JSON/disk path is only a local-dev fallback when PG is unavailable.
+    Audio bytes are NOT stored in the database - they live on GitHub Releases
+    (unlimited bandwidth, $0). The DB only stores metadata (filename, size,
+    github_url) so the database stays small and never hits disk limits.
     Returns True on success.
     """
     meta = _AUDIO_SLOTS.get(slot)
@@ -990,7 +991,8 @@ def save_audio_file(slot, flp_id, filename, mimetype, data):
     conflict_clause = (
         " ON CONFLICT (flp_id) DO UPDATE SET "
         "filename = EXCLUDED.filename, mimetype = EXCLUDED.mimetype, "
-        "size = EXCLUDED.size, data = EXCLUDED.data, created_at = EXCLUDED.created_at"
+        "size = EXCLUDED.size, github_url = EXCLUDED.github_url, "
+        "created_at = EXCLUDED.created_at"
         if slot == "instrumental" else ""
     )
     with _lock:
@@ -1000,10 +1002,10 @@ def save_audio_file(slot, flp_id, filename, mimetype, data):
                 cur = conn.cursor()
                 cur.execute(f"""
                     INSERT INTO {table}
-                        (flp_id, filename, mimetype, size, data, created_at)
+                        (flp_id, filename, mimetype, size, github_url, created_at)
                     VALUES (%s, %s, %s, %s, %s, %s){conflict_clause}
                 """, (flp_id, filename, mimetype, len(data),
-                      psycopg2.Binary(data), datetime.utcnow()))
+                      github_url, datetime.utcnow()))
                 conn.commit()
                 cur.close()
                 _put_conn(conn)
@@ -1019,10 +1021,10 @@ def save_audio_file(slot, flp_id, filename, mimetype, data):
                         cur2 = conn2.cursor()
                         cur2.execute(f"""
                             INSERT INTO {table}
-                                (flp_id, filename, mimetype, size, data, created_at)
+                                (flp_id, filename, mimetype, size, github_url, created_at)
                             VALUES (%s, %s, %s, %s, %s, %s){conflict_clause}
                         """, (flp_id, filename, mimetype, len(data),
-                              psycopg2.Binary(data), datetime.utcnow()))
+                              github_url, datetime.utcnow()))
                         conn2.commit()
                         cur2.close()
                         _put_conn(conn2)
@@ -1046,9 +1048,10 @@ def save_audio_file(slot, flp_id, filename, mimetype, data):
 
 
 def get_audio_file(slot, flp_id, filename=None):
-    """Return (filename, mimetype, data_bytes) for a slot's audio, or None.
+    """Return (filename, mimetype, github_url) for a slot's audio, or None.
 
-    Reads from Postgres BYTEA when available; falls back to disk.
+    Audio bytes live on GitHub Releases - the DB only stores metadata.
+    Falls back to disk for local-dev (where bytes still exist on disk).
     """
     meta = _AUDIO_SLOTS.get(slot)
     if not meta:
@@ -1061,17 +1064,17 @@ def get_audio_file(slot, flp_id, filename=None):
                 cur = conn.cursor()
                 if slot == "vocals" and filename:
                     cur.execute(
-                        f"SELECT filename, mimetype, data FROM {table} WHERE flp_id = %s AND filename = %s",
+                        f"SELECT filename, mimetype, github_url FROM {table} WHERE flp_id = %s AND filename = %s",
                         (flp_id, filename))
                 else:
                     cur.execute(
-                        f"SELECT filename, mimetype, data FROM {table} WHERE flp_id = %s ORDER BY created_at DESC LIMIT 1",
+                        f"SELECT filename, mimetype, github_url FROM {table} WHERE flp_id = %s ORDER BY created_at DESC LIMIT 1",
                         (flp_id,))
                 row = cur.fetchone()
                 cur.close()
                 _put_conn(conn)
                 if row:
-                    return row[0], row[1], bytes(row[2])
+                    return row[0], row[1], row[2]
                 return None
             except Exception as e:
                 logger.error(f"Drive store: get_audio_file ({slot}) failed: {e}")
@@ -1091,8 +1094,7 @@ def get_audio_file(slot, flp_id, filename=None):
         if not os.path.isfile(path):
             return None
         mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
-        with open(path, "rb") as f:
-            return name, mime, f.read()
+        return name, mime, None
 
 
 def list_audio_files(slot, flp_id):
@@ -1110,19 +1112,20 @@ def list_audio_files(slot, flp_id):
             cur = conn.cursor()
             if slot == "vocals":
                 cur.execute(
-                    f"SELECT filename, mimetype, size, created_at FROM {table} "
+                    f"SELECT filename, mimetype, size, github_url, created_at FROM {table} "
                     f"WHERE flp_id = %s ORDER BY created_at ASC", (flp_id,))
             else:
                 cur.execute(
-                    f"SELECT filename, mimetype, size, created_at FROM {table} "
+                    f"SELECT filename, mimetype, size, github_url, created_at FROM {table} "
                     f"WHERE flp_id = %s LIMIT 1", (flp_id,))
             rows = cur.fetchall()
             cur.close()
             _put_conn(conn)
             for r in rows:
+                gh_url = r[3]
                 results.append({
                     "filename": r[0], "mimetype": r[1], "size": r[2],
-                    "url": f"/drive/media/{slot}/{flp_id}/{r[0]}",
+                    "url": gh_url or f"/drive/media/{slot}/{flp_id}/{r[0]}",
                 })
             return results
         except Exception as e:
@@ -1484,6 +1487,51 @@ def get_leaderboard(limit=50):
               "display_name": u.get("display_name") or "", "avatar_v": int(u.get("avatar_v") or 0)} for u in users]
     board.sort(key=lambda x: (-x["points"], x["username"].lower()))
     return board[:limit]
+
+
+# --------------------------------------------------------------------------
+# Disk space monitoring
+# --------------------------------------------------------------------------
+
+def check_disk_usage():
+    """Check Postgres database size and log a warning if approaching limits.
+
+    Returns a dict with size info, or None if PG is unavailable.
+    Called at sync start to prevent the DB from filling up silently.
+    """
+    if not _pg_available:
+        return None
+    try:
+        conn = _get_conn()
+        cur = conn.cursor()
+        # Get the size of the current database in bytes.
+        cur.execute("SELECT pg_database_size(current_database())")
+        db_size = cur.fetchone()[0]
+        cur.close()
+        _put_conn(conn)
+        # Free Plan limit is 500 MB (524288000 bytes) for database size.
+        # 80% = warning, 90% = critical.
+        limit = 500 * 1024 * 1024  # 500 MB
+        pct = (db_size / limit) * 100
+        result = {
+            "db_size_bytes": db_size,
+            "db_size_mb": db_size / (1024 * 1024),
+            "limit_mb": 500,
+            "percent": round(pct, 1),
+        }
+        if pct >= 90:
+            logger.error(
+                f"Drive store: CRITICAL disk usage - DB is {result['db_size_mb']:.1f}MB "
+                f"({pct:.1f}% of 500MB limit). Audio must be hosted externally (GitHub). "
+                f"Do NOT store BYTEA in the DB.")
+        elif pct >= 80:
+            logger.warning(
+                f"Drive store: WARNING disk usage - DB is {result['db_size_mb']:.1f}MB "
+                f"({pct:.1f}% of 500MB limit). Approaching read-only mode.")
+        return result
+    except Exception as e:
+        logger.error(f"Drive store: check_disk_usage failed: {e}")
+        return None
 
 
 # --------------------------------------------------------------------------
