@@ -275,7 +275,7 @@
         </div>
         <div class="track-headline">
         <p class="page-kicker">WIFISKELETON DRIVE <span> / </span> FL STUDIO PROJECT</p>
-        <h1 class="post-title {% if not flp.name %}cut{% endif %}">{{ flp.display_name }}</h1>
+        <h1 class="post-title {% if not flp.name %}cut{% endif %}{% if flp.display_name|length > 72 %} long-title{% endif %}" title="{{ flp.display_name }}">{{ flp.display_name }}</h1>
         <div class="post-meta">
           <span class="fn">{{ flp.filename }}</span>
           <span class="dot"></span>
@@ -374,9 +374,9 @@
             <p class="hint" id="instNameHint">FL Studio matches the instrumental to the project <b>by file name</b>. If this doesn't match the missing audio file in the .flp, rename your file to match it before uploading — otherwise the project won't find the instrumental.</p>
             <label for="ed-vocals">Vocals SoundCloud URL</label>
             <input type="text" id="ed-vocals" maxlength="500" value="{{ flp.vocals_url }}" placeholder="https://soundcloud.com/artist/vocals">
-            <label for="vFile">Or upload a vocals audio file</label>
+            {% if is_owner %}<label for="vFile">Upload a vocals audio file (site owner)</label>
             <div class="upload-row"><input type="file" id="vFile" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac,.mp3,.wav,.ogg,.m4a,.flac"><button type="button" class="btn ghost" id="vUpload">Upload vocals</button></div>
-            <p class="hint" id="vUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 100 MB.</p>
+            <p class="hint" id="vUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 100 MB.</p>{% else %}<p class="hint">Vocal audio uploads are handled by the site. You can suggest a SoundCloud link above.</p>{% endif %}
             <label for="ed-vocals-filename">Vocals file name</label>
             <input type="text" id="ed-vocals-filename" maxlength="300" value="{{ flp.vocals_filename }}" placeholder="Auto-filled from the uploaded file · edit to match the stem">
             <div class="actions">
@@ -393,12 +393,12 @@
       <div class="detail-main">
     <section class="section audio-tabs-section" id="audio">
       <div class="section-head"><h2>Audio</h2><span class="sub">Listen to or download the instrumental and vocal stems.</span></div>
-      <div class="audio-tabs" id="audioTabs">
-        <button type="button" class="audio-tab active" data-tab="instrumental" aria-selected="true"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px;color:#2a9d3f"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Instrumental<span class="tab-dot tab-dot-inst" {% if not flp.has_instrumental %}hidden{% endif %}></span></button>
-        <button type="button" class="audio-tab" data-tab="vocals" aria-selected="false"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px;color:#d64545"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>Vocals<span class="tab-dot tab-dot-voc" {% if not flp.has_vocals %}hidden{% endif %}></span></button>
+      <div class="audio-tabs" id="audioTabs" role="tablist" aria-label="Audio tracks">
+        <button type="button" class="audio-tab active" id="audioTabInstrumental" role="tab" aria-controls="audioPanelInstrumental" aria-selected="true" aria-pressed="true" data-tab="instrumental"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px;color:#2a9d3f"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Instrumental<span class="tab-dot tab-dot-inst" {% if not flp.has_instrumental %}hidden{% endif %}></span></button>
+        <button type="button" class="audio-tab" id="audioTabVocals" role="tab" aria-controls="audioPanelVocals" aria-selected="false" aria-pressed="false" data-tab="vocals"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px;color:#d64545"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>Vocals<span class="tab-dot tab-dot-voc" {% if not flp.has_vocals %}hidden{% endif %}></span></button>
       </div>
       <div class="audio-tab-panels">
-        <div class="audio-tab-panel active" data-panel="instrumental">
+        <div class="audio-tab-panel active" id="audioPanelInstrumental" role="tabpanel" aria-labelledby="audioTabInstrumental" data-panel="instrumental">
           {% if flp.soundcloud_links %}<div class="sc-track-list"><b>SoundCloud tracks</b>{% for link in flp.soundcloud_links %}<div class="sc-track-item"><a href="{{ link }}" target="_blank" rel="noopener noreferrer">Track {{ loop.index }} · Open SoundCloud</a><button class="sc-track-play" type="button" data-sc-url="{{ link }}">Play here</button><div class="sc-track-player" hidden></div></div>{% endfor %}</div>{% endif %}
           {% if flp.instrumental_url %}
             {% if 'soundcloud.com' in flp.instrumental_url %}<div class="instrumental-sc"><iframe title="Instrumental SoundCloud player" src="https://w.soundcloud.com/player/?url={{ flp.instrumental_url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" allow="autoplay"></iframe></div>
@@ -406,7 +406,7 @@
           {% elif flp.has_instrumental %}<p class="instrumental-note">The project includes an instrumental, but no preview file has been added yet. If you have it, use Edit track to suggest an audio upload or SoundCloud link.</p>
           {% else %}<p class="instrumental-note">No instrumental preview yet. Know where to find it? Use Edit track to suggest an audio upload or SoundCloud link.</p>{% endif %}
         </div>
-        <div class="audio-tab-panel" data-panel="vocals">
+        <div class="audio-tab-panel" id="audioPanelVocals" role="tabpanel" aria-labelledby="audioTabVocals" data-panel="vocals">
           {% if flp.vocals_files %}
           <div class="vocals-list {% if flp.vocals_files|length > 1 %}collapsed{% endif %}" id="vocalsList">
             {% for vf in flp.vocals_files %}
@@ -421,8 +421,8 @@
             {% endfor %}
           </div>
           {% if flp.vocals_files|length > 1 %}<button type="button" class="lyrics-toggle" id="vocalsToggle" aria-expanded="false">Show all vocals</button>{% endif %}
-          {% elif flp.has_vocals %}<p class="instrumental-note">Vocals are included with this project, but no vocal file has been added yet. Use Edit track to upload the vocal stem or a SoundCloud link.</p>
-          {% else %}<p class="instrumental-note">No vocals file yet. If you have the vocal stem, use Edit track to upload it or add a SoundCloud link.</p>{% endif %}
+          {% elif flp.has_vocals %}<p class="instrumental-note">Vocals are included with this project, but no vocal file has been added yet. The site owner can add vocal audio. You can suggest a SoundCloud link in Edit track.</p>
+          {% else %}<p class="instrumental-note">No vocals file yet. The site owner can add vocal audio. You can suggest a SoundCloud link in Edit track.</p>{% endif %}
         </div>
       </div>
     </section>
@@ -880,26 +880,41 @@
       // Audio tabs: switch between Instrumental and Vocals panels. Pause any
       // playing audio in the hidden panel so sound doesn't carry over.
       (function () {
-        var tabs = document.querySelectorAll('.audio-tab');
-        var panels = document.querySelectorAll('.audio-tab-panel');
-        if (!tabs.length) return;
+        var tabsRoot = $('#audioTabs');
+        var tabs = Array.prototype.slice.call(document.querySelectorAll('.audio-tab'));
+        var panels = Array.prototype.slice.call(document.querySelectorAll('.audio-tab-panel'));
+        if (!tabsRoot || !tabs.length || !panels.length) return;
+        function activate(tab) {
+          var target = tab.getAttribute('data-tab');
+          tabs.forEach(function (t) {
+            var selected = t === tab;
+            t.classList.toggle('active', selected);
+            t.setAttribute('aria-selected', selected ? 'true' : 'false');
+            t.setAttribute('aria-pressed', selected ? 'true' : 'false');
+          });
+          panels.forEach(function (panel) {
+            var show = panel.getAttribute('data-panel') === target;
+            panel.classList.toggle('active', show);
+            panel.hidden = !show;
+            if (!show) {
+              var audio = panel.querySelector('audio');
+              if (audio) { try { audio.pause(); } catch (e) {} }
+            }
+          });
+        }
+        tabsRoot.addEventListener('click', function (event) {
+          var tab = event.target.closest('.audio-tab');
+          if (tab && tabsRoot.contains(tab)) activate(tab);
+        });
         tabs.forEach(function (tab) {
-          tab.addEventListener('click', function () {
-            var target = tab.getAttribute('data-tab');
-            tabs.forEach(function (t) {
-              t.classList.toggle('active', t === tab);
-              t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
-            });
-            panels.forEach(function (p) {
-              var show = p.getAttribute('data-panel') === target;
-              p.classList.toggle('active', show);
-              if (!show) {
-                var a = p.querySelector('audio');
-                if (a) { try { a.pause(); } catch (e) {} }
-              }
-            });
+          tab.addEventListener('keydown', function (event) {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            var next = tabs[(tabs.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+            activate(next); next.focus();
           });
         });
+        activate(tabs.find(function (tab) { return tab.classList.contains('active'); }) || tabs[0]);
       })();
 
       // Prevent rapid multi-clicks from stacking duplicate downloads (large
@@ -1139,9 +1154,6 @@
     }
 
     function render(inner, j) {
-      var links = (j.links || []).map(function (l) {
-        return '<a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer nofollow ugc" style="display:inline-flex;align-items:center;height:26px;padding:0 10px;margin:2px 4px 0 0;border-radius:99px;background:#f5f5f7;color:#0066cc;font-size:12px;font-weight:600">' + esc(l.label) + '</a>';
-      }).join('');
       inner.innerHTML =
         '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">' +
           '<div style="width:40px;height:40px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:linear-gradient(145deg,#0071e3,#1d1d1f 135%);color:#fff;font-weight:700;font-size:16px;flex-shrink:0">' +
@@ -1151,8 +1163,7 @@
             (j.is_owner ? ' <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#ffbd76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;flex-shrink:0" aria-label="Owner"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 .516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 .516-.294z"/></svg>' : '') +
             (j.verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#0a84ff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
           '</div><div style="font-size:12px;color:#6e6e73">' + esc(j.rank) + ' · ' + j.points + ' IQ</div></div></div>' +
-        (j.bio ? '<div style="font-size:13px;line-height:1.4;color:#1d1d1f;margin:4px 0 6px;white-space:pre-line">' + esc(j.bio) + '</div>' : '') +
-        (links ? '<div>' + links + '</div>' : '');
+        (j.bio ? '<div style="font-size:13px;line-height:1.4;color:#1d1d1f;margin:4px 0 6px;white-space:pre-line">' + esc(j.bio) + '</div>' : '');
     }
 
     function place(el) {
