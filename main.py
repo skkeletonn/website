@@ -4278,7 +4278,8 @@ def drive_usercard(username):
         "discord_review": bool(target.get("discord_review")),
         "discord_verified": bool(target.get("discord_verified")),
         "totp_verified": bool(target.get("totp_verified")),
-        "verified": bool(target.get("verified")),
+        "discord_verified": bool(target.get("discord_id") and target.get("discord_id") in DISCORD_VERIFIED_USER_IDS and not target.get("discord_review")),
+        "verified": bool(target.get("verified")) or bool(target.get("discord_id") and target.get("discord_id") in DISCORD_VERIFIED_USER_IDS and not target.get("discord_review")) or _is_owner(target),
         "is_owner": _is_owner(target),
     }
     with _usercard_cache_lock:
