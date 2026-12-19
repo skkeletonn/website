@@ -2576,6 +2576,39 @@ _email_verify_codes = {}
 _pending_logins = {}
 
 
+@lru_cache(maxsize=4)
+def _drive_public_audio_tags(time_bucket):
+    """Find numbered audio releases alongside the original release."""
+    tags = {GITHUB_RELEASE_TAG, "flp-zips"}
+    url = f"https://api.github.com/repos/{GITHUB_REPO_FULL}/git/matching-refs/tags/flp-audio-"
+    response = requests.get(url, headers={"Accept": "application/vnd.github+json"}, timeout=10)
+    if response.status_code != 404:
+        response.raise_for_status()
+        for ref in response.json():
+            match = re.fullmatch(r"refs/tags/(flp-audio-\d{3,})", ref.get("ref", ""))
+            if match:
+                tags.add(match.group(1))
+    return tuple(sorted(tags))
+
+
+@lru_cache(maxsize=512)
+def _drive_github_project_vocals(flp_id, time_bucket):
+    """List actual GitHub vocals for this project in filename order."""
+    prefix = f"vocals_{flp_id}_".casefold()
+    found = {}
+    for tag in _drive_public_audio_tags(time_bucket):
+        for name, (_, size) in _drive_release_asset_index(tag, time_bucket).items():
+            if not name.casefold().startswith(prefix):
+                continue
+            ext = os.path.splitext(name)[1].lower()
+            if ext not in _DRIVE_AUDIO_EXTENSIONS or size <= 0:
+                continue
+            url = (f"https://github.com/{GITHUB_REPO_FULL}/releases/download/"
+                   f"{requests.utils.quote(tag, safe='')}/{requests.utils.quote(name, safe='')}")
+            found.setdefault(name, (url, ext, size))
+    return tuple((name, *found[name]) for name in sorted(found, key=str.casefold))
+
+
 @app.route('/drive/<flp_id>')
 def drive_detail_page(flp_id):
     overrides = flp_store.get_overrides()
@@ -2590,6 +2623,22 @@ def drive_detail_page(flp_id):
     flp = get_flp_by_id(flps_data, flp_id, overrides, drive_ids, vocals_map)
     if not flp:
         return jsonify({"error": "FLP not found"}), 404
+    if GITHUB_REPO_FULL:
+        try:
+            assets = _drive_github_project_vocals(flp_id, int(time.time() // 21600))
+            if assets:
+                github_vocals = [
+                    {"filename": f"Vocals {i}{ext}", "url": url, "size": size, "mimetype": ""}
+                    for i, (_, url, ext, size) in enumerate(assets, 1)
+                ]
+                # Keep separately supplied previews such as SoundCloud links.
+                release_prefix = f"https://github.com/{GITHUB_REPO_FULL}/releases/download/"
+                extras = [v for v in flp["vocals_files"]
+                          if v.get("url") and not v["url"].startswith((release_prefix, "/drive/media/vocals/"))]
+                flp["vocals_files"] = github_vocals + extras
+                flp["has_vocals"] = True
+        except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+            logger.warning("Could not list GitHub vocals for %s: %s", flp_id, exc)
     try:
         names = {flp["id"]: flp["display_name"]}
         user = _user_ctx(names)
