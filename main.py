@@ -3372,6 +3372,24 @@ def _drive_release_asset_index(tag, time_bucket):
             for asset in response.json().get("assets", []) if "name" in asset and "id" in asset}
 
 
+@lru_cache(maxsize=256)
+def _drive_direct_audio_url(tag, filename, time_bucket):
+    """Resolve GitHub's download redirect without transferring the audio body."""
+    url = (f"https://github.com/{GITHUB_REPO_FULL}/releases/download/"
+           f"{requests.utils.quote(tag, safe='')}/{requests.utils.quote(filename, safe='')}")
+    response = requests.get(url, stream=True, allow_redirects=False, timeout=10)
+    try:
+        location = response.headers.get("Location", "")
+        host = urlparse(location).hostname or ""
+        if response.status_code not in (301, 302, 303, 307, 308):
+            raise ValueError(f"GitHub returned HTTP {response.status_code} instead of a media redirect.")
+        if not host.endswith(".githubusercontent.com") or urlparse(location).scheme != "https":
+            raise ValueError("GitHub returned an unexpected media location.")
+        return location
+    finally:
+        response.close()
+
+
 @app.route('/api/drive/audio/asset')
 def drive_audio_asset():
     source = urlparse(request.args.get("url", ""))
@@ -3388,10 +3406,15 @@ def drive_audio_asset():
         asset = assets.get(filename)
         if not asset or not 0 < asset[1] <= 50 * 1024 * 1024:
             return jsonify(error="Audio asset unavailable or too large for browser loading."), 404
-        return jsonify(url=f"https://api.github.com/repos/{GITHUB_REPO_FULL}/releases/assets/{asset[0]}",
-                       size=asset[1])
-    except (requests.RequestException, ValueError, KeyError):
-        return jsonify(error="Could not load GitHub release metadata."), 502
+        direct_url = _drive_direct_audio_url(tag, filename, int(time.time() // 90))
+        response = jsonify(url=f"https://api.github.com/repos/{GITHUB_REPO_FULL}/releases/assets/{asset[0]}",
+                           direct_url=direct_url, size=asset[1])
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 502
+    except (requests.RequestException, KeyError):
+        return jsonify(error="Could not resolve the GitHub audio link."), 502
 
 
 def _drive_audio_media(slot, flp_id, filename):
