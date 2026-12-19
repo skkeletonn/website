@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{{ flp.display_name }} — Wifiskeleton Drive | {{ site_brand }}</title>
+  <title>{{ flp.display_name }} — Wifiskeleton Drive | Vadrifts</title>
   <link rel="icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
   <link rel="shortcut icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,7 +14,6 @@
     :root{
       --bg:#fff;--gray:#f5f5f7;--text:#1d1d1f;--sec:#6e6e73;--line:#d2d2d7;
       --btn:#0071e3;--btnh:#0077ed;--link:#0066cc;--eyebrow:#bf4800;--red:#e30000;--green:#1d8a3a;--amber:#9a6a00;
-      --muted:#8e8e93;--bg2:#f5f5f7;--bg3:#e8e8ed;--accent:#0071e3;
       --font:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Inter","Helvetica Neue",Arial,sans-serif;
       --ease:cubic-bezier(.28,.11,.32,1);
     }
@@ -52,9 +51,6 @@
     .badge-inst{background:rgba(137,68,171,.12);color:#8944ab}
     .badge-name{background:rgba(191,72,0,.12);color:var(--eyebrow)}
     .badge-sc{background:rgba(0,113,227,.12);color:var(--btn)}
-    .badge-verified{background:rgba(29,138,58,.14);color:#1a6b32}
-    .detail-edit-trigger.verify-on{border-color:#1a6b32;color:#1a6b32;background:rgba(29,138,58,.08)}
-    .detail-edit-trigger.verify-on:hover{border-color:#1a6b32;color:#1a6b32}
 
     .sc-embed{margin:0 30px 22px;border-radius:16px;overflow:hidden;border:1px solid var(--line)}
     .sc-embed iframe{width:100%;height:120px;border:0;display:block}
@@ -64,8 +60,6 @@
     .dl-btn:hover{background:var(--btnh)}
     .dl-btn:active{transform:scale(.97)}
     .dl-btn svg{width:18px;height:18px}
-    .dl-btn-sm{display:inline-flex;align-items:center;height:32px;padding:0 14px;border-radius:99px;background:none;border:1px solid var(--line);color:var(--txt);font-size:13px;font-weight:500;transition:background .2s,transform .15s}
-    .dl-btn-sm:hover{background:var(--bg2)}.dl-btn-sm:active{transform:scale(.97)}
     .drive-link{font-size:14px;color:var(--link);font-weight:500;text-decoration:none}
     .drive-link:hover{text-decoration:underline}
 
@@ -155,7 +149,7 @@
     .comment:last-child{border-bottom:0}
     .comment.new{animation:cnew 1.6s ease-out}
     @keyframes cnew{0%{background:rgba(0,113,227,.14);transform:translateY(-6px);opacity:.4}100%{background:transparent;transform:none;opacity:1}}
-    .c-av{width:36px;height:36px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;background:linear-gradient(145deg,var(--btn),#1d1d1f 135%);color:#fff;font-size:14px;font-weight:700;overflow:hidden;text-decoration:none;cursor:pointer;transition:transform .12s}
+    .c-av{width:36px;height:36px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;background:linear-gradient(145deg,var(--btn),#1d1d1f 135%);color:#fff;font-size:14px;font-weight:700;overflow:hidden}
     .c-av img{width:100%;height:100%;object-fit:cover;display:block}
     .c-body{flex:1;min-width:0}
     .c-top{display:flex;align-items:center;gap:8px;margin-bottom:3px;flex-wrap:wrap}
@@ -181,58 +175,8 @@
     .mention-avatar img{width:100%;height:100%;object-fit:cover}
     .mention-meta{display:grid;line-height:1.25}.mention-handle{font-size:11px;color:var(--sec)}
     .mention-help{margin-top:6px;color:var(--sec);font-size:11px}
-    .audio-player{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);margin-top:8px}
-    /* Audio tabs: switch between instrumental and vocals in one section */
-    .audio-tabs{display:flex;gap:4px;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:4px;margin-top:10px}
-    .audio-tab{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 14px;border:1px solid var(--line);background:var(--bg2);color:var(--muted);font-size:14px;font-weight:600;border-radius:9px;cursor:pointer;transition:background .15s,color .15s,border-color .15s;font-family:inherit}
-    .audio-tab:hover{color:var(--text);background:var(--bg3)}
-    .audio-tab.active{color:#fff;border-color:transparent}
-    .tab-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:var(--muted)}
-    .tab-dot-inst{background:#2a9d3f}
-    .tab-dot-voc{background:#d64545}
-    /* Instrumental tab - green theme */
-    .audio-tab[data-tab="instrumental"]{border-color:rgba(42,157,63,.25)}
-    .audio-tab[data-tab="instrumental"]:hover{border-color:rgba(42,157,63,.5);color:#1a6b32}
-    .audio-tab[data-tab="instrumental"].active{background:#2a9d3f;border-color:#2a9d3f}
-    .audio-tab[data-tab="instrumental"].active .tab-dot{background:#fff}
-    /* Vocals tab - red theme */
-    .audio-tab[data-tab="vocals"]{border-color:rgba(214,69,69,.25)}
-    .audio-tab[data-tab="vocals"]:hover{border-color:rgba(214,69,69,.5);color:#b03838}
-    .audio-tab[data-tab="vocals"].active{background:#d64545;border-color:#d64545}
-    .audio-tab[data-tab="vocals"].active .tab-dot{background:#fff}
-    /* Panel accents */
-    .audio-tab-panel[data-panel="instrumental"]{border-left:4px solid #2a9d3f;padding-left:14px;margin-left:-4px}
-    .audio-tab-panel[data-panel="vocals"]{border-left:4px solid #d64545;padding-left:14px;margin-left:-4px}
-    .audio-tab-panel.active[data-panel="instrumental"] .ap-play{background:#2a9d3f}
-    .audio-tab-panel.active[data-panel="instrumental"] .ap-play:hover{background:#258935}
-    .audio-tab-panel.active[data-panel="instrumental"] .ap-fill{background:#2a9d3f}
-    .audio-tab-panel.active[data-panel="instrumental"] .ap-dl{color:#2a9d3f;background:rgba(42,157,63,.1)}
-    .audio-tab-panel.active[data-panel="vocals"] .ap-play{background:#d64545}
-    .audio-tab-panel.active[data-panel="vocals"] .ap-play:hover{background:#c23939}
-    .audio-tab-panel.active[data-panel="vocals"] .ap-fill{background:#d64545}
-    .audio-tab-panel.active[data-panel="vocals"] .ap-dl{color:#d64545;background:rgba(214,69,69,.1)}
-    .vocal-stem{border-color:#f4c4c4}
-    .audio-tab-panels{margin-top:10px}
-    .audio-tab-panel{display:none}
-    .audio-tab-panel.active{display:block;color:var(--text)}
-    /* vocals list: fade/expand like lyrics when there are multiple stems */
-    .vocals-list{display:flex;flex-direction:column;gap:12px}
-    .vocal-stem{border:1px solid var(--line);border-radius:14px;background:var(--bg2);padding:14px 16px}
-    .vocal-stem-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
-    .vocal-stem-name{font-weight:600;font-size:14px;color:var(--text)}
-    .vocals-list.collapsed{max-height:340px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 80%,transparent);mask-image:linear-gradient(#000 80%,transparent)}
-    .vocals-list.expanded{max-height:72vh;overflow-y:auto;scrollbar-gutter:stable}
-    .ap-play{width:44px;height:44px;flex-shrink:0;border-radius:50%;border:none;background:var(--btn);color:#fff;display:grid;place-items:center;cursor:pointer;transition:transform .12s,background .2s}
-    .ap-play:hover{background:var(--btnh)}
-    .ap-play:active{transform:scale(.94)}
-    .ap-play .i{width:20px;height:20px}
-    .ap-track{flex:1;height:6px;border-radius:99px;background:var(--line);position:relative;cursor:pointer;min-width:80px}
-    .ap-fill{height:100%;width:0;border-radius:99px;background:var(--btn);transition:width .1s linear}
-    .ap-time{font-size:12px;color:var(--sec);font-variant-numeric:tabular-nums;flex-shrink:0;min-width:78px;text-align:right}
-    .ap-dl{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:650;color:var(--btn);text-decoration:none;flex-shrink:0;padding:6px 10px;border-radius:99px;background:rgba(0,113,227,.08)}
-    .ap-dl:hover{text-decoration:underline}
-    .ap-dl.is-busy{pointer-events:none;opacity:.65;cursor:default}
-    .audio-player audio{display:none}
+    .instrumental-download{display:inline-flex;margin-top:8px;color:var(--btn);font-size:12px;font-weight:650}
+    .instrumental-download:hover{text-decoration:underline}
 
     /* changelog */
     .cl-item{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -263,18 +207,19 @@
 {% include '_drive_report.html' %}
   {% include '_drive_nav.html' %}
   <main class="track-detail">
-    <header class="track-hero" id="detailPost">
+    <header class="track-hero" id="detailPost" data-palette="/api/drive/palette/{{ flp.id|urlencode }}">
+      {% if flp.cover %}<img class="track-hero-backdrop" src="{{ flp.cover }}" alt="" aria-hidden="true" loading="eager">{% endif %}
       <div class="track-hero-inner">
-        {% if flp.cover %}
         <div class="track-art preview">
-          <img id="detailCoverImage" src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">
+          {% if flp.cover %}<img id="detailCoverImage" src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">{% endif %}
+          <div class="detail-default-art" id="detailDefaultArt" data-seed="{{ flp.id }}"{% if flp.cover %} hidden{% endif %}>
+            <div class="preview-ph"><div class="lbl">FL STUDIO PROJECT</div><div class="default-art-title">{{ flp.display_name }}</div><div class="fn">{{ flp.filename }}</div></div>
+          </div>
           {% if flp.soundcloud %}<button class="cover-play" type="button" id="coverPlay" aria-label="Play the linked SoundCloud track"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play track</span></button><div class="cover-player" id="coverPlayer" hidden></div>{% endif %}
         </div>
-        {% endif %}
         <div class="track-headline">
         <p class="page-kicker">WIFISKELETON DRIVE <span> / </span> FL STUDIO PROJECT</p>
-        <h1 class="post-title{% if flp.display_name|length > 72 %} long-title{% endif %}" title="{{ flp.display_name }}">{{ flp.display_name }}</h1>
-        {% if flp.display_name|length > 72 %}<details class="full-track-title"><summary>Show full title</summary><p>{{ flp.display_name }}</p></details>{% endif %}
+        <h1 class="post-title {% if not flp.name %}cut{% endif %}">{{ flp.display_name }}</h1>
         <div class="post-meta">
           <span class="fn">{{ flp.filename }}</span>
           <span class="dot"></span>
@@ -289,29 +234,19 @@
           {% if flp.soundcloud %}
           <span class="badge badge-sc"><svg class="i" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>soundcloud</span>
           {% endif %}
-          {% if flp.verified %}
-          <span class="badge badge-verified"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>verified</span>
-          {% endif %}
         </div>
-        {% if flp.alt_titles %}<div class="alt-title-row" aria-label="Alternate titles"><span>Also known as</span>{% for title in flp.alt_titles %}<span class="alt-title-chip">{{ title }}</span>{% endfor %}</div>{% endif %}
       </div>
       </div>
     </header>
 
     <div class="track-toolbar"><div class="track-toolbar-inner">
-        <a class="dl-btn" href="/drive/download-folder/{{ flp.id }}" target="_blank" rel="noopener">
+        <a class="dl-btn" href="/drive/download/{{ flp.id }}">
           <svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
-          Download folder
+          Download FLP
         </a>
-
+        <a class="drive-link" href="https://drive.google.com/file/d/{{ flp.drive_id }}/view" target="_blank" rel="noopener noreferrer">View in Drive</a>
         <button type="button" class="drive-link share-link" id="copyTrackLink">Copy link</button>
         <button type="button" class="detail-edit-trigger" id="openTrackEditor"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Edit track</button>
-        {% if is_owner %}
-        <button type="button" class="detail-edit-trigger {% if flp.verified %}verify-on{% endif %}" id="verifyTrackBtn" data-on="{{ 1 if flp.verified else 0 }}" data-v="{{ flp.id }}">
-          <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-          <span id="verifyTrackLabel">{% if flp.verified %}Unverify track{% else %}Verify track{% endif %}</span>
-        </button>
-        {% endif %}
         {% if user %}
         <button type="button" class="follow-btn {% if is_following %}on{% endif %}" id="followBtn" data-on="{{ 1 if is_following else 0 }}">
           <svg class="i" viewBox="0 0 24 24"><path d="M19 14c1.5-1.5 3-3.3 3-5.5A4.5 4.5 0 0 0 12 6 4.5 4.5 0 0 0 2 8.5C2 10.7 3.5 12.5 5 14l7 7z"/></svg>
@@ -325,9 +260,7 @@
     {% if is_owner %}
     <div class="strip" style="margin-top:18px"><svg class="i" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg><span>Owner tools — your edits go live instantly.</span></div>
     {% elif user %}
-      {% if flp.verified %}
-      <div class="strip locked"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>This track is <b>verified</b> — only the owner can change it. Your suggestions are still welcome and will be reviewed.</span></div>
-      {% elif can_direct %}
+      {% if can_direct %}
       <div class="strip direct"><svg class="i" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg><span><b>{{ user.rank.name }} · {{ user.points }} IQ.</b> Your edits go live instantly.</span></div>
       {% else %}
       <div class="strip"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span>Your suggestions are reviewed by the owner. Reach <b>{{ trusted_iq }} IQ</b> to edit projects directly — you have <b>{{ user.points }}</b>.</span></div>
@@ -353,31 +286,17 @@
             <p class="edit-intro">Leave a field blank to keep what’s there. Every filled field is included in this one submission.</p>
             <label for="ed-name">Track name</label>
             <input type="text" id="ed-name" maxlength="500" placeholder="Current: {{ flp.display_name }}">
-            <label for="ed-alt-titles">Alternate titles</label>
-            <textarea id="ed-alt-titles" maxlength="2500" rows="3" placeholder="One title per line — useful when one FLP contains several songs">{{ flp.alt_titles|join('\n') }}</textarea>
-            <p class="hint">Up to 20 titles. Put one title on each line.</p>
-            <label for="ed-sc">SoundCloud tracks</label>
-            <textarea id="ed-sc" maxlength="6000" rows="4" placeholder="One SoundCloud URL per line">{{ flp.soundcloud_links|join('\n') }}</textarea>
-            <p class="hint">Add multiple links when the project contains several songs.</p>
+            <label for="ed-sc">SoundCloud track</label>
+            <input type="text" id="ed-sc" maxlength="500" placeholder="Paste a SoundCloud track URL to capture its cover art">
             <label for="ed-about">About</label>
             <textarea id="ed-about" maxlength="1200" placeholder="Short context about this project…"></textarea>
             <label for="ed-lyrics">Lyrics</label>
             <textarea id="ed-lyrics" maxlength="20000" rows="8" placeholder="Paste or edit lyrics…"></textarea>
             <label for="ed-instrumental">Instrumental SoundCloud URL</label>
-            <input type="text" id="ed-instrumental" maxlength="500" value="{{ flp.instrumental_url }}" placeholder="https://soundcloud.com/artist/instrumental">
+            <input type="text" id="ed-instrumental" maxlength="500" placeholder="https://soundcloud.com/artist/instrumental">
             <label for="instFile">Or upload an instrumental audio file</label>
             <div class="upload-row"><input type="file" id="instFile" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac,.mp3,.wav,.ogg,.m4a,.flac"><button type="button" class="btn ghost" id="instUpload">Upload audio</button></div>
-            <p class="hint" id="instUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 100 MB.</p>
-            <label for="ed-instrumental-filename">Instrumental file name</label>
-            <input type="text" id="ed-instrumental-filename" maxlength="300" value="{{ flp.instrumental_filename }}" placeholder="Auto-filled from the uploaded file · edit to match the .flp">
-            <p class="hint" id="instNameHint">FL Studio matches the instrumental to the project <b>by file name</b>. If this doesn't match the missing audio file in the .flp, rename your file to match it before uploading — otherwise the project won't find the instrumental.</p>
-            <label for="ed-vocals">Vocals SoundCloud URL</label>
-            <input type="text" id="ed-vocals" maxlength="500" value="{{ flp.vocals_url }}" placeholder="https://soundcloud.com/artist/vocals">
-            {% if is_owner %}<label for="vFile">Upload a vocals audio file (site owner)</label>
-            <div class="upload-row"><input type="file" id="vFile" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac,.mp3,.wav,.ogg,.m4a,.flac"><button type="button" class="btn ghost" id="vUpload">Upload vocals</button></div>
-            <p class="hint" id="vUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 100 MB.</p>{% else %}<p class="hint">Vocal audio uploads are handled by the site. You can suggest a SoundCloud link above.</p>{% endif %}
-            <label for="ed-vocals-filename">Vocals file name</label>
-            <input type="text" id="ed-vocals-filename" maxlength="300" value="{{ flp.vocals_filename }}" placeholder="Auto-filled from the uploaded file · edit to match the stem">
+            <p class="hint" id="instUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 25 MB.</p>
             <div class="actions">
               <button type="button" class="btn primary" id="saveEdits">{{ 'Save updates' if can_direct else 'Submit suggestions' }}</button>
               <button type="button" class="btn ghost" id="clearEdits">Clear fields</button>
@@ -390,44 +309,13 @@
         </details>
       </aside>
       <div class="detail-main">
-    <section class="section audio-tabs-section" id="audio">
-      <div class="section-head"><h2>Audio</h2><span class="sub">Listen to or download the instrumental and vocal stems.</span></div>
-      <div class="audio-switcher">
-        <input type="radio" name="audioTrack" id="audioInst" checked>
-        <input type="radio" name="audioTrack" id="audioVocals">
-        <div class="audio-tabs" aria-label="Choose audio track">
-          <label class="audio-tab" for="audioInst">Instrumental</label>
-          <label class="audio-tab" for="audioVocals">Vocals</label>
-        </div>
-        <div class="audio-tab-panels">
-        <div class="audio-tab-panel" id="audioPanelInstrumental" aria-label="Instrumental" data-panel="instrumental">
-          {% if flp.soundcloud_links %}<div class="sc-track-list"><b>SoundCloud tracks</b>{% for link in flp.soundcloud_links %}<div class="sc-track-item"><a href="{{ link }}" target="_blank" rel="noopener noreferrer">Track {{ loop.index }} · Open SoundCloud</a><button class="sc-track-play" type="button" data-sc-url="{{ link }}">Play here</button><div class="sc-track-player" hidden></div></div>{% endfor %}</div>{% endif %}
-          {% if flp.instrumental_url %}
-            {% if 'soundcloud.com' in flp.instrumental_url %}<div class="sc-track-item"><button class="sc-track-play" type="button" data-sc-url="{{ flp.instrumental_url }}">Play instrumental</button><div class="sc-track-player" hidden></div></div>
-            {% else %}<div class="audio-player"><audio controls preload="none" src="{{ flp.instrumental_url }}"></audio>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="ap-dl" href="{{ flp.instrumental_url }}?download=1" download="{{ flp.instrumental_filename or 'instrumental' }}">Download</a>{% endif %}</div>{% endif %}
-          {% elif flp.has_instrumental %}<p class="instrumental-note">The project includes an instrumental, but no preview file has been added yet. If you have it, use Edit track to suggest an audio upload or SoundCloud link.</p>
-          {% else %}<p class="instrumental-note">No instrumental preview yet. Know where to find it? Use Edit track to suggest an audio upload or SoundCloud link.</p>{% endif %}
-        </div>
-        <div class="audio-tab-panel" id="audioPanelVocals" aria-label="Vocals" data-panel="vocals">
-          {% if flp.vocals_files %}
-          <div class="vocals-list {% if flp.vocals_files|length > 1 %}collapsed{% endif %}" id="vocalsList">
-            {% for vf in flp.vocals_files %}
-            <div class="vocal-stem">
-              <div class="vocal-stem-head"><span class="vocal-stem-name">{{ vf.filename }}</span></div>
-              {% if 'soundcloud.com' in vf.url %}
-                <div class="sc-track-item"><button class="sc-track-play" type="button" data-sc-url="{{ vf.url }}">Play vocals</button><div class="sc-track-player" hidden></div></div>
-              {% else %}
-                <div class="audio-player"><audio controls preload="none" src="{{ vf.url }}"></audio>{% if vf.url.startswith('/drive/media/vocals/') %}<a class="ap-dl" href="{{ vf.url }}?download=1" download="{{ vf.filename }}">Download</a>{% endif %}</div>
-              {% endif %}
-            </div>
-            {% endfor %}
-          </div>
-          {% if flp.vocals_files|length > 1 %}<button type="button" class="lyrics-toggle" id="vocalsToggle" aria-expanded="false">Show all vocals</button>{% endif %}
-          {% elif flp.has_vocals %}<p class="instrumental-note">Vocals are included with this project, but no vocal file has been added yet. The site owner can add vocal audio. You can suggest a SoundCloud link in Edit track.</p>
-          {% else %}<p class="instrumental-note">No vocals file yet. The site owner can add vocal audio. You can suggest a SoundCloud link in Edit track.</p>{% endif %}
-        </div>
-        </div>
-      </div>
+    <section class="section instrumental-section" id="instrumental">
+      <div class="section-head"><h2>Instrumental</h2><span class="sub">Listen to or download an available instrumental.</span></div>
+      {% if flp.instrumental_url %}
+        {% if 'soundcloud.com' in flp.instrumental_url %}<div class="instrumental-sc"><iframe title="Instrumental SoundCloud player" src="https://w.soundcloud.com/player/?url={{ flp.instrumental_url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" allow="autoplay"></iframe></div>
+        {% else %}<audio class="instrumental-audio" controls preload="none" src="{{ flp.instrumental_url }}">Your browser does not support audio playback.</audio>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="instrumental-download" href="{{ flp.instrumental_url }}" download>Download instrumental</a>{% endif %}{% endif %}
+      {% elif flp.has_instrumental %}<p class="instrumental-note">The project includes an instrumental, but no preview file has been added yet. If you have it, use Edit track to suggest an audio upload or SoundCloud link.</p>
+      {% else %}<p class="instrumental-note">No instrumental preview yet. Know where to find it? Use Edit track to suggest an audio upload or SoundCloud link.</p>{% endif %}
     </section>
     <section class="section lyrics-section" id="lyrics">
       <div class="section-head"><h2>Lyrics</h2><span class="sub">Community supplied, with changes tracked.</span></div>
@@ -505,7 +393,7 @@
         <div id="commentList">
           {% for c in comments %}
           <div class="comment" id="comment-{{ c.id }}" data-cid="{{ c.id }}">
-            <a class="c-av" href="/drive/u/{{ c.username }}" data-user="{{ c.username }}"{% if not c.username %} aria-disabled="true" onclick="return false;"{% endif %}>{% if c.username %}{{ c.username[:1]|upper }}{% else %}?{% endif %}</a>
+            <div class="c-av">{% if c.username %}{{ c.username[:1]|upper }}{% else %}?{% endif %}</div>
             <div class="c-body">
               <div class="c-top">
                 <span class="c-name">{% if c.username %}<a href="/drive/u/{{ c.username }}" data-user="{{ c.username }}">{{ c.username }}</a>{% else %}anonymous{% endif %}</span>
@@ -555,7 +443,6 @@
       var FLP_ID = {{ flp.id|tojson }};
       var DIRECT = {{ 'true' if can_direct else 'false' }};
       var $ = function (s, r) { return (r || document).querySelector(s); };
-      var $$ = function (s, r) { return (r || document).querySelectorAll(s); };
       var toastTimer = null;
       function toast(msg, isErr) {
         var t = $('#driveToast'), m = $('#toastMsg');
@@ -570,12 +457,51 @@
           .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Server error.' }; }); });
       }
 
-      // Hide unavailable covers so the headline can use the full width.
-      var coverImage = $('#detailCoverImage');
-      if (coverImage) coverImage.addEventListener('error', function () {
-        var art = coverImage.closest('.track-art');
-        if (art) art.hidden = true;
-      });
+      // Keep missing-cover artwork identical to the seeded piano-roll art on cards.
+      function seed(s) { var h=2166136261; for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);} return h>>>0; }
+      function rng(a) { return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}; }
+      function paintDefaultArt(el) {
+        if (!el || el.dataset.ready) return;
+        el.dataset.ready='1'; var r=rng(seed(el.dataset.seed||FLP_ID)), hues=[262,280,312,340,10,28,205,175], h=hues[r()*hues.length|0], svg='';
+        for(var row=0;row<7;row++){var x=r()*3|0;while(x<14){var len=Math.min(1+(r()*5|0),15-x);if(r()<.6)svg+='<rect x="'+(x*6.6+1.2)+'" y="'+(row*14+7)+'" width="'+(len*6.6-2.4)+'" height="8" rx="4" fill="#fff" opacity="'+(.55+r()*.45).toFixed(2)+'"/>';x+=len+(r()*3|0);}}
+        el.dataset.artHue=h; el.style.setProperty('--art-h',h); el.style.background='linear-gradient(145deg,hsl('+h+' 88% 62%),hsl('+((h+34)%360)+' 82% 44%))';
+        el.insertAdjacentHTML('afterbegin','<svg class="gen" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'+svg+'</svg>');
+      }
+      var fallbackArt=$('#detailDefaultArt'), coverImage=$('#detailCoverImage'), postHero=$('#detailPost');
+      paintDefaultArt(fallbackArt);
+      function useDefaultPalette(){if(!postHero||!fallbackArt)return;var h=Number(fallbackArt.dataset.artHue)||150;postHero.style.setProperty('--art-h',h);postHero.style.setProperty('--cover-color','hsl('+h+' 88% 62%)');postHero.style.setProperty('--cover-top','hsl('+h+' 88% 62%)');postHero.style.setProperty('--cover-middle','hsl('+((h+34)%360)+' 82% 44%)');postHero.style.setProperty('--cover-bottom','hsl('+h+' 25% 18%)');}
+      function paletteFromCoverImage(){
+        if(!coverImage||!coverImage.src)return;
+        var probe=new Image();probe.crossOrigin='anonymous';
+        probe.onload=function(){
+          try{
+            var canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true}),size=32;
+            canvas.width=size;canvas.height=size;ctx.drawImage(probe,0,0,size,size);
+            var px=ctx.getImageData(0,0,size,size).data,bins={},dark={r:0,g:0,b:0,n:0},light={r:0,g:0,b:0,n:0};
+            for(var i=0;i<px.length;i+=4){
+              var r=px[i],g=px[i+1],b=px[i+2],max=Math.max(r,g,b),min=Math.min(r,g,b),lum=(max+min)/510,sat=max===min?0:(max-min)/(255-Math.abs(max+min-255));
+              if(lum<.14){dark.r+=r;dark.g+=g;dark.b+=b;dark.n++;continue;}
+              if(lum>.86){light.r+=r;light.g+=g;light.b+=b;light.n++;continue;}
+              if(sat<.16)continue;
+              var key=[r>>5,g>>5,b>>5].join(','),bin=bins[key]||(bins[key]={score:0,r:0,g:0,b:0,n:0});
+              bin.score+=.5+sat;bin.r+=r;bin.g+=g;bin.b+=b;bin.n++;
+            }
+            var ranked=Object.keys(bins).map(function(k){return bins[k];}).sort(function(a,b){return b.score-a.score;}),colors=[];
+            ranked.forEach(function(bin){var c=[Math.round(bin.r/bin.n),Math.round(bin.g/bin.n),Math.round(bin.b/bin.n)];if(colors.every(function(other){return Math.hypot(c[0]-other[0],c[1]-other[1],c[2]-other[2])>42;}))colors.push(c);});
+            if(!colors.length)return;
+            function avg(bin){return bin.n>8?'rgb('+Math.round(bin.r/bin.n)+','+Math.round(bin.g/bin.n)+','+Math.round(bin.b/bin.n)+')':null;}
+            var primary=colors[0],hue=Math.round((function(r,g,b){r/=255;g/=255;b/=255;var hi=Math.max(r,g,b),lo=Math.min(r,g,b),d=hi-lo;if(!d)return 0;var h=hi===r?((g-b)/d)%6:hi===g?(b-r)/d+2:(r-g)/d+4;return ((h*60+360)%360);})(primary[0],primary[1],primary[2]));
+            postHero.style.setProperty('--cover-color','rgb('+primary.join(',')+')');postHero.style.setProperty('--cover-top','rgb('+primary.join(',')+')');postHero.style.setProperty('--cover-middle',avg(dark)||'rgb('+(colors[1]||primary).join(',')+')');postHero.style.setProperty('--cover-bottom',avg(light)||'rgb('+(colors[2]||colors[1]||primary).join(',')+')');postHero.style.setProperty('--art-h',hue);
+          }catch(_){/* Cross-origin images without canvas access keep the calm fallback. */}
+        };
+        probe.src=coverImage.src;
+      }
+      function loadCoverPalette(){fetch(postHero.dataset.palette).then(function(r){return r.ok?r.json():null;}).then(function(j){if(j&&j.ok&&typeof j.color==='string'&&/^#[0-9a-f]{6}$/i.test(j.color)){if(j.hue!==null&&j.hue!==undefined)postHero.style.setProperty('--art-h',j.hue);postHero.style.setProperty('--cover-color',j.color);}paletteFromCoverImage();}).catch(paletteFromCoverImage);}
+      if(!coverImage)useDefaultPalette();
+      if(coverImage){
+        coverImage.addEventListener('error',function(){coverImage.hidden=true;if(fallbackArt)fallbackArt.hidden=false;paintDefaultArt(fallbackArt);useDefaultPalette();});
+        loadCoverPalette();
+      }
 
       var nav = $('#gnav');
       window.addEventListener('scroll', function () { if (nav) nav.classList.toggle('s', scrollY > 8); }, { passive: true });
@@ -615,37 +541,16 @@
         close.addEventListener('click', function () { coverPlayer.hidden = true; coverPlayer.replaceChildren(); coverPlay.hidden = false; });
         coverPlayer.replaceChildren(frame, close); coverPlayer.hidden = false; coverPlay.hidden = true;
       });
-      $$('.sc-track-play').forEach(function (button) {
-        button.addEventListener('click', function () {
-          var slot = button.parentElement.querySelector('.sc-track-player');
-          if (!slot.hidden) { slot.hidden = true; slot.replaceChildren(); button.textContent = 'Play here'; return; }
-          var frame = document.createElement('iframe');
-          frame.title = 'SoundCloud track player'; frame.allow = 'autoplay';
-          frame.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(button.dataset.scUrl) + '&color=%23c7f36b&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false';
-          slot.replaceChildren(frame); slot.hidden = false; button.textContent = 'Stop player';
-        });
-      });
 
       // combined save
       var saveBtn = $('#saveEdits');
       if (saveBtn) saveBtn.addEventListener('click', function () {
         var edits = {};
         if ($('#ed-name').value.trim()) edits.name = $('#ed-name').value.trim();
-        if ($('#ed-sc').value.trim()) edits.soundcloud_links = $('#ed-sc').value.trim();
-        if ($('#ed-alt-titles').value.trim()) edits.alt_titles = $('#ed-alt-titles').value.trim();
+        if ($('#ed-sc').value.trim()) edits.soundcloud = $('#ed-sc').value.trim();
         if ($('#ed-about').value.trim()) edits.about = $('#ed-about').value.trim();
         if ($('#ed-lyrics').value.trim()) edits.lyrics = $('#ed-lyrics').value.trim();
         if ($('#ed-instrumental').value.trim()) edits.instrumental = $('#ed-instrumental').value.trim();
-        // File name rides with the instrumental upload so the download saves
-        // under the uploader's original name. Only send it when there's an
-        // instrumental URL to attach it to.
-        if (edits.instrumental && $('#ed-instrumental-filename').value.trim()) {
-          edits.instrumental_filename = $('#ed-instrumental-filename').value.trim();
-        }
-        if ($('#ed-vocals').value.trim()) edits.vocals = $('#ed-vocals').value.trim();
-        if (edits.vocals && $('#ed-vocals-filename').value.trim()) {
-          edits.vocals_filename = $('#ed-vocals-filename').value.trim();
-        }
         if (!Object.keys(edits).length) { toast('Fill in at least one field.', true); return; }
         saveBtn.disabled = true;
         post('/api/drive/edit', { flp_id: FLP_ID, edits: edits })
@@ -662,7 +567,7 @@
       // clear
       var clearBtn = $('#clearEdits');
       if (clearBtn) clearBtn.addEventListener('click', function () {
-        ['ed-name','ed-sc','ed-alt-titles','ed-about','ed-lyrics','ed-instrumental','ed-instrumental-filename','ed-vocals','ed-vocals-filename'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
+        ['ed-name','ed-sc','ed-about','ed-lyrics','ed-instrumental'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
         var file=$('#instFile');if(file)file.value='';
       });
 
@@ -674,23 +579,9 @@
         uploadBtn.disabled = true; hint.textContent = 'Uploading audio…';
         fetch('/api/drive/instrumental/upload', { method: 'POST', body: body })
           .then(function(r){return r.json();})
-          .then(function(j){if(!j.ok)throw Error(j.error||'Upload failed.');$('#ed-instrumental').value=j.url;var nf=$('#ed-instrumental-filename');if(nf)nf.value=j.filename||'';hint.textContent='Uploaded and attached to this update. Submit the form to send it for review.';toast('Instrumental uploaded.');})
+          .then(function(j){if(!j.ok)throw Error(j.error||'Upload failed.');$('#ed-instrumental').value=j.url;hint.textContent='Uploaded and attached to this update. Submit the form to send it for review.';toast('Instrumental uploaded.');})
           .catch(function(e){hint.textContent=e.message||'Upload failed. Try again.';toast(hint.textContent,true);})
           .then(function(){uploadBtn.disabled=false;});
-      });
-
-      // Vocals upload (same flow as instrumental)
-      var vUploadBtn = $('#vUpload');
-      if (vUploadBtn) vUploadBtn.addEventListener('click', function () {
-        var file = $('#vFile').files[0], hint = $('#vUploadHint');
-        if (!file) { toast('Choose a vocals audio file first.', true); return; }
-        var body = new FormData(); body.append('flp_id', FLP_ID); body.append('audio', file);
-        vUploadBtn.disabled = true; hint.textContent = 'Uploading vocals…';
-        fetch('/api/drive/vocals/upload', { method: 'POST', body: body })
-          .then(function(r){return r.json();})
-          .then(function(j){if(!j.ok)throw Error(j.error||'Upload failed.');$('#ed-vocals').value=j.url;var nf=$('#ed-vocals-filename');if(nf)nf.value=j.filename||'';hint.textContent='Uploaded and attached to this update. Submit the form to send it for review.';toast('Vocals uploaded.');})
-          .catch(function(e){hint.textContent=e.message||'Upload failed. Try again.';toast(hint.textContent,true);})
-          .then(function(){vUploadBtn.disabled=false;});
       });
 
       // owner: accept / reject
@@ -732,19 +623,6 @@
           lyricsToggle.textContent = isOpen ? 'Show full lyrics' : 'Show less';
         });
       }
-
-      // vocals list expand/collapse (mirrors lyrics behavior for multiple stems)
-      var vocalsList = $('#vocalsList'), vocalsToggle = $('#vocalsToggle');
-      if (vocalsList && vocalsToggle) {
-        vocalsToggle.addEventListener('click', function () {
-          var isOpen = vocalsList.classList.contains('expanded');
-          vocalsList.classList.toggle('expanded', !isOpen);
-          vocalsList.classList.toggle('collapsed', isOpen);
-          vocalsToggle.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
-          vocalsToggle.textContent = isOpen ? 'Show all vocals' : 'Show less';
-        });
-      }
-
       var suggestionPanel = $('#suggestions');
       if (suggestionPanel && location.hash === '#suggestions') suggestionPanel.open = true;
 
@@ -765,68 +643,6 @@
             fb.disabled = false;
           })
           .catch(function () { toast('Network error.', true); fb.disabled = false; });
-      });
-
-      // track verify / unverify (owner only)
-      var vb = $('#verifyTrackBtn');
-      if (vb) vb.addEventListener('click', function () {
-        vb.disabled = true;
-        var on = vb.getAttribute('data-on') === '1';
-        post('/api/drive/track/verify', { flp_id: FLP_ID, verified: !on })
-          .then(function (j) {
-            if (j.ok) {
-              vb.setAttribute('data-on', j.verified ? '1' : '0');
-              vb.classList.toggle('verify-on', j.verified);
-              $('#verifyTrackLabel').textContent = j.verified ? 'Unverify track' : 'Verify track';
-              toast(j.verified ? 'Track verified — now locked to owner edits.' : 'Track unverified — contributors can edit again.');
-              // refresh the verified badge in the header
-              var badge = document.querySelector('.badge-verified');
-              if (j.verified && !badge) {
-                var scBadge = document.querySelector('.badge-sc');
-                if (scBadge) {
-                  var b = document.createElement('span');
-                  b.className = 'badge badge-verified';
-                  b.innerHTML = '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>verified';
-                  scBadge.insertAdjacentElement('afterend', b);
-                }
-              } else if (!j.verified && badge) {
-                badge.remove();
-              }
-            } else { toast(j.error || 'Something went wrong.', true); }
-            vb.disabled = false;
-          })
-          .catch(function () { toast('Network error.', true); vb.disabled = false; });
-      });
-
-      // Native radio controls switch panels even before the page scripts run.
-      document.querySelectorAll('.audio-switcher input[type="radio"]').forEach(function (radio) {
-        radio.addEventListener('change', function () {
-          var hiddenPanel = document.querySelector(radio.id === 'audioInst' ? '#audioPanelVocals' : '#audioPanelInstrumental');
-          if (!hiddenPanel) return;
-          hiddenPanel.querySelectorAll('audio').forEach(function (audio) { audio.pause(); });
-          hiddenPanel.querySelectorAll('.sc-track-player:not([hidden])').forEach(function (player) {
-            var button = player.parentElement.querySelector('.sc-track-play');
-            if (button) button.click();
-          });
-        });
-      });
-
-      // Prevent rapid multi-clicks from stacking duplicate downloads (large
-      // instrumental files can take a moment to start, so users often click
-      // again). Lock the button for a few seconds after the first click.
-      document.querySelectorAll('.ap-dl').forEach(function (a) {
-        a.addEventListener('click', function (e) {
-          if (a.dataset.downloading === '1') { e.preventDefault(); return; }
-          a.dataset.downloading = '1';
-          a.classList.add('is-busy');
-          var orig = a.textContent;
-          a.textContent = 'Downloading…';
-          setTimeout(function () {
-            a.dataset.downloading = '';
-            a.classList.remove('is-busy');
-            a.textContent = orig;
-          }, 6000);
-        });
       });
 
       // comment: post
@@ -886,9 +702,8 @@
               if (empty) empty.remove();
               var el = document.createElement('div');
               el.className = 'comment new'; el.id = 'comment-' + j.id; el.setAttribute('data-cid', j.id);
-              var me = window.__ME_NAME || '';
-              el.innerHTML = '<a class="c-av" href="/drive/u/' + encodeURIComponent(me) + '" data-user="' + me + '">' + (me ? me.charAt(0).toUpperCase() : '?') + '</a>' +
-                '<div class="c-body"><div class="c-top"><span class="c-name">' + (me ? '<a href="/drive/u/' + encodeURIComponent(me) + '" data-user="' + me + '">' + me + '</a>' : 'you') +
+              el.innerHTML = '<div class="c-av">' + (window.__ME_NAME ? window.__ME_NAME.charAt(0).toUpperCase() : '?') + '</div>' +
+                '<div class="c-body"><div class="c-top"><span class="c-name">' + (window.__ME_NAME || 'you') +
                 '</span><span class="c-when">' + j.when + '</span><button type="button" class="c-del" data-cdel="' + j.id + '">Delete</button></div>' +
                 '<div class="c-text"></div></div>';
               renderCommentText(el.querySelector('.c-text'), body);
@@ -929,89 +744,6 @@
     // expose current user's name for new comments
     {% if user %}window.__ME_NAME = {{ user.username|tojson }};{% endif %}
   </script>
-  <script>
-    // Folder-zip downloads are built in the background (big folders take a
-    // while to package). The first click may return 202 "building" - poll
-    // until the zip is ready, then trigger the actual download.
-    (function () {
-      function doNativeDownload(url, filename) {
-        // Native anchor navigation: follows the 302 to GitHub (or streams
-        // the Render-built zip) without CORS issues. fetch+blob breaks on
-        // cross-origin GitHub redirects, so we never read the body in JS.
-        var d = document.createElement('a');
-        d.href = url;
-        d.download = filename || 'download.zip';
-        document.body.appendChild(d);
-        d.click();
-        d.remove();
-      }
-
-      function folderZipClick(e) {
-        var a = e.currentTarget;
-        if (!a || a.getAttribute('data-folderzip-ready')) return;
-        e.preventDefault();
-        var url = a.getAttribute('href');
-        var m = url.match(/\/drive\/download-folder\/([^/]+)$/);
-        var flpId = m ? m[1] : '';
-        var origText = a.innerHTML;
-        a.setAttribute('data-folderzip-ready', '0');
-        a.style.opacity = '0.6';
-        a.innerHTML = 'Checking…';
-
-        var attempts = 0;
-        var maxAttempts = 120; // poll for up to ~10 minutes
-
-        function poll() {
-          attempts++;
-          fetch(url).then(function (r) {
-            if (r.status === 202) {
-              // Still building on the server - keep polling.
-              if (attempts >= maxAttempts) {
-                clearInterval(timer);
-                a.style.opacity = '';
-                a.innerHTML = origText;
-                a.removeAttribute('data-folderzip-ready');
-                alert('Packaging is taking long. Try again in a moment.');
-                return;
-              }
-              a.innerHTML = 'Packaging…';
-              return;
-            }
-            // Ready: either Render streams the zip (r.ok) or we've been
-            // redirected to GitHub (fetch follows it; r.ok on GitHub).
-            clearInterval(timer);
-            a.style.opacity = '';
-            a.innerHTML = 'Downloading…';
-            doNativeDownload(url, flpId + '.zip');
-            setTimeout(function () {
-              a.innerHTML = origText;
-              a.removeAttribute('data-folderzip-ready');
-            }, 3000);
-          }).catch(function () {
-            // fetch rejected (CORS on the GitHub redirect) - the download
-            // is still fine via native navigation.
-            clearInterval(timer);
-            a.style.opacity = '';
-            a.innerHTML = 'Downloading…';
-            doNativeDownload(url, flpId + '.zip');
-            setTimeout(function () {
-              a.innerHTML = origText;
-              a.removeAttribute('data-folderzip-ready');
-            }, 3000);
-          });
-        }
-
-        // Check immediately, then poll every 5s if still building.
-        var timer = setInterval(poll, 5000);
-        poll();
-      }
-
-      document.addEventListener('click', function (e) {
-        var a = e.target.closest('a[href*="/drive/download-folder/"]');
-        if (a) folderZipClick(e);
-      });
-    })();
-  </script>
 {% if user %}{% include '_profile_edit.html' %}{% endif %}
 <script>
   (function () {
@@ -1021,43 +753,40 @@
     tip.innerHTML = '<div id="tipInner"></div>';
     document.body.appendChild(tip);
     var cache = {};
-    var activeEl = null, hideTimer = null, activeToken = 0;
+    var activeEl = null, hideTimer = null;
 
     function esc(s) { return (s || '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
     function show(el, username) {
       var inner = tip.querySelector('#tipInner');
-      clearTimeout(hideTimer);
-      var token = ++activeToken;
-      activeEl = el;
       if (cache[username]) { render(inner, cache[username]); place(el); return; }
+      clearTimeout(hideTimer);
       inner.innerHTML = '<div style="text-align:center;color:#6e6e73;font-size:13px">Loading…</div>';
       tip.style.opacity = '1'; tip.style.visibility = 'visible'; place(el);
       fetch('/api/drive/usercard/' + encodeURIComponent(username))
         .then(function (r) { return r.json(); })
         .then(function (j) {
-          if (token !== activeToken) return;
           if (!j.ok) { cache[username] = null; hide(); return; }
           cache[username] = j;
           render(inner, j); place(el);
         })
-        .catch(function () {
-          if (token !== activeToken) return;
-          cache[username] = null; hide();
-        });
+        .catch(function () { cache[username] = null; hide(); });
     }
 
     function render(inner, j) {
+      var links = (j.links || []).map(function (l) {
+        return '<a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer nofollow ugc" style="display:inline-flex;align-items:center;height:26px;padding:0 10px;margin:2px 4px 0 0;border-radius:99px;background:#f5f5f7;color:#0066cc;font-size:12px;font-weight:600">' + esc(l.label) + '</a>';
+      }).join('');
       inner.innerHTML =
         '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">' +
           '<div style="width:40px;height:40px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:linear-gradient(145deg,#0071e3,#1d1d1f 135%);color:#fff;font-weight:700;font-size:16px;flex-shrink:0">' +
             (j.avatar_url ? '<img src="' + esc(j.avatar_url) + '" style="width:100%;height:100%;object-fit:cover">' : esc(j.shown_name.charAt(0).toUpperCase())) +
           '</div>' +
-          '<div style="min-width:0"><div style="font-weight:700;font-size:15px;display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap">' + esc(j.shown_name) +
-            (j.is_owner ? ' <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#ffbd76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;flex-shrink:0" aria-label="Owner"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 .516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 .516-.294z"/></svg>' : '') +
-            (j.verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#0a84ff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
+          '<div style="min-width:0"><div style="font-weight:700;font-size:15px">' + esc(j.shown_name) +
+            (j.discord_verified ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1d8a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 6 9 17l-5-5"/></svg>' : '') +
           '</div><div style="font-size:12px;color:#6e6e73">' + esc(j.rank) + ' · ' + j.points + ' IQ</div></div></div>' +
-        (j.bio ? '<div style="font-size:13px;line-height:1.4;color:#1d1d1f;margin:4px 0 6px;white-space:pre-line">' + esc(j.bio) + '</div>' : '');
+        (j.bio ? '<div style="font-size:13px;line-height:1.4;color:#1d1d1f;margin:4px 0 6px;white-space:pre-line">' + esc(j.bio) + '</div>' : '') +
+        (links ? '<div>' + links + '</div>' : '');
     }
 
     function place(el) {
@@ -1090,5 +819,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6b054cd2fa5008d',t:'MTc5NzQ1MTgyNA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6b054cd2fa5008d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
