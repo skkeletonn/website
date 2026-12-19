@@ -75,8 +75,6 @@
         ? data.items.filter(function(item){return item && typeof item.id==='string' && typeof item.name==='string' && item.name.trim();}) : [];
       if (!items.length || input.value.trim() || document.activeElement !== input) return;
       popularBox.replaceChildren(); popularActive = -1;
-      var heading=document.createElement('div'); heading.className='sg0';
-      heading.textContent=data.popular?'Popular titles':'Project titles'; popularBox.appendChild(heading);
       items.forEach(function(item,i){
         var link=document.createElement('a'); link.className='sg'; link.id='drive-popular-'+i;
         link.href='/drive/'+encodeURIComponent(item.id); link.setAttribute('role','option');

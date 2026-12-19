@@ -221,6 +221,9 @@
     .audio-fallback a{color:var(--link);text-decoration:underline}
     .audio-retry{display:block;margin-top:10px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;font-weight:600;color:var(--text)}
     .audio-retry[hidden]{display:none}
+    .audio-diagnostics{margin-top:8px;font-size:13px}
+    .audio-diagnostics summary{cursor:pointer}
+    .audio-diagnostics pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
     .audio-panel audio,.audio-panel iframe{width:100%;max-width:100%}
     .audio-panel iframe{height:120px;border:0}
     .audio-panel .instrumental-download{display:inline-block;margin-top:8px}
@@ -382,8 +385,9 @@
           <div class="audio-fallback" hidden>
             <span data-audio-message>Audio could not be played.</span> <a href="{{ vf.url }}" target="_blank" rel="noopener">Open source audio</a> or ask the owner to replace the file.
             {% if vf.url.startswith('https://github.com/') %}
-            <button type="button" class="audio-retry" data-github-audio>Load directly from GitHub</button>
+            <button type="button" class="audio-retry" data-github-audio>Retry direct playback</button>
             {% endif %}
+            <details class="audio-diagnostics"><summary>Playback details</summary><pre data-audio-diagnostics></pre></details>
           </div>
           {% if vf.url.startswith('/drive/media/vocals/') %}<a class="instrumental-download" href="{{ vf.url }}" download="{{ vf.filename }}">Download vocals</a>{% endif %}
           {% endif %}
@@ -679,51 +683,68 @@
       });
 
       document.querySelectorAll('[data-vocal-audio]').forEach(function(audio) {
-        var fallback = audio.nextElementSibling, source = audio.querySelector('source');
-        var retry = fallback && fallback.querySelector('[data-github-audio]');
-        var message = fallback && fallback.querySelector('[data-audio-message]');
-        var attempted = false, loading = false, blobUrl = '';
+        var fallback=audio.nextElementSibling, source=audio.querySelector('source');
+        var retry=fallback && fallback.querySelector('[data-github-audio]');
+        var message=fallback && fallback.querySelector('[data-audio-message]');
+        var details=fallback && fallback.querySelector('[data-audio-diagnostics]');
+        var notes=[], attempted=false, loading=false;
+        function note(text) {
+          notes.push(text);
+          if (details) details.textContent=notes.slice(-12).join('\n');
+        }
+        function describeError() {
+          var error=audio.error;
+          if (!error) return 'Media source failed without a browser error code.';
+          var text=(error.message || '').replace(/https?:\/\/\S+/g,'[media URL]').slice(0,250);
+          return 'Media error '+error.code+(text ? ': '+text : '');
+        }
         function failed() {
-          if (!fallback) return;
-          var code = audio.error && audio.error.code;
-          if (message) message.textContent = audio.duration === 0 ? 'The browser reports zero duration.' :
-            code === 2 ? 'The audio download failed.' : code === 3 ? 'The browser could not decode this audio.' :
-            code === 4 ? 'The browser does not support this audio source.' : 'The browser could not load this audio.';
-          fallback.hidden = false;
+          if (!fallback || loading) return;
+          fallback.hidden=false; note(describeError());
+          if (message) message.textContent=attempted ? 'Direct playback failed.' : 'The original audio could not be loaded.';
           if (retry && !attempted) loadGitHub();
         }
         function loadGitHub() {
           if (!retry || !source || loading) return;
-          attempted = true; loading = true; retry.disabled = true;
-          if (message) message.textContent = 'Loading directly from GitHub…';
-          var query = new URLSearchParams({url: source.src});
-          fetch('/api/drive/audio/asset?' + query.toString())
-            .then(function(r){if(!r.ok) throw Error(); return r.json();})
-            .then(function(asset){
-              return fetch(asset.url, {headers:{Accept:'application/octet-stream'}, credentials:'omit'})
-                .then(function(r){
-                  if (!r.ok || (r.headers.get('content-type') || '').includes('application/json')) throw Error();
-                  return r.blob();
-                }).then(function(blob){
-                  if (!blob.size || blob.size !== asset.size) throw Error();
-                  return new Blob([blob], {type: source.type || 'audio/wav'});
-                });
-            }).then(function(blob){
-              if (blobUrl) URL.revokeObjectURL(blobUrl);
-              blobUrl = URL.createObjectURL(blob); audio.src = blobUrl; audio.load();
-              if (message) message.textContent = 'GitHub audio loaded. Press play to listen.';
-              var playing = audio.play(); if (playing && playing.catch) playing.catch(function(){});
-            }).catch(function(){
-              if (message) message.textContent = 'Direct GitHub playback failed. Open the source audio instead.';
-            }).then(function(){loading = false; retry.disabled = false;});
+          attempted=true; loading=true; retry.disabled=true;
+          fallback.hidden=false;
+          if (message) message.textContent='Resolving a direct GitHub audio link…';
+          var query=new URLSearchParams({url:source.src});
+          fetch('/api/drive/audio/asset?'+query.toString(), {cache:'no-store'})
+            .then(function(r) {
+              return r.json().catch(function(){return {};}).then(function(data) {
+                if (!r.ok) {
+                  note('GitHub link lookup returned HTTP '+r.status+(data.error ? ': '+data.error : '.'));
+                  throw Error('lookup');
+                }
+                return data;
+              });
+            }).then(function(asset) {
+              if (!asset.direct_url) { note('The server did not return a direct media URL.'); throw Error('lookup'); }
+              note('Direct media link resolved. The browser will load audio from GitHub.');
+              loading=false; retry.disabled=false;
+              audio.src=asset.direct_url; audio.load();
+              if (message) message.textContent='Direct link ready. Press play if playback does not start.';
+              var playing=audio.play();
+              if (playing && playing.catch) playing.catch(function(error) {
+                note('Playback request: '+(error.name || 'browser rejected playback')+'.');
+              });
+            }).catch(function(error) {
+              if (error.message !== 'lookup') note('Link lookup failed: '+(error.name || 'network error')+'.');
+              if (message) message.textContent='Direct link lookup failed. Open the source audio instead.';
+              loading=false; retry.disabled=false;
+            });
         }
-        if (retry) retry.addEventListener('click', loadGitHub);
-        audio.addEventListener('error', failed);
-        if (source) source.addEventListener('error', failed);
-        audio.addEventListener('loadedmetadata', function(){
+        if (retry) retry.addEventListener('click',loadGitHub);
+        audio.addEventListener('error',failed);
+        if (source) source.addEventListener('error',failed);
+        audio.addEventListener('loadedmetadata',function(){
           if (audio.duration === 0) failed();
+          else if (attempted) {
+            note('Audio metadata loaded successfully.');
+            if (message) message.textContent='Direct audio loaded.';
+          }
         });
-        window.addEventListener('pagehide', function(e){ if (blobUrl && !e.persisted) URL.revokeObjectURL(blobUrl); });
       });
 
       // Audio tabs stop playback in the panel being hidden.

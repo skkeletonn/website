@@ -137,6 +137,10 @@
     .field input{width:200px;height:36px;padding:0 12px 0 34px;background:#e8e8ed;border:0;border-radius:10px;font-size:14px;outline:0;transition:width .35s var(--ease),box-shadow .2s,background .2s}
     .field input::placeholder{color:var(--sec)}
     .field input:focus{background:#fff;box-shadow:0 0 0 4px rgba(0,113,227,.25)}
+    .project-suggestions{position:absolute;top:calc(100% + 6px);left:0;width:min(380px,85vw);min-width:100%;max-height:260px;overflow:auto;z-index:5;background:#fff;border:1px solid var(--line);border-radius:12px;padding:5px;box-shadow:0 12px 30px rgba(0,0,0,.14)}
+    .project-suggestions[hidden]{display:none}
+    .project-suggestions button{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:8px;font-size:14px;overflow-wrap:anywhere}
+    .project-suggestions button:hover,.project-suggestions button[aria-selected="true"]{background:var(--gray);color:var(--link)}
     .sel{height:36px;padding:0 28px 0 12px;appearance:none;background:#e8e8ed url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%236e6e73' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E") no-repeat right 10px center;border:0;border-radius:10px;font-size:14px;outline:0;cursor:pointer}
 
     .filter-reset{font-size:14px;font-weight:600;color:var(--link);padding:6px 8px;border-radius:8px}
@@ -400,7 +404,11 @@
         <div class="chips" id="chips">
           {% for cat in categories %}<button type="button" class="chip{% if loop.first %} on{% endif %}" data-cat="{{ cat.id }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ cat.label }}</button>{% endfor %}
         </div>
-        <div class="field"><svg class="i"><use href="#i-search"/></svg><input type="search" id="q" placeholder="Search projects" aria-label="Search projects"></div>
+        <div class="field">
+          <svg class="i"><use href="#i-search"/></svg>
+          <input type="search" id="q" placeholder="Search projects" aria-label="Search projects" autocomplete="off" spellcheck="false" autocapitalize="none" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="projectSuggestions">
+          <div class="project-suggestions" id="projectSuggestions" role="listbox" hidden></div>
+        </div>
         <select class="sel" id="fInst" aria-label="Filter by instrumental">
           <option value="any">Instrumental: any</option>
           <option value="yes">Instrumental: yes</option>
@@ -420,7 +428,7 @@
       <div class="grid{% if all_page %} compact{% endif %}" id="grid">
         {% for flp in flps %}
         {% set rc = request_counts.get(flp.id, 0) %}
-        <article class="tile" data-id="{{ flp.id }}" data-name="{{ (flp.display_name ~ ' ' ~ flp.filename ~ ' ' ~ (flp.alt_titles|join(' ')))|lower }}" data-cat="{{ flp.content_cat }}" data-inst="{{ 1 if flp.has_instrumental else 0 }}" data-requests="{{ rc }}" data-soundcloud="{{ flp.soundcloud or '' }}">
+        <article class="tile" data-id="{{ flp.id }}" data-title="{{ flp.name or '' }}" data-name="{{ (flp.display_name ~ ' ' ~ flp.filename ~ ' ' ~ (flp.alt_titles|join(' ')))|lower }}" data-cat="{{ flp.content_cat }}" data-inst="{{ 1 if flp.has_instrumental else 0 }}" data-requests="{{ rc }}" data-soundcloud="{{ flp.soundcloud or '' }}">
           <div class="tx">
             <span class="eb{% if flp.needs_name %} n{% elif flp.has_instrumental %} i{% endif %}">{% if flp.needs_name %}Needs a name{% elif flp.has_instrumental %}Instrumental included{% else %}FL Studio project{% endif %}</span>
             <h3 class="tn"><a href="/drive/{{ flp.id }}">{{ flp.display_name }}</a></h3>
@@ -695,14 +703,84 @@
     }
     function reset() { shown = PER; render(); }
     function setCat(id) { cat = id; $('#chips .chip').forEach(function (c) { var selected = c.dataset.cat === id; c.classList.toggle('on', selected); c.setAttribute('aria-pressed', String(selected)); }); reset(); }
-    function clearFilters() { query = ''; sort = 'def'; fInst = 'any'; $('#q').value = ''; $('#sort').value = sort; $('#fInst').value = fInst; setCat('all'); }
+    function clearFilters() { query = ''; sort = 'def'; fInst = 'any'; hideProjectSuggestions(); $('#q').value = ''; $('#sort').value = sort; $('#fInst').value = fInst; setCat('all'); }
     $('#resetFilters').addEventListener('click', clearFilters);
     $('#emptyReset').addEventListener('click', clearFilters);
 
     $$('#chips .chip').forEach(function (c) { c.addEventListener('click', function () { setCat(c.dataset.cat); }); });
-    $('#q').addEventListener('input', function () { query = this.value; reset(); });
-    $('#q').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && window.drivePopularSearch) window.drivePopularSearch.record(this.value);
+    // Project-field suggestions use named catalog titles already on this page.
+    var projectInput = $('#q'), projectBox = $('#projectSuggestions'), projectOptions = [], projectActive = -1;
+    var namedProjects = tiles.filter(function(t){return (t.dataset.title || '').trim();});
+    var popularIds = [], popularRequested = false;
+    function hideProjectSuggestions() {
+      projectBox.hidden = true; projectInput.setAttribute('aria-expanded','false');
+      projectInput.removeAttribute('aria-activedescendant'); projectActive = -1;
+    }
+    function showProjectSuggestions() {
+      var q = projectInput.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
+      projectOptions = namedProjects.filter(function(t) {
+        var title = t.dataset.title.toLowerCase();
+        return words.every(function(word){return title.indexOf(word) !== -1;});
+      }).sort(function(a,b) {
+        if (q) {
+          var ap = a.dataset.title.toLowerCase().startsWith(q), bp = b.dataset.title.toLowerCase().startsWith(q);
+          if (ap !== bp) return ap ? -1 : 1;
+        } else {
+          var ai=popularIds.indexOf(a.dataset.id), bi=popularIds.indexOf(b.dataset.id);
+          if (ai !== bi) return (ai < 0 ? Infinity : ai) - (bi < 0 ? Infinity : bi);
+        }
+        return a.dataset.i - b.dataset.i;
+      }).slice(0, 7);
+      projectBox.replaceChildren(); projectActive = -1;
+      projectInput.removeAttribute('aria-activedescendant');
+      projectOptions.forEach(function(tile,i) {
+        var option = document.createElement('button'); option.type='button'; option.tabIndex=-1;
+        option.id='project-option-'+i; option.setAttribute('role','option'); option.setAttribute('aria-selected','false');
+        option.textContent=tile.dataset.title;
+        option.addEventListener('mousedown',function(e){e.preventDefault();});
+        option.addEventListener('click',function(){chooseProject(i);}); projectBox.appendChild(option);
+      });
+      projectBox.hidden = !projectOptions.length;
+      projectInput.setAttribute('aria-expanded', String(!!projectOptions.length));
+      if (!q && !popularRequested) {
+        popularRequested = true;
+        fetch('/api/drive/search/popular', {cache:'no-store'}).then(function(r){return r.ok ? r.json() : {};})
+          .then(function(j) {
+            if (j.source === 'named-projects-v1' && j.popular && Array.isArray(j.items)) {
+              popularIds=j.items.map(function(item){return item.id;});
+              if (document.activeElement === projectInput && !projectInput.value.trim()) showProjectSuggestions();
+            }
+          }).catch(function(){});
+      }
+    }
+    function chooseProject(i) {
+      var tile=projectOptions[i]; if (!tile) return;
+      projectInput.value=tile.dataset.title; query=projectInput.value; reset(); hideProjectSuggestions();
+      if (window.drivePopularSearch) window.drivePopularSearch.record('',tile.dataset.id);
+    }
+    function activateProject(i) {
+      projectActive=i;
+      Array.from(projectBox.children).forEach(function(el,n){el.setAttribute('aria-selected',String(n===i));});
+      if (projectBox.children[i]) {
+        projectInput.setAttribute('aria-activedescendant',projectBox.children[i].id);
+        projectBox.children[i].scrollIntoView({block:'nearest'});
+      }
+    }
+    projectInput.addEventListener('focus', showProjectSuggestions);
+    projectInput.addEventListener('blur', hideProjectSuggestions);
+    projectInput.addEventListener('input', function () { query = this.value; reset(); showProjectSuggestions(); });
+    projectInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !projectBox.hidden) { e.preventDefault(); hideProjectSuggestions(); return; }
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && projectOptions.length) {
+        e.preventDefault(); if (projectBox.hidden) showProjectSuggestions();
+        var n=projectOptions.length;
+        activateProject(projectActive < 0 ? (e.key==='ArrowDown' ? 0 : n-1) : (projectActive+(e.key==='ArrowDown'?1:-1)+n)%n);
+        return;
+      }
+      if (e.key === 'Enter') {
+        if (!projectBox.hidden && projectActive >= 0) { e.preventDefault(); chooseProject(projectActive); }
+        else { hideProjectSuggestions(); if (window.drivePopularSearch) window.drivePopularSearch.record(this.value); }
+      }
     });
     grid.addEventListener('click', function(e) {
       var link=e.target.closest('.tn a, .art'), tile=link && link.closest('.tile');
