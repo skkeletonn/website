@@ -20,7 +20,7 @@ from functools import wraps, lru_cache
 from flask import Flask, request, jsonify, send_file, redirect, send_from_directory, make_response, render_template, session, Response
 from datetime import datetime, timedelta
 from collections import defaultdict
-from urllib.parse import urlparse, urlencode, parse_qs
+from urllib.parse import urlparse, urlencode, parse_qs, unquote
 from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -2188,9 +2188,11 @@ def drive_popular_searches():
     by_id = {item["id"]: item for item in catalog}
     ranked = [by_id[project_id] for project_id in drive_search.popular() if project_id in by_id]
     items = ranked if ranked else catalog
-    return jsonify(popular=bool(ranked), items=[
+    response = jsonify(source="named-projects-v1", popular=bool(ranked), items=[
         {"id": item["id"], "name": item["name"]} for item in items[:8]
     ])
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.route('/api/drive/search/record', methods=['POST'])
@@ -3359,6 +3361,38 @@ def _upload_audio_to_github(slot, flp_id, filename, src):
         detail = r.text
     logger.error(f"GitHub audio: upload failed status={r.status_code} tag={release_tag} asset={asset_name} bytes={file_size} body={detail[:4000]}")
     return None
+
+@lru_cache(maxsize=32)
+def _drive_release_asset_index(tag, time_bucket):
+    """Cache public release metadata. Audio bytes never pass through this endpoint."""
+    url = f"https://api.github.com/repos/{GITHUB_REPO_FULL}/releases/tags/{requests.utils.quote(tag, safe='')}"
+    response = requests.get(url, headers={"Accept": "application/vnd.github+json"}, timeout=10)
+    response.raise_for_status()
+    return {asset["name"]: (asset["id"], asset.get("size", 0))
+            for asset in response.json().get("assets", []) if "name" in asset and "id" in asset}
+
+
+@app.route('/api/drive/audio/asset')
+def drive_audio_asset():
+    source = urlparse(request.args.get("url", ""))
+    parts = [unquote(part) for part in source.path.strip("/").split("/")]
+    if (source.scheme != "https" or source.hostname != "github.com" or len(parts) != 6
+            or not GITHUB_REPO_FULL or "/".join(parts[:2]).casefold() != GITHUB_REPO_FULL.casefold()
+            or parts[2:4] != ["releases", "download"]):
+        return jsonify(error="This source is not a configured GitHub release."), 400
+    tag, filename = parts[4:]
+    if tag != GITHUB_RELEASE_TAG and not re.fullmatch(r"flp-audio-\d{3,}", tag):
+        return jsonify(error="Unknown audio release."), 400
+    try:
+        assets = _drive_release_asset_index(tag, int(time.time() // 21600))
+        asset = assets.get(filename)
+        if not asset or not 0 < asset[1] <= 50 * 1024 * 1024:
+            return jsonify(error="Audio asset unavailable or too large for browser loading."), 404
+        return jsonify(url=f"https://api.github.com/repos/{GITHUB_REPO_FULL}/releases/assets/{asset[0]}",
+                       size=asset[1])
+    except (requests.RequestException, ValueError, KeyError):
+        return jsonify(error="Could not load GitHub release metadata."), 502
+
 
 def _drive_audio_media(slot, flp_id, filename):
     """Serve a slot's audio. Audio lives on GitHub Releases - redirect there

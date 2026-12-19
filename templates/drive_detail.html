@@ -219,8 +219,8 @@
     .vocal-item h3{font-size:15px;margin-bottom:8px}
     .audio-fallback{font-size:14px;color:var(--sec);margin-top:8px}
     .audio-fallback a{color:var(--link);text-decoration:underline}
-    .local-audio-picker{display:block;margin-top:10px;font-weight:600;color:var(--text)}
-    .local-audio-picker input{display:block;max-width:100%;margin-top:5px;font-size:13px}
+    .audio-retry{display:block;margin-top:10px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;font-weight:600;color:var(--text)}
+    .audio-retry[hidden]{display:none}
     .audio-panel audio,.audio-panel iframe{width:100%;max-width:100%}
     .audio-panel iframe{height:120px;border:0}
     .audio-panel .instrumental-download{display:inline-block;margin-top:8px}
@@ -381,10 +381,9 @@
           </audio>
           <div class="audio-fallback" hidden>
             <span data-audio-message>Audio could not be played.</span> <a href="{{ vf.url }}" target="_blank" rel="noopener">Open source audio</a> or ask the owner to replace the file.
-            <label class="local-audio-picker">Play a downloaded copy
-              <input type="file" accept="audio/*,.wav,.flac,.m4a,.ogg,.mp3" data-local-audio>
-            </label>
-            <span>Local playback stays on this device.</span>
+            {% if vf.url.startswith('https://github.com/') %}
+            <button type="button" class="audio-retry" data-github-audio>Load directly from GitHub</button>
+            {% endif %}
           </div>
           {% if vf.url.startswith('/drive/media/vocals/') %}<a class="instrumental-download" href="{{ vf.url }}" download="{{ vf.filename }}">Download vocals</a>{% endif %}
           {% endif %}
@@ -680,35 +679,51 @@
       });
 
       document.querySelectorAll('[data-vocal-audio]').forEach(function(audio) {
-        var fallback = audio.nextElementSibling;
+        var fallback = audio.nextElementSibling, source = audio.querySelector('source');
+        var retry = fallback && fallback.querySelector('[data-github-audio]');
+        var message = fallback && fallback.querySelector('[data-audio-message]');
+        var attempted = false, loading = false, blobUrl = '';
         function failed() {
           if (!fallback) return;
-          var message = fallback.querySelector('[data-audio-message]'), code = audio.error && audio.error.code;
+          var code = audio.error && audio.error.code;
           if (message) message.textContent = audio.duration === 0 ? 'The browser reports zero duration.' :
             code === 2 ? 'The audio download failed.' : code === 3 ? 'The browser could not decode this audio.' :
             code === 4 ? 'The browser does not support this audio source.' : 'The browser could not load this audio.';
           fallback.hidden = false;
+          if (retry && !attempted) loadGitHub();
         }
+        function loadGitHub() {
+          if (!retry || !source || loading) return;
+          attempted = true; loading = true; retry.disabled = true;
+          if (message) message.textContent = 'Loading directly from GitHub…';
+          var query = new URLSearchParams({url: source.src});
+          fetch('/api/drive/audio/asset?' + query.toString())
+            .then(function(r){if(!r.ok) throw Error(); return r.json();})
+            .then(function(asset){
+              return fetch(asset.url, {headers:{Accept:'application/octet-stream'}, credentials:'omit'})
+                .then(function(r){
+                  if (!r.ok || (r.headers.get('content-type') || '').includes('application/json')) throw Error();
+                  return r.blob();
+                }).then(function(blob){
+                  if (!blob.size || blob.size !== asset.size) throw Error();
+                  return new Blob([blob], {type: source.type || 'audio/wav'});
+                });
+            }).then(function(blob){
+              if (blobUrl) URL.revokeObjectURL(blobUrl);
+              blobUrl = URL.createObjectURL(blob); audio.src = blobUrl; audio.load();
+              if (message) message.textContent = 'GitHub audio loaded. Press play to listen.';
+              var playing = audio.play(); if (playing && playing.catch) playing.catch(function(){});
+            }).catch(function(){
+              if (message) message.textContent = 'Direct GitHub playback failed. Open the source audio instead.';
+            }).then(function(){loading = false; retry.disabled = false;});
+        }
+        if (retry) retry.addEventListener('click', loadGitHub);
         audio.addEventListener('error', failed);
-        var source = audio.querySelector('source');
         if (source) source.addEventListener('error', failed);
-        var picker = fallback && fallback.querySelector('[data-local-audio]'), localUrl = '';
-        if (picker) picker.addEventListener('change', function() {
-          if (!picker.files.length) return;
-          if (localUrl) URL.revokeObjectURL(localUrl);
-          localUrl = URL.createObjectURL(picker.files[0]);
-          audio.src = localUrl; audio.load();
-          var playing = audio.play();
-          if (playing && playing.catch) playing.catch(function(){});
-        });
-        window.addEventListener('pagehide', function(){ if (localUrl) URL.revokeObjectURL(localUrl); });
         audio.addEventListener('loadedmetadata', function(){
           if (audio.duration === 0) failed();
-          else if (localUrl && fallback) {
-            var message = fallback.querySelector('[data-audio-message]');
-            if (message) message.textContent = 'Playing a local copy.';
-          }
         });
+        window.addEventListener('pagehide', function(e){ if (blobUrl && !e.persisted) URL.revokeObjectURL(blobUrl); });
       });
 
       // Audio tabs stop playback in the panel being hidden.
