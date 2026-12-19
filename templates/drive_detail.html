@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{{ flp.display_name }} — Wifiskeleton Drive | Vadrifts</title>
+  <title>{{ flp.display_name }} — Wifiskeleton Drive | {{ site_brand }}</title>
   <link rel="icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
   <link rel="shortcut icon" type="image/png" sizes="32x32" href="https://i.imgur.com/ePueN25.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -263,19 +263,18 @@
 {% include '_drive_report.html' %}
   {% include '_drive_nav.html' %}
   <main class="track-detail">
-    <header class="track-hero" id="detailPost" data-palette="/api/drive/palette/{{ flp.id|urlencode }}">
-      {% if flp.cover %}<img class="track-hero-backdrop" src="{{ flp.cover }}" alt="" aria-hidden="true" loading="eager">{% endif %}
+    <header class="track-hero" id="detailPost">
       <div class="track-hero-inner">
+        {% if flp.cover %}
         <div class="track-art preview">
-          {% if flp.cover %}<img id="detailCoverImage" src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">{% endif %}
-          <div class="detail-default-art" id="detailDefaultArt" data-seed="{{ flp.id }}"{% if flp.cover %} hidden{% endif %}>
-            <div class="preview-ph"><div class="lbl">FL STUDIO PROJECT</div><div class="default-art-title">{{ flp.display_name }}</div><div class="fn">{{ flp.filename }}</div></div>
-          </div>
+          <img id="detailCoverImage" src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">
           {% if flp.soundcloud %}<button class="cover-play" type="button" id="coverPlay" aria-label="Play the linked SoundCloud track"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play track</span></button><div class="cover-player" id="coverPlayer" hidden></div>{% endif %}
         </div>
+        {% endif %}
         <div class="track-headline">
         <p class="page-kicker">WIFISKELETON DRIVE <span> / </span> FL STUDIO PROJECT</p>
-        <h1 class="post-title {% if not flp.name %}cut{% endif %}{% if flp.display_name|length > 72 %} long-title{% endif %}" title="{{ flp.display_name }}">{{ flp.display_name }}</h1>
+        <h1 class="post-title{% if flp.display_name|length > 72 %} long-title{% endif %}" title="{{ flp.display_name }}">{{ flp.display_name }}</h1>
+        {% if flp.display_name|length > 72 %}<details class="full-track-title"><summary>Show full title</summary><p>{{ flp.display_name }}</p></details>{% endif %}
         <div class="post-meta">
           <span class="fn">{{ flp.filename }}</span>
           <span class="dot"></span>
@@ -393,29 +392,32 @@
       <div class="detail-main">
     <section class="section audio-tabs-section" id="audio">
       <div class="section-head"><h2>Audio</h2><span class="sub">Listen to or download the instrumental and vocal stems.</span></div>
-      <div class="audio-tabs" id="audioTabs" role="tablist" aria-label="Audio tracks">
-        <button type="button" class="audio-tab active" id="audioTabInstrumental" role="tab" aria-controls="audioPanelInstrumental" aria-selected="true" aria-pressed="true" data-tab="instrumental"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px;color:#2a9d3f"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Instrumental<span class="tab-dot tab-dot-inst" {% if not flp.has_instrumental %}hidden{% endif %}></span></button>
-        <button type="button" class="audio-tab" id="audioTabVocals" role="tab" aria-controls="audioPanelVocals" aria-selected="false" aria-pressed="false" data-tab="vocals"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px;color:#d64545"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>Vocals<span class="tab-dot tab-dot-voc" {% if not flp.has_vocals %}hidden{% endif %}></span></button>
-      </div>
-      <div class="audio-tab-panels">
-        <div class="audio-tab-panel active" id="audioPanelInstrumental" role="tabpanel" aria-labelledby="audioTabInstrumental" data-panel="instrumental">
+      <div class="audio-switcher">
+        <input type="radio" name="audioTrack" id="audioInst" checked>
+        <input type="radio" name="audioTrack" id="audioVocals">
+        <div class="audio-tabs" aria-label="Choose audio track">
+          <label class="audio-tab" for="audioInst">Instrumental</label>
+          <label class="audio-tab" for="audioVocals">Vocals</label>
+        </div>
+        <div class="audio-tab-panels">
+        <div class="audio-tab-panel" id="audioPanelInstrumental" aria-label="Instrumental" data-panel="instrumental">
           {% if flp.soundcloud_links %}<div class="sc-track-list"><b>SoundCloud tracks</b>{% for link in flp.soundcloud_links %}<div class="sc-track-item"><a href="{{ link }}" target="_blank" rel="noopener noreferrer">Track {{ loop.index }} · Open SoundCloud</a><button class="sc-track-play" type="button" data-sc-url="{{ link }}">Play here</button><div class="sc-track-player" hidden></div></div>{% endfor %}</div>{% endif %}
           {% if flp.instrumental_url %}
-            {% if 'soundcloud.com' in flp.instrumental_url %}<div class="instrumental-sc"><iframe title="Instrumental SoundCloud player" src="https://w.soundcloud.com/player/?url={{ flp.instrumental_url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" allow="autoplay"></iframe></div>
-            {% else %}<div class="audio-player" data-src="{{ flp.instrumental_url }}"><button type="button" class="ap-play" aria-label="Play"><svg class="i" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button><div class="ap-track" role="slider" aria-label="Seek" tabindex="0"><div class="ap-fill"></div></div><span class="ap-time">0:00 / 0:00</span>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="ap-dl" href="{{ flp.instrumental_url }}?download=1" download="{{ flp.instrumental_filename or 'instrumental' }}">Download</a>{% endif %}<audio preload="metadata" src="{{ flp.instrumental_url }}"></audio></div>{% endif %}
+            {% if 'soundcloud.com' in flp.instrumental_url %}<div class="sc-track-item"><button class="sc-track-play" type="button" data-sc-url="{{ flp.instrumental_url }}">Play instrumental</button><div class="sc-track-player" hidden></div></div>
+            {% else %}<div class="audio-player"><audio controls preload="none" src="{{ flp.instrumental_url }}"></audio>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="ap-dl" href="{{ flp.instrumental_url }}?download=1" download="{{ flp.instrumental_filename or 'instrumental' }}">Download</a>{% endif %}</div>{% endif %}
           {% elif flp.has_instrumental %}<p class="instrumental-note">The project includes an instrumental, but no preview file has been added yet. If you have it, use Edit track to suggest an audio upload or SoundCloud link.</p>
           {% else %}<p class="instrumental-note">No instrumental preview yet. Know where to find it? Use Edit track to suggest an audio upload or SoundCloud link.</p>{% endif %}
         </div>
-        <div class="audio-tab-panel" id="audioPanelVocals" role="tabpanel" aria-labelledby="audioTabVocals" data-panel="vocals">
+        <div class="audio-tab-panel" id="audioPanelVocals" aria-label="Vocals" data-panel="vocals">
           {% if flp.vocals_files %}
           <div class="vocals-list {% if flp.vocals_files|length > 1 %}collapsed{% endif %}" id="vocalsList">
             {% for vf in flp.vocals_files %}
             <div class="vocal-stem">
               <div class="vocal-stem-head"><span class="vocal-stem-name">{{ vf.filename }}</span></div>
               {% if 'soundcloud.com' in vf.url %}
-                <div class="instrumental-sc"><iframe title="Vocals SoundCloud player" src="https://w.soundcloud.com/player/?url={{ vf.url|urlencode }}&color=%23f47b7b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" allow="autoplay"></iframe></div>
+                <div class="sc-track-item"><button class="sc-track-play" type="button" data-sc-url="{{ vf.url }}">Play vocals</button><div class="sc-track-player" hidden></div></div>
               {% else %}
-                <div class="audio-player" data-src="{{ vf.url }}"><button type="button" class="ap-play" aria-label="Play"><svg class="i" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button><div class="ap-track" role="slider" aria-label="Seek" tabindex="0"><div class="ap-fill"></div></div><span class="ap-time">0:00 / 0:00</span>{% if vf.url.startswith('/drive/media/vocals/') %}<a class="ap-dl" href="{{ vf.url }}?download=1" download="{{ vf.filename }}">Download</a>{% endif %}<audio preload="metadata" src="{{ vf.url }}"></audio></div>
+                <div class="audio-player"><audio controls preload="none" src="{{ vf.url }}"></audio>{% if vf.url.startswith('/drive/media/vocals/') %}<a class="ap-dl" href="{{ vf.url }}?download=1" download="{{ vf.filename }}">Download</a>{% endif %}</div>
               {% endif %}
             </div>
             {% endfor %}
@@ -423,6 +425,7 @@
           {% if flp.vocals_files|length > 1 %}<button type="button" class="lyrics-toggle" id="vocalsToggle" aria-expanded="false">Show all vocals</button>{% endif %}
           {% elif flp.has_vocals %}<p class="instrumental-note">Vocals are included with this project, but no vocal file has been added yet. The site owner can add vocal audio. You can suggest a SoundCloud link in Edit track.</p>
           {% else %}<p class="instrumental-note">No vocals file yet. The site owner can add vocal audio. You can suggest a SoundCloud link in Edit track.</p>{% endif %}
+        </div>
         </div>
       </div>
     </section>
@@ -552,6 +555,7 @@
       var FLP_ID = {{ flp.id|tojson }};
       var DIRECT = {{ 'true' if can_direct else 'false' }};
       var $ = function (s, r) { return (r || document).querySelector(s); };
+      var $$ = function (s, r) { return (r || document).querySelectorAll(s); };
       var toastTimer = null;
       function toast(msg, isErr) {
         var t = $('#driveToast'), m = $('#toastMsg');
@@ -566,51 +570,12 @@
           .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Server error.' }; }); });
       }
 
-      // Keep missing-cover artwork identical to the seeded piano-roll art on cards.
-      function seed(s) { var h=2166136261; for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);} return h>>>0; }
-      function rng(a) { return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}; }
-      function paintDefaultArt(el) {
-        if (!el || el.dataset.ready) return;
-        el.dataset.ready='1'; var r=rng(seed(el.dataset.seed||FLP_ID)), hues=[262,280,312,340,10,28,205,175], h=hues[r()*hues.length|0], svg='';
-        for(var row=0;row<7;row++){var x=r()*3|0;while(x<14){var len=Math.min(1+(r()*5|0),15-x);if(r()<.6)svg+='<rect x="'+(x*6.6+1.2)+'" y="'+(row*14+7)+'" width="'+(len*6.6-2.4)+'" height="8" rx="4" fill="#fff" opacity="'+(.55+r()*.45).toFixed(2)+'"/>';x+=len+(r()*3|0);}}
-        el.dataset.artHue=h; el.style.setProperty('--art-h',h); el.style.background='linear-gradient(145deg,hsl('+h+' 88% 62%),hsl('+((h+34)%360)+' 82% 44%))';
-        el.insertAdjacentHTML('afterbegin','<svg class="gen" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'+svg+'</svg>');
-      }
-      var fallbackArt=$('#detailDefaultArt'), coverImage=$('#detailCoverImage'), postHero=$('#detailPost');
-      paintDefaultArt(fallbackArt);
-      function useDefaultPalette(){if(!postHero||!fallbackArt)return;var h=Number(fallbackArt.dataset.artHue)||150;postHero.style.setProperty('--art-h',h);postHero.style.setProperty('--cover-color','hsl('+h+' 88% 62%)');postHero.style.setProperty('--cover-top','hsl('+h+' 88% 62%)');postHero.style.setProperty('--cover-middle','hsl('+((h+34)%360)+' 82% 44%)');postHero.style.setProperty('--cover-bottom','hsl('+h+' 25% 18%)');}
-      function paletteFromCoverImage(){
-        if(!coverImage||!coverImage.src)return;
-        var probe=new Image();probe.crossOrigin='anonymous';
-        probe.onload=function(){
-          try{
-            var canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true}),size=32;
-            canvas.width=size;canvas.height=size;ctx.drawImage(probe,0,0,size,size);
-            var px=ctx.getImageData(0,0,size,size).data,bins={},dark={r:0,g:0,b:0,n:0},light={r:0,g:0,b:0,n:0};
-            for(var i=0;i<px.length;i+=4){
-              var r=px[i],g=px[i+1],b=px[i+2],max=Math.max(r,g,b),min=Math.min(r,g,b),lum=(max+min)/510,sat=max===min?0:(max-min)/(255-Math.abs(max+min-255));
-              if(lum<.14){dark.r+=r;dark.g+=g;dark.b+=b;dark.n++;continue;}
-              if(lum>.86){light.r+=r;light.g+=g;light.b+=b;light.n++;continue;}
-              if(sat<.16)continue;
-              var key=[r>>5,g>>5,b>>5].join(','),bin=bins[key]||(bins[key]={score:0,r:0,g:0,b:0,n:0});
-              bin.score+=.5+sat;bin.r+=r;bin.g+=g;bin.b+=b;bin.n++;
-            }
-            var ranked=Object.keys(bins).map(function(k){return bins[k];}).sort(function(a,b){return b.score-a.score;}),colors=[];
-            ranked.forEach(function(bin){var c=[Math.round(bin.r/bin.n),Math.round(bin.g/bin.n),Math.round(bin.b/bin.n)];if(colors.every(function(other){return Math.hypot(c[0]-other[0],c[1]-other[1],c[2]-other[2])>42;}))colors.push(c);});
-            if(!colors.length)return;
-            function avg(bin){return bin.n>8?'rgb('+Math.round(bin.r/bin.n)+','+Math.round(bin.g/bin.n)+','+Math.round(bin.b/bin.n)+')':null;}
-            var primary=colors[0],hue=Math.round((function(r,g,b){r/=255;g/=255;b/=255;var hi=Math.max(r,g,b),lo=Math.min(r,g,b),d=hi-lo;if(!d)return 0;var h=hi===r?((g-b)/d)%6:hi===g?(b-r)/d+2:(r-g)/d+4;return ((h*60+360)%360);})(primary[0],primary[1],primary[2]));
-            postHero.style.setProperty('--cover-color','rgb('+primary.join(',')+')');postHero.style.setProperty('--cover-top','rgb('+primary.join(',')+')');postHero.style.setProperty('--cover-middle',avg(dark)||'rgb('+(colors[1]||primary).join(',')+')');postHero.style.setProperty('--cover-bottom',avg(light)||'rgb('+(colors[2]||colors[1]||primary).join(',')+')');postHero.style.setProperty('--art-h',hue);
-          }catch(_){/* Cross-origin images without canvas access keep the calm fallback. */}
-        };
-        probe.src=coverImage.src;
-      }
-      function loadCoverPalette(){fetch(postHero.dataset.palette).then(function(r){return r.ok?r.json():null;}).then(function(j){if(j&&j.ok&&typeof j.color==='string'&&/^#[0-9a-f]{6}$/i.test(j.color)){if(j.hue!==null&&j.hue!==undefined)postHero.style.setProperty('--art-h',j.hue);postHero.style.setProperty('--cover-color',j.color);}paletteFromCoverImage();}).catch(paletteFromCoverImage);}
-      if(!coverImage)useDefaultPalette();
-      if(coverImage){
-        coverImage.addEventListener('error',function(){coverImage.hidden=true;if(fallbackArt)fallbackArt.hidden=false;paintDefaultArt(fallbackArt);useDefaultPalette();});
-        loadCoverPalette();
-      }
+      // Hide unavailable covers so the headline can use the full width.
+      var coverImage = $('#detailCoverImage');
+      if (coverImage) coverImage.addEventListener('error', function () {
+        var art = coverImage.closest('.track-art');
+        if (art) art.hidden = true;
+      });
 
       var nav = $('#gnav');
       window.addEventListener('scroll', function () { if (nav) nav.classList.toggle('s', scrollY > 8); }, { passive: true });
@@ -833,89 +798,18 @@
           .catch(function () { toast('Network error.', true); vb.disabled = false; });
       });
 
-      // Discord-style audio player for uploaded instrumentals
-      function fmtTime(sec) {
-        if (!sec || isNaN(sec) || sec < 0) return '0:00';
-        var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
-        return m + ':' + (s < 10 ? '0' : '') + s;
-      }
-      document.querySelectorAll('.audio-player').forEach(function (player) {
-        var audio = player.querySelector('audio');
-        var playBtn = player.querySelector('.ap-play');
-        var track = player.querySelector('.ap-track');
-        var fill = player.querySelector('.ap-fill');
-        var timeEl = player.querySelector('.ap-time');
-        if (!audio || !playBtn) return;
-        var playing = false;
-        function setIcon(on) {
-          playBtn.innerHTML = on
-            ? '<svg class="i" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>'
-            : '<svg class="i" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
-        }
-        function seek(e) {
-          var r = track.getBoundingClientRect();
-          var ratio = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-          if (audio.duration) audio.currentTime = ratio * audio.duration;
-        }
-        playBtn.addEventListener('click', function () {
-          if (audio.paused) { audio.play().catch(function () {}); } else { audio.pause(); }
-        });
-        track.addEventListener('click', seek);
-        track.addEventListener('keydown', function (e) {
-          if (e.key === 'ArrowLeft') { audio.currentTime = Math.max(0, audio.currentTime - 5); }
-          else if (e.key === 'ArrowRight') { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5); }
-        });
-        audio.addEventListener('play', function () { playing = true; setIcon(true); });
-        audio.addEventListener('pause', function () { playing = false; setIcon(false); });
-        audio.addEventListener('ended', function () { playing = false; setIcon(false); });
-        audio.addEventListener('loadedmetadata', function () {
-          if (timeEl) timeEl.textContent = '0:00 / ' + fmtTime(audio.duration);
-        });
-        audio.addEventListener('timeupdate', function () {
-          if (timeEl) timeEl.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
-          if (audio.duration) fill.style.width = (audio.currentTime / audio.duration * 100) + '%';
+      // Native radio controls switch panels even before the page scripts run.
+      document.querySelectorAll('.audio-switcher input[type="radio"]').forEach(function (radio) {
+        radio.addEventListener('change', function () {
+          var hiddenPanel = document.querySelector(radio.id === 'audioInst' ? '#audioPanelVocals' : '#audioPanelInstrumental');
+          if (!hiddenPanel) return;
+          hiddenPanel.querySelectorAll('audio').forEach(function (audio) { audio.pause(); });
+          hiddenPanel.querySelectorAll('.sc-track-player:not([hidden])').forEach(function (player) {
+            var button = player.parentElement.querySelector('.sc-track-play');
+            if (button) button.click();
+          });
         });
       });
-
-      // Audio tabs: switch between Instrumental and Vocals panels. Pause any
-      // playing audio in the hidden panel so sound doesn't carry over.
-      (function () {
-        var tabsRoot = $('#audioTabs');
-        var tabs = Array.prototype.slice.call(document.querySelectorAll('.audio-tab'));
-        var panels = Array.prototype.slice.call(document.querySelectorAll('.audio-tab-panel'));
-        if (!tabsRoot || !tabs.length || !panels.length) return;
-        function activate(tab) {
-          var target = tab.getAttribute('data-tab');
-          tabs.forEach(function (t) {
-            var selected = t === tab;
-            t.classList.toggle('active', selected);
-            t.setAttribute('aria-selected', selected ? 'true' : 'false');
-            t.setAttribute('aria-pressed', selected ? 'true' : 'false');
-          });
-          panels.forEach(function (panel) {
-            var show = panel.getAttribute('data-panel') === target;
-            panel.classList.toggle('active', show);
-            panel.hidden = !show;
-            if (!show) {
-              var audio = panel.querySelector('audio');
-              if (audio) { try { audio.pause(); } catch (e) {} }
-            }
-          });
-        }
-        tabsRoot.addEventListener('click', function (event) {
-          var tab = event.target.closest('.audio-tab');
-          if (tab && tabsRoot.contains(tab)) activate(tab);
-        });
-        tabs.forEach(function (tab) {
-          tab.addEventListener('keydown', function (event) {
-            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-            event.preventDefault();
-            var next = tabs[(tabs.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-            activate(next); next.focus();
-          });
-        });
-        activate(tabs.find(function (tab) { return tab.classList.contains('active'); }) || tabs[0]);
-      })();
 
       // Prevent rapid multi-clicks from stacking duplicate downloads (large
       // instrumental files can take a moment to start, so users often click
