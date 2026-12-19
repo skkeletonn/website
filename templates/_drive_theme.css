@@ -694,10 +694,7 @@ a.back { color: var(--link); background: none; }
 .track-facts > div { display: grid; grid-template-columns: 100px minmax(0,1fr); gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .track-facts dt { color: var(--sec); font-size: 12px; }
 .track-facts dd { min-width: 0; overflow-wrap: anywhere; color: #e6ece6; font-size: 12px; }
-.audio-tabs-section { position: relative; overflow: hidden; padding: 20px; border-color: rgba(199,243,107,.17); background: radial-gradient(ellipse at 0 0,rgba(199,243,107,.07),transparent 48%),linear-gradient(145deg,#171d19,#101411); box-shadow: 0 16px 38px rgba(0,0,0,.18); }
-.audio-tabs-section::before { position: absolute; inset: 0 auto 0 0; width: 3px; content: ""; background: linear-gradient(180deg,var(--btn),transparent); opacity: .8; }
-.audio-tabs-section:has(.audio-tab-panel[data-panel="vocals"].active) { border-color: rgba(244,123,123,.22); }
-.audio-tabs-section:has(.audio-tab-panel[data-panel="vocals"].active)::before { background: linear-gradient(180deg,#f47b7b,transparent); }
+.audio-tabs-section { position: relative; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: #171c19; box-shadow: none; }
 .alt-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 12px; color: var(--sec); font-size: 11px; }
 .alt-title-chip { padding: 5px 9px; border: 1px solid rgba(199,243,107,.16); border-radius: 99px; color: #d7e6c5; background: rgba(199,243,107,.055); }
 .sc-track-list { display: grid; gap: 9px; margin: 0 0 16px; padding: 13px; border: 1px solid rgba(199,243,107,.15); border-radius: 13px; background: rgba(0,0,0,.13); }
@@ -826,7 +823,7 @@ form#nsearch.drive-nav-search > kbd { position: absolute; }
 .detail-default-art .gen { position: absolute; inset: 0; width: 100%; height: 100%; }
 .detail-default-art .preview-ph { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 7px; padding: 25px; color: white; text-align: left; background: linear-gradient(180deg,transparent 35%,rgba(0,0,0,.55)); }
 .detail-default-art .preview-ph .lbl { margin: 0; color: rgba(255,255,255,.78); font-size: 9px; font-weight: 750; letter-spacing: .15em; }
-.detail-default-art .default-art-title { max-width: 100%; overflow: hidden; font-size: clamp(17px,2vw,24px); font-weight: 750; line-height: 1.1; text-overflow: ellipsis; }
+.detail-default-art .default-art-title { display: -webkit-box; max-width: 100%; overflow: hidden; font-size: clamp(17px,2vw,24px); font-weight: 750; line-height: 1.1; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .detail-default-art .preview-ph .fn { max-width: 100%; color: rgba(255,255,255,.75); font-size: 10px; overflow-wrap: anywhere; }
 .edit-drawer, .contrib-panel, .detail-columns .comments { padding: 0 !important; border: 1px solid var(--line) !important; border-radius: 13px !important; background: var(--surface) !important; }
 .edit-summary, .contrib-summary { padding-inline: 18px; }
@@ -880,6 +877,7 @@ form#nsearch.drive-nav-search > kbd { position: absolute; }
 .track-headline { min-width: 0; align-self: start; padding: 14px 0 0; }
 .track-headline .page-kicker { margin: 0 0 9px; color: hsl(var(--art-h) 80% 77%); font-size: 10px; font-weight: 750; letter-spacing: .15em; }
 .track-headline .post-title { max-width: 760px; margin: 0; color: #fff; font-size: clamp(38px,5vw,68px); line-height: 1.02; }
+.track-headline .post-title.long-title { display: -webkit-box; overflow: hidden; font-size: clamp(28px,3.5vw,44px); line-height: 1.06; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .track-headline .post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; color: #d1d9d2; }
 .track-headline .post-meta .fn { color: #b4c0b6; }
 .track-toolbar { position: relative; z-index: 1; min-height: 76px; border-bottom: 1px solid var(--line); background: #171c19; box-shadow: inset 0 2px hsl(var(--art-h) 78% 58% / .5); }
@@ -887,6 +885,12 @@ form#nsearch.drive-nav-search > kbd { position: absolute; }
 .track-toolbar .dl-btn { min-height: 42px; padding: 0 20px; color: var(--ink); font-size: 14px; }
 .track-toolbar .drive-link { color: #d7e0d8; }
 .track-toolbar .badge-sc { color: hsl(var(--art-h) 78% 72%); background: hsl(var(--art-h) 54% 48% / .16); }
+.audio-tabs { position: relative; z-index: 1; }
+.audio-tabs .audio-tab { min-height: 44px; user-select: none; -webkit-tap-highlight-color: transparent; }
+.audio-tabs .audio-tab:focus-visible { outline: 3px solid var(--btn); outline-offset: 2px; }
+.audio-tabs .audio-tab:not(.active) { background: #202723; color: #d5ddd6; }
+.audio-tabs .audio-tab[data-tab="vocals"]:not(.active) { border-color: rgba(244,123,123,.42); }
+.audio-tabs .audio-tab[data-tab="vocals"]:not(.active):hover { color: #ff9c9c; background: #292120; }
 .track-detail-content { width: min(calc(100% - 44px),1156px); margin: 0 auto; padding: 24px 0 80px; }
 .track-detail-content > .strip { margin: 0 0 16px !important; }
 .track-detail-content .detail-columns { grid-template-columns: minmax(0,1.7fr) minmax(280px,.9fr); grid-template-areas: "main side"; gap: 0; width: 100%; max-width: none; margin: 0; }
@@ -919,3 +923,41 @@ form#nsearch.drive-nav-search > kbd { position: absolute; }
   .track-detail-content { width: calc(100% - 32px); padding-top: 18px; }
   .track-detail-content .detail-columns { margin-top: 0; }
 }
+
+/* Keep the detail header in normal flow and show only real cover art. */
+.track-hero { height: auto; padding: 24px 0; background: #151a17; border-bottom: 1px solid var(--line); }
+.track-hero::before { content: none; }
+.track-hero-inner { height: auto; grid-template-columns: minmax(0,1fr); align-items: center; }
+.track-hero-inner:has(.track-art:not([hidden])) { grid-template-columns: 160px minmax(0,1fr); gap: 22px; }
+.track-art.preview { width: 160px; height: 160px; box-shadow: none; }
+.track-art[hidden] { display: none; }
+.track-headline { padding: 0; align-self: center; }
+.track-headline .post-title, .track-headline .post-title.long-title { display: block; overflow: visible; max-width: 900px; font-size: clamp(26px,3.5vw,48px); line-height: 1.12; overflow-wrap: anywhere; }
+.track-headline .post-meta { overflow-wrap: anywhere; }
+
+/* Native radio controls keep the audio switch usable without page scripts. */
+.audio-switcher { position: relative; }
+.audio-switcher > input[type="radio"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.audio-switcher .audio-tabs { display: flex; gap: 4px; padding: 4px; background: #171c19; border: 1px solid var(--line); border-radius: 12px; }
+.audio-switcher .audio-tab { flex: 1; display: grid; place-items: center; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; color: #d5ddd6; background: transparent; cursor: pointer; font-weight: 650; }
+#audioInst:checked ~ .audio-tabs label[for="audioInst"], #audioVocals:checked ~ .audio-tabs label[for="audioVocals"] { background: #c7f36b; color: #172014; }
+#audioInst:focus-visible ~ .audio-tabs label[for="audioInst"], #audioVocals:focus-visible ~ .audio-tabs label[for="audioVocals"] { outline: 3px solid #fff; outline-offset: 2px; }
+.audio-switcher .audio-tab-panel { display: none; border: 0; padding: 0; margin: 0; }
+#audioInst:checked ~ .audio-tab-panels [data-panel="instrumental"], #audioVocals:checked ~ .audio-tab-panels [data-panel="vocals"] { display: block; }
+@media (max-width: 734px) {
+  .track-hero { padding: 18px 0; }
+  .track-hero-inner:has(.track-art:not([hidden])) { grid-template-columns: 88px minmax(0,1fr); gap: 14px; }
+  .track-art.preview { width: 88px; height: 88px; }
+  .track-headline .post-title, .track-headline .post-title.long-title { font-size: clamp(22px,5.8vw,34px); }
+}
+
+.audio-switcher .audio-player { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px; }
+.audio-switcher .audio-player audio[controls] { display: block; flex: 1 1 220px; width: 100%; min-width: 0; }
+
+/* Keep long titles within the header and audio panels free of side stripes. */
+.track-headline .post-title.long-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
+.full-track-title { margin-top: 8px; color: #d5ddd6; font-size: 14px; }
+.full-track-title summary { cursor: pointer; width: fit-content; text-decoration: underline; }
+.full-track-title p { margin-top: 8px; overflow-wrap: anywhere; }
+.audio-switcher .audio-tab-panel { border: 0; padding: 0; margin: 0; }
+.audio-switcher .audio-tabs { margin-top: 0; }
