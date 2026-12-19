@@ -983,3 +983,23 @@ form#nsearch.drive-nav-search > kbd { position: absolute; }
 .full-track-title p { margin-top: 8px; overflow-wrap: anywhere; }
 .audio-switcher .audio-tab-panel { border: 0; padding: 0; margin: 0; }
 .audio-switcher .audio-tabs { margin-top: 0; }
+
+/* Keep the masthead visible even when a project has no working cover URL. */
+.track-hero {
+  background: linear-gradient(115deg, hsl(var(--art-h) 48% 29%), hsl(var(--art-h) 34% 18%) 55%, #111613);
+}
+.track-hero::before { background: linear-gradient(90deg, rgba(13,16,15,.08), rgba(13,16,15,.23) 55%, rgba(13,16,15,.72)); }
+.track-hero-backdrop[hidden], #detailCoverImage[hidden] { display: none; }
+.track-hero .track-hero-backdrop { opacity: .48; }
+.track-hero .track-art.preview { width: 320px; height: 320px; box-shadow: 0 18px 42px rgba(0,0,0,.4); }
+@media (max-width: 734px) {
+  .track-hero .track-art.preview { width: min(100%,360px); height: auto; aspect-ratio: 1; }
+}
+
+.detail-default-art .default-art-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
