@@ -2763,7 +2763,7 @@ def drive_download(flp_id):
 def drive_download_full():
     """Open the full bundle on Google Drive without transferring it through Render."""
     url = (os.environ.get("FULL_DRIVE_URL") or
-           "https://drive.google.com/file/d/1LmcVLoOQ_b-VuhPcU7vt_avWbi5-h_P7/view")
+           "https://drive.usercontent.google.com/download?id=1LmcVLoOQ_b-VuhPcU7vt_avWbi5-h_P7&export=download&authuser=0")
     return redirect(url)
 
 
