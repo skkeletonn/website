@@ -206,6 +206,28 @@
     .track-jumps a:hover{background:var(--gray)}
     #track-about,#instrumental,#lyrics,#suggestions,#comments{scroll-margin-top:85px}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important;transition-delay:0s!important}}
+    /* Keep the existing artwork and backdrop while allowing long titles to grow. */
+    .track-hero{height:auto;min-height:360px}
+    .track-hero-inner{height:auto;min-height:360px;padding:20px 0;align-items:center}
+    .track-headline{align-self:center;padding:0;min-width:0}
+    .track-headline .post-title{overflow-wrap:anywhere;word-break:normal;white-space:normal}
+    .track-headline .post-title.cut{mask-image:none;-webkit-mask-image:none}
+    .track-headline .post-meta .fn{overflow-wrap:anywhere;min-width:0;max-width:100%}
+    .detail-default-art .default-art-title,.detail-default-art .fn{overflow-wrap:anywhere}
+    .audio-switch{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}
+    .audio-switch button{border:1px solid var(--line);border-radius:99px;padding:8px 16px;font-size:14px;font-weight:600;color:var(--text)}
+    .audio-switch button[aria-selected="true"]{background:var(--btn);border-color:var(--btn);color:white}
+    .audio-panel[hidden]{display:none}
+    .vocal-item{margin:12px 0;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+    .vocal-item h3{font-size:15px;margin-bottom:8px}
+    .audio-panel audio,.audio-panel iframe{width:100%;max-width:100%}
+    .audio-panel iframe{height:120px;border:0}
+    .audio-panel .instrumental-download{display:inline-block;margin-top:8px}
+    @media(max-width:734px){
+      .track-hero{min-height:0}
+      .track-hero-inner{min-height:0;padding:18px 0 0}
+      .track-headline{padding:20px 2px 24px}
+    }
   </style>
 </head>
 <body>
@@ -294,6 +316,8 @@
             <p class="edit-intro">Leave a field blank to keep what’s there. Every filled field is included in this one submission.</p>
             <label for="ed-name">Track name</label>
             <input type="text" id="ed-name" maxlength="500" placeholder="Current: {{ flp.display_name }}">
+            <label for="ed-alt-titles">Alternate titles</label>
+            <textarea id="ed-alt-titles" maxlength="2500" rows="3" placeholder="One alternate title per line"></textarea>
             <label for="ed-sc">SoundCloud track</label>
             <input type="text" id="ed-sc" maxlength="500" placeholder="Paste a SoundCloud track URL to capture its cover art">
             <label for="ed-about">About</label>
@@ -304,7 +328,18 @@
             <input type="text" id="ed-instrumental" maxlength="500" placeholder="https://soundcloud.com/artist/instrumental">
             <label for="instFile">Or upload an instrumental audio file</label>
             <div class="upload-row"><input type="file" id="instFile" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac,.mp3,.wav,.ogg,.m4a,.flac"><button type="button" class="btn ghost" id="instUpload">Upload audio</button></div>
-            <p class="hint" id="instUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 25 MB.</p>
+            <p class="hint" id="instUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 100 MB.</p>
+            <label for="ed-instrumental-filename">Instrumental file name</label>
+            <input type="text" id="ed-instrumental-filename" maxlength="300" placeholder="Optional file name">
+            <label for="ed-vocals">Vocals SoundCloud URL</label>
+            <input type="text" id="ed-vocals" maxlength="500" placeholder="https://soundcloud.com/artist/vocals">
+            {% if is_owner %}
+            <label for="vFile">Upload vocal audio</label>
+            <div class="upload-row"><input type="file" id="vFile" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac,.mp3,.wav,.ogg,.m4a,.flac"><button type="button" class="btn ghost" id="vUpload">Upload vocals</button></div>
+            <p class="hint" id="vUploadHint">Choose a vocal audio file to attach to this update.</p>
+            {% endif %}
+            <label for="ed-vocals-filename">Vocals file name</label>
+            <input type="text" id="ed-vocals-filename" maxlength="300" placeholder="Optional file name">
             <div class="actions">
               <button type="button" class="btn primary" id="saveEdits">{{ 'Save updates' if can_direct else 'Submit suggestions' }}</button>
               <button type="button" class="btn ghost" id="clearEdits">Clear fields</button>
@@ -318,12 +353,37 @@
       </aside>
       <div class="detail-main">
     <section class="section instrumental-section" id="instrumental">
-      <div class="section-head"><h2>Instrumental</h2><span class="sub">Listen to or download an available instrumental.</span></div>
-      {% if flp.instrumental_url %}
-        {% if 'soundcloud.com' in flp.instrumental_url %}<div class="instrumental-sc"><iframe title="Instrumental SoundCloud player" src="https://w.soundcloud.com/player/?url={{ flp.instrumental_url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" allow="autoplay"></iframe></div>
-        {% else %}<audio class="instrumental-audio" controls preload="none" src="{{ flp.instrumental_url }}">Your browser does not support audio playback.</audio>{% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="instrumental-download" href="{{ flp.instrumental_url }}" download>Download instrumental</a>{% endif %}{% endif %}
-      {% elif flp.has_instrumental %}<p class="instrumental-note">The project includes an instrumental, but no preview file has been added yet. If you have it, use Edit track to suggest an audio upload or SoundCloud link.</p>
-      {% else %}<p class="instrumental-note">No instrumental preview yet. Know where to find it? Use Edit track to suggest an audio upload or SoundCloud link.</p>{% endif %}
+      <div class="section-head"><h2>Audio</h2><span class="sub">Listen to available stems.</span></div>
+      <div class="audio-switch" role="tablist" aria-label="Audio tracks">
+        <button type="button" role="tab" id="instTab" aria-controls="instPanel" aria-selected="true" tabindex="0">Instrumental</button>
+        <button type="button" role="tab" id="vocTab" aria-controls="vocPanel" aria-selected="false" tabindex="-1">Vocals</button>
+      </div>
+      <div class="audio-panel" role="tabpanel" id="instPanel" aria-labelledby="instTab">
+        {% if flp.instrumental_url %}
+          {% if 'soundcloud.com' in flp.instrumental_url %}
+          <iframe title="Instrumental SoundCloud player" src="https://w.soundcloud.com/player/?url={{ flp.instrumental_url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true" allow="autoplay"></iframe>
+          {% else %}
+          <audio controls preload="none" src="{{ flp.instrumental_url }}">Your browser does not support audio playback.</audio>
+          {% if flp.instrumental_url.startswith('/drive/media/instrumental/') %}<a class="instrumental-download" href="{{ flp.instrumental_url }}" download="{{ flp.instrumental_filename or '' }}">Download instrumental</a>{% endif %}
+          {% endif %}
+        {% elif flp.has_instrumental %}<p class="instrumental-note">The project includes an instrumental, but no preview has been added yet.</p>
+        {% else %}<p class="instrumental-note">No instrumental preview yet. Use Edit track to suggest one.</p>{% endif %}
+      </div>
+      <div class="audio-panel" role="tabpanel" id="vocPanel" aria-labelledby="vocTab" hidden>
+        {% for vf in flp.vocals_files %}
+        <div class="vocal-item">
+          <h3>{{ vf.filename }}</h3>
+          {% if 'soundcloud.com' in vf.url %}
+          <iframe title="Vocals SoundCloud player" data-audio-src="https://w.soundcloud.com/player/?url={{ vf.url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true" allow="autoplay"></iframe>
+          {% else %}
+          <audio controls preload="none" src="{{ vf.url }}">Your browser does not support audio playback.</audio>
+          {% if vf.url.startswith('/drive/media/vocals/') %}<a class="instrumental-download" href="{{ vf.url }}" download="{{ vf.filename }}">Download vocals</a>{% endif %}
+          {% endif %}
+        </div>
+        {% else %}
+          <p class="instrumental-note">{% if flp.has_vocals %}Vocals are included, but no preview has been added yet.{% else %}No vocals preview yet.{% endif %} Use Edit track to suggest a link.</p>
+        {% endfor %}
+      </div>
     </section>
     <section class="section lyrics-section" id="lyrics">
       <div class="section-head"><h2>Lyrics</h2><span class="sub">Community supplied, with changes tracked.</span></div>
@@ -556,10 +616,14 @@
       if (saveBtn) saveBtn.addEventListener('click', function () {
         var edits = {};
         if ($('#ed-name').value.trim()) edits.name = $('#ed-name').value.trim();
+        if ($('#ed-alt-titles').value.trim()) edits.alt_titles = $('#ed-alt-titles').value.trim();
         if ($('#ed-sc').value.trim()) edits.soundcloud = $('#ed-sc').value.trim();
         if ($('#ed-about').value.trim()) edits.about = $('#ed-about').value.trim();
         if ($('#ed-lyrics').value.trim()) edits.lyrics = $('#ed-lyrics').value.trim();
         if ($('#ed-instrumental').value.trim()) edits.instrumental = $('#ed-instrumental').value.trim();
+        if (edits.instrumental && $('#ed-instrumental-filename').value.trim()) edits.instrumental_filename = $('#ed-instrumental-filename').value.trim();
+        if ($('#ed-vocals').value.trim()) edits.vocals = $('#ed-vocals').value.trim();
+        if (edits.vocals && $('#ed-vocals-filename').value.trim()) edits.vocals_filename = $('#ed-vocals-filename').value.trim();
         if (!Object.keys(edits).length) { toast('Fill in at least one field.', true); return; }
         saveBtn.disabled = true;
         post('/api/drive/edit', { flp_id: FLP_ID, edits: edits })
@@ -576,8 +640,8 @@
       // clear
       var clearBtn = $('#clearEdits');
       if (clearBtn) clearBtn.addEventListener('click', function () {
-        ['ed-name','ed-sc','ed-about','ed-lyrics','ed-instrumental'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
-        var file=$('#instFile');if(file)file.value='';
+        ['ed-name','ed-alt-titles','ed-sc','ed-about','ed-lyrics','ed-instrumental','ed-instrumental-filename','ed-vocals','ed-vocals-filename'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
+        ['instFile','vFile'].forEach(function(id){var file=$('#'+id);if(file)file.value='';});
       });
 
       var uploadBtn = $('#instUpload');
@@ -588,21 +652,66 @@
         uploadBtn.disabled = true; hint.textContent = 'Uploading audio…';
         fetch('/api/drive/instrumental/upload', { method: 'POST', body: body })
           .then(function(r){return r.json();})
-          .then(function(j){if(!j.ok)throw Error(j.error||'Upload failed.');$('#ed-instrumental').value=j.url;hint.textContent='Uploaded and attached to this update. Submit the form to send it for review.';toast('Instrumental uploaded.');})
+          .then(function(j){if(!j.ok)throw Error(j.error||'Upload failed.');$('#ed-instrumental').value=j.url;$('#ed-instrumental-filename').value=j.filename||'';hint.textContent='Uploaded and attached to this update. Submit the form to send it for review.';toast('Instrumental uploaded.');})
           .catch(function(e){hint.textContent=e.message||'Upload failed. Try again.';toast(hint.textContent,true);})
           .then(function(){uploadBtn.disabled=false;});
       });
+
+      var vUpload = $('#vUpload');
+      if (vUpload) vUpload.addEventListener('click', function () {
+        var file = $('#vFile').files[0], hint = $('#vUploadHint');
+        if (!file) { toast('Choose a vocal audio file first.', true); return; }
+        var body = new FormData(); body.append('flp_id', FLP_ID); body.append('audio', file);
+        vUpload.disabled = true; hint.textContent = 'Uploading vocals…';
+        fetch('/api/drive/vocals/upload', { method: 'POST', body: body })
+          .then(function(r){return r.json();})
+          .then(function(j){if(!j.ok)throw Error(j.error||'Upload failed.');$('#ed-vocals').value=j.url;$('#ed-vocals-filename').value=j.filename||'';hint.textContent='Uploaded. Save the update to attach it.';toast('Vocals uploaded.');})
+          .catch(function(e){hint.textContent=e.message||'Upload failed. Try again.';toast(hint.textContent,true);})
+          .then(function(){vUpload.disabled=false;});
+      });
+
+      // Audio tabs stop playback in the panel being hidden.
+      var audioTabs = [$('#instTab'), $('#vocTab')], audioPanels = [$('#instPanel'), $('#vocPanel')];
+      function selectAudioTab(index, focus) {
+        audioTabs.forEach(function(tab, i) {
+          tab.setAttribute('aria-selected', String(i === index)); tab.tabIndex = i === index ? 0 : -1;
+          audioPanels[i].hidden = i !== index;
+          if (i !== index) {
+            audioPanels[i].querySelectorAll('audio').forEach(function(audio){audio.pause();});
+            audioPanels[i].querySelectorAll('iframe').forEach(function(frame){
+              if (frame.hasAttribute('src')) { frame.dataset.audioSrc = frame.getAttribute('src'); frame.removeAttribute('src'); }
+            });
+          } else {
+            audioPanels[i].querySelectorAll('iframe[data-audio-src]').forEach(function(frame){
+              if (!frame.hasAttribute('src')) frame.src = frame.dataset.audioSrc;
+            });
+          }
+        });
+        if (focus) audioTabs[index].focus();
+      }
+      if (audioTabs.every(Boolean) && audioPanels.every(Boolean)) {
+        audioTabs.forEach(function(tab, i) {
+          tab.addEventListener('click', function(){selectAudioTab(i, false);});
+          tab.addEventListener('keydown', function(e){
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+              e.preventDefault(); selectAudioTab(e.key === 'Home' ? 0 : e.key === 'End' ? 1 : 1 - i, true);
+            }
+          });
+        });
+      }
 
       // owner: accept / reject
       document.querySelectorAll('[data-decide]').forEach(function (b) {
         b.addEventListener('click', function () {
           var decision = b.getAttribute('data-decide');
-          b.disabled = true;
+          var actions = b.closest('.sug-actions');
+          var buttons = actions ? Array.from(actions.querySelectorAll('button')) : [b];
+          buttons.forEach(function(button){button.disabled = true;});
           post('/api/drive/admin/decide', { request_id: parseInt(b.getAttribute('data-id'), 10), decision: decision })
             .then(function (j) {
               if (j.ok) { toast(decision === 'approve' ? 'Accepted — live now.' : 'Rejected.'); setTimeout(function () { location.reload(); }, 800); }
-              else { toast(j.error || 'Something went wrong.', true); b.disabled = false; }
-            });
+              else { toast(j.error || 'Something went wrong.', true); buttons.forEach(function(button){button.disabled = false;}); }
+            }).catch(function(){toast('Network error. Try again.', true);buttons.forEach(function(button){button.disabled = false;});});
         });
       });
 
