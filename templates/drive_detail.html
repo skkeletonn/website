@@ -201,6 +201,11 @@
       .field-label{width:auto}
     }
       {% include '_drive_theme.css' %}
+    .track-jumps{display:flex;flex-wrap:wrap;gap:8px;padding:14px 0}
+    .track-jumps a{padding:6px 12px;border:1px solid var(--line);border-radius:999px;font-size:14px;color:var(--link)}
+    .track-jumps a:hover{background:var(--gray)}
+    #track-about,#instrumental,#lyrics,#suggestions,#comments{scroll-margin-top:85px}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important;transition-delay:0s!important}}
   </style>
 </head>
 <body>
@@ -257,6 +262,9 @@
     </div></div>
 
     <div class="track-detail-content">
+    <nav class="track-jumps" aria-label="Track sections">
+      <a href="#track-about">About</a><a href="#instrumental">Instrumental</a><a href="#lyrics">Lyrics</a><a href="#suggestions">Suggestions</a><a href="#comments">Comments</a>
+    </nav>
     {% if is_owner %}
     <div class="strip" style="margin-top:18px"><svg class="i" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg><span>Owner tools — your edits go live instantly.</span></div>
     {% elif user %}
@@ -376,7 +384,7 @@
     {% endif %}
 
     <!-- Comments -->
-    <div class="section">
+    <div class="section" id="comments">
       <div class="section-head">
         <h2><svg class="i" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/></svg> Comments <span class="count" id="commentCount" style="font-size:15px;color:var(--sec)">{{ comments|length }}</span></h2>
       </div>
@@ -509,15 +517,16 @@
       var copyLink = $('#copyTrackLink');
       if (copyLink) copyLink.addEventListener('click', function () {
         var done = function () { toast('Track link copied.'); };
-        if (navigator.clipboard && window.isSecureContext) {
-          navigator.clipboard.writeText(window.location.href).then(done).catch(function () { toast('Could not copy the link.', true); });
-          return;
+        function fallbackCopy() {
+          var field = document.createElement('textarea'); field.value = window.location.href; field.style.position = 'fixed'; field.style.opacity = '0';
+          document.body.appendChild(field); field.select();
+          try { if (document.execCommand('copy')) done(); else toast('Could not copy the link.', true); }
+          catch (_) { toast('Could not copy the link.', true); }
+          field.remove(); copyLink.focus({ preventScroll: true });
         }
-        var field = document.createElement('textarea'); field.value = window.location.href; field.style.position = 'fixed'; field.style.opacity = '0';
-        document.body.appendChild(field); field.select();
-        try { if (document.execCommand('copy')) done(); else toast('Could not copy the link.', true); }
-        catch (_) { toast('Could not copy the link.', true); }
-        field.remove();
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(window.location.href).then(done).catch(fallbackCopy);
+        } else fallbackCopy();
       });
 
       // Open the one batch editor from the hero action or lyrics panel.
@@ -611,6 +620,8 @@
           } else {
             lyricsToggle.hidden = true;
             lyricsText.classList.remove('collapsed', 'expanded');
+            lyricsToggle.setAttribute('aria-expanded', 'false');
+            lyricsToggle.textContent = 'Show full lyrics';
           }
         }
         refreshLyrics();
@@ -624,7 +635,11 @@
         });
       }
       var suggestionPanel = $('#suggestions');
-      if (suggestionPanel && location.hash === '#suggestions') suggestionPanel.open = true;
+      if (suggestionPanel) {
+        function openLinkedSuggestions() { if (location.hash === '#suggestions') suggestionPanel.open = true; }
+        openLinkedSuggestions(); window.addEventListener('hashchange', openLinkedSuggestions);
+        document.querySelectorAll('a[href="#suggestions"]').forEach(function (link) { link.addEventListener('click', function () { suggestionPanel.open = true; }); });
+      }
 
       // follow toggle
       var fb = $('#followBtn');

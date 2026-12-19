@@ -2660,6 +2660,9 @@
       box-shadow: 0 6px 18px rgba(114, 9, 183, 0.35);
     }
 
+		@media (prefers-reduced-motion: reduce) {
+		  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+		}
 		</style>
 	</head>
 	<body>
@@ -2723,6 +2726,7 @@
 			<div class="stats-section" id="stats-section"></div>
 			<div class="action-buttons">
 				<a href="/projects" class="get-started-btn">Browse Projects</a>
+				<a href="/drive" class="get-started-btn">Explore Drive</a>
 				<a href="https://discord.com/invite/WDbJ5wE2cR" class="discord-btn" target="_blank">
 					<img src="https://uxwing.com/wp-content/themes/uxwing/download/brands-and-social-media/discord-white-icon.png" alt="Discord" class="discord-icon">
 					Join Discord
@@ -3186,16 +3190,6 @@
         }, 20);
       });
     }
-
-    document.querySelector('.get-started-btn').addEventListener('click', function(e) {
-      e.preventDefault();
-      const targetElement = document.getElementById('scripts');
-      const targetPosition = targetElement.offsetTop - 100;
-      window.scrollTo({
-        top: targetPosition,
-        behavior: 'smooth'
-      });
-    });
 
     buildStats();
     createParticles();

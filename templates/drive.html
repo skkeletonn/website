@@ -139,6 +139,10 @@
     .field input:focus{background:#fff;box-shadow:0 0 0 4px rgba(0,113,227,.25)}
     .sel{height:36px;padding:0 28px 0 12px;appearance:none;background:#e8e8ed url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%236e6e73' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E") no-repeat right 10px center;border:0;border-radius:10px;font-size:14px;outline:0;cursor:pointer}
 
+    .filter-reset{font-size:14px;font-weight:600;color:var(--link);padding:6px 8px;border-radius:8px}
+    .filter-reset[hidden]{display:none}
+    .filter-reset:hover{text-decoration:underline}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important;transition-delay:0s!important}.tile{opacity:1;transform:none}}
     .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
     .tile{display:flex;flex-direction:column;text-align:center;background:#fff;border-radius:28px;overflow:hidden;opacity:0;transform:translateY(44px) scale(.98);transition:opacity .9s var(--ease),transform .9s var(--ease),box-shadow .4s}
     .tile.in{opacity:1;transform:none}
@@ -390,13 +394,13 @@
   <section class="sec" id="projects">
     <div class="wrap">
       <div class="sech">
-        <div><h2>Projects.</h2><p class="cnt" id="count"></p></div>
+        <div><h2>Projects.</h2><p class="cnt" id="count" role="status" aria-live="polite"></p></div>
       </div>
       <div class="fbar">
         <div class="chips" id="chips">
-          {% for cat in categories %}<button type="button" class="chip{% if loop.first %} on{% endif %}" data-cat="{{ cat.id }}">{{ cat.label }}</button>{% endfor %}
+          {% for cat in categories %}<button type="button" class="chip{% if loop.first %} on{% endif %}" data-cat="{{ cat.id }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ cat.label }}</button>{% endfor %}
         </div>
-        <div class="field"><svg class="i"><use href="#i-search"/></svg><input type="search" id="q" placeholder="Search" aria-label="Search projects"></div>
+        <div class="field"><svg class="i"><use href="#i-search"/></svg><input type="search" id="q" placeholder="Search projects" aria-label="Search projects"></div>
         <select class="sel" id="fInst" aria-label="Filter by instrumental">
           <option value="any">Instrumental: any</option>
           <option value="yes">Instrumental: yes</option>
@@ -408,7 +412,9 @@
           <option value="za">Z–A</option>
           <option value="sizeup">By size, going up</option>
           <option value="sizedown">By size, going down</option>
+          <option value="req">Most suggestions</option>
         </select>
+        <button type="button" class="filter-reset" id="resetFilters" hidden>Clear filters</button>
       </div>
 
       <div class="grid{% if all_page %} compact{% endif %}" id="grid">
@@ -435,7 +441,7 @@
         </article>
         {% endfor %}
       </div>
-      <div class="empty" id="empty"><b>No results.</b>Try a different search or filter.</div>
+      <div class="empty" id="empty"><b>No results.</b>Try a different search or filter.<br><button type="button" class="filter-reset" id="emptyReset">Clear filters</button></div>
       <a class="more" id="more" href="/drive/all" hidden>View all</a>
     </div>
   </section>
@@ -655,10 +661,10 @@
     }, { threshold: .12 }) : null;
 
     function render() {
-      var q = query.trim().toLowerCase();
+      var q = query.trim().toLowerCase(), terms = q.split(/\s+/).filter(Boolean);
       var list = tiles.filter(function (t) {
         if (cat !== 'all' && t.dataset.cat !== cat) return false;
-        if (q && t.dataset.name.indexOf(q) < 0) return false;
+        if (terms.some(function (term) { return t.dataset.name.indexOf(term) < 0; })) return false;
         if (fInst === 'yes' && t.dataset.inst !== '1') return false;
         if (fInst === 'no' && t.dataset.inst === '1') return false;
         return true;
@@ -680,6 +686,7 @@
       });
       $('#count').textContent = list.length + (list.length === 1 ? ' project' : ' projects') + ((cat !== 'all' || fInst !== 'any' || q) ? ' found' : ' and counting');
       empty.style.display = list.length ? 'none' : 'block';
+      $('#resetFilters').hidden = !(q || cat !== 'all' || fInst !== 'any' || sort !== 'def');
       if (ALL && history.replaceState) history.replaceState(null, '', location.pathname + qs());
       requestAnimationFrame(markCuts);
       more.hidden = ALL || list.length <= shown;
@@ -687,7 +694,10 @@
       more.textContent = 'View all ' + list.length + ((cat !== 'all' || fInst !== 'any' || q) ? ' results' : ' projects');
     }
     function reset() { shown = PER; render(); }
-    function setCat(id) { cat = id; $$('#chips .chip').forEach(function (c) { c.classList.toggle('on', c.dataset.cat === id); }); reset(); }
+    function setCat(id) { cat = id; $('#chips .chip').forEach(function (c) { var selected = c.dataset.cat === id; c.classList.toggle('on', selected); c.setAttribute('aria-pressed', String(selected)); }); reset(); }
+    function clearFilters() { query = ''; sort = 'def'; fInst = 'any'; $('#q').value = ''; $('#sort').value = sort; $('#fInst').value = fInst; setCat('all'); }
+    $('#resetFilters').addEventListener('click', clearFilters);
+    $('#emptyReset').addEventListener('click', clearFilters);
 
     $$('#chips .chip').forEach(function (c) { c.addEventListener('click', function () { setCat(c.dataset.cat); }); });
     $('#q').addEventListener('input', function () { query = this.value; reset(); });
@@ -1081,10 +1091,11 @@
     });
 
     if (ALL) {
-      var P = new URLSearchParams(location.search), pq = P.get('q'), pc = P.get('cat'), ps = P.get('sort');
+      var P = new URLSearchParams(location.search), pq = P.get('q'), pc = P.get('cat'), ps = P.get('sort'), pi = P.get('inst');
       if (pq) { query = pq; $('#q').value = pq; }
-      if (ps) $$('#sort option').forEach(function (o) { if (o.value === ps) { sort = ps; $('#sort').value = ps; } });
-      if (pc) $$('#chips .chip').forEach(function (c) { if (c.dataset.cat === pc) { cat = pc; $$('#chips .chip').forEach(function (x) { x.classList.toggle('on', x === c); }); } });
+      if (pi === 'yes' || pi === 'no') { fInst = pi; $('#fInst').value = pi; }
+      if (ps) $('#sort option').forEach(function (o) { if (o.value === ps) { sort = ps; $('#sort').value = ps; } });
+      if (pc) $('#chips .chip').forEach(function (c) { if (c.dataset.cat === pc) setCat(pc); });
     }
     render();
   })();
