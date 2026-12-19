@@ -67,11 +67,12 @@
   }
   function showPopular() {
     if (!input || !popularBox || input.value.trim() || document.activeElement !== input) return;
-    if (!popularRequest) popularRequest = fetch('/api/drive/search/popular')
+    if (!popularRequest) popularRequest = fetch('/api/drive/search/popular', {cache:'no-store'})
       .then(function(r){if(!r.ok)throw Error();return r.json();})
       .catch(function(){popularRequest=null;return {items:[]};});
     popularRequest.then(function(data){
-      var items=data.items||[];
+      var items=data.source === 'named-projects-v1' && Array.isArray(data.items)
+        ? data.items.filter(function(item){return item && typeof item.id==='string' && typeof item.name==='string' && item.name.trim();}) : [];
       if (!items.length || input.value.trim() || document.activeElement !== input) return;
       popularBox.replaceChildren(); popularActive = -1;
       var heading=document.createElement('div'); heading.className='sg0';
