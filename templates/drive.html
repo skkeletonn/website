@@ -704,6 +704,10 @@
     $('#q').addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && window.drivePopularSearch) window.drivePopularSearch.record(this.value);
     });
+    grid.addEventListener('click', function(e) {
+      var link=e.target.closest('.tn a, .art'), tile=link && link.closest('.tile');
+      if (tile && query.trim() && window.drivePopularSearch) window.drivePopularSearch.record('', tile.dataset.id);
+    });
     $('#sort').addEventListener('change', function () { sort = this.value; reset(); });
     $('#fInst').addEventListener('change', function () { fInst = this.value; reset(); });
     fetch('/api/drive/sizes', { headers: { 'Accept': 'application/json' } })

@@ -44,11 +44,11 @@ def _connect():
         raise
 
 
-def record(raw, catalog):
-    """Count only phrases present in the public project catalog."""
+def record(title):
+    """Count a canonical project title supplied by the catalog."""
     global _last_cleanup
-    term = normalize(raw)
-    if not 2 <= len(term) <= 80 or not any(term in name for name in catalog):
+    term = normalize(title)
+    if not 1 <= len(term) <= 500:
         return
     with _lock:
         conn = None
@@ -76,8 +76,8 @@ def record(raw, catalog):
                 conn.close()
 
 
-def popular():
-    """Return up to eight phrases from the last 30 days, cached for five minutes."""
+def popular(titles):
+    """Return matching canonical titles from the last 30 days, cached for five minutes."""
     global _cache
     with _lock:
         now = time.time()
@@ -87,15 +87,15 @@ def popular():
         try:
             conn = _connect()
             if conn is None:
-                terms = [term for term, _ in _memory.most_common(8)]
+                terms = [term for term, _ in _memory.most_common() if term in titles][:8]
             else:
                 with conn:
                     with conn.cursor() as cur:
                         cur.execute("""
                             SELECT term FROM drive_search_counts
-                            WHERE day >= CURRENT_DATE - 29
+                            WHERE day >= CURRENT_DATE - 29 AND term = ANY(%s)
                             GROUP BY term ORDER BY SUM(hits) DESC, term LIMIT 8
-                        """)
+                        """, (titles,))
                         terms = [row[0] for row in cur.fetchall()]
         except Exception as exc:
             log.warning("Popular Drive searches unavailable: %s", exc)

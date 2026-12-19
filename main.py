@@ -2174,23 +2174,36 @@ def drive_search_suggestions():
 @lru_cache(maxsize=2)
 def _drive_search_catalog(bucket):
     flps = process_flp_data(flps_data, flp_store.get_overrides())
-    return tuple(
-        drive_search.normalize(value)
-        for flp in flps
-        for value in [flp.get("display_name"), flp.get("filename"), *(flp.get("alt_titles") or [])]
-        if value
-    )
+    return tuple({
+        "id": flp["id"],
+        "name": flp["display_name"],
+        "aliases": tuple(flp.get("alt_titles") or ()),
+        "cover": flp.get("cover") or "",
+    } for flp in flps if flp.get("display_name"))
 
 
 @app.route('/api/drive/search/popular')
 def drive_popular_searches():
-    return jsonify(items=drive_search.popular())
+    catalog = _drive_search_catalog(int(time.time() // 300))
+    by_title = {drive_search.normalize(item["name"]): item for item in catalog}
+    ranked = [by_title[title] for title in drive_search.popular(list(by_title)) if title in by_title]
+    items = ranked if ranked else catalog
+    return jsonify(popular=bool(ranked), items=[
+        {"id": item["id"], "name": item["name"]} for item in items[:8]
+    ])
 
 
 @app.route('/api/drive/search/record', methods=['POST'])
 def drive_record_search():
-    q = request.form.get('q', '')
-    drive_search.record(q, _drive_search_catalog(int(time.time() // 300)))
+    catalog = _drive_search_catalog(int(time.time() // 300))
+    project_id = request.form.get('id', '')
+    query = drive_search.normalize(request.form.get('q', ''))
+    item = next((item for item in catalog if item["id"] == project_id), None) if project_id else None
+    if not item and query:
+        item = next((item for item in catalog if query == drive_search.normalize(item["name"])
+                     or any(query == drive_search.normalize(a) for a in item["aliases"])), None)
+    if item:
+        drive_search.record(item["name"])
     return '', 204
 
 

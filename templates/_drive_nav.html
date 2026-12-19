@@ -47,31 +47,41 @@
   var $=function(s,r){return(r||document).querySelector(s);}, $$=function(s,r){return[].slice.call((r||document).querySelectorAll(s));};
   var nav=$('#gnav'); if(nav) window.addEventListener('scroll',function(){nav.classList.toggle('s',window.scrollY>8);},{passive:true});
   var form=$('.drive-nav-search'), input=form&&$('input',form);
-  // Popular terms are fetched on focus, never on every keystroke.
-  var popularBox = form && $('#nsug', form), popularItems = null, popularRequest = null, popularActive = -1;
+  // Count selected catalog titles and exact title searches.
+  var popularBox = form && $('#nsug', form), popularRequest = null, popularActive = -1;
   var lastRecorded = '', lastRecordedAt = 0;
-  function recordSearch(q) {
-    q = (q || '').trim();
-    if (!q || (q === lastRecorded && Date.now() - lastRecordedAt < 1000)) return;
-    lastRecorded = q; lastRecordedAt = Date.now();
-    var body = new URLSearchParams({q:q});
+  function recordSearch(q, id) {
+    q = (q || '').trim(); id = id || '';
+    var key = id || q;
+    if (!key || (key === lastRecorded && Date.now() - lastRecordedAt < 1000)) return;
+    lastRecorded = key; lastRecordedAt = Date.now();
+    var body = new URLSearchParams({q:q, id:id});
     if (navigator.sendBeacon && navigator.sendBeacon('/api/drive/search/record', body)) return;
     fetch('/api/drive/search/record', {method:'POST', body:body, keepalive:true}).catch(function(){});
+  }
+  function projectId(link) {
+    if (!link) return '';
+    if (link.dataset.popularId) return link.dataset.popularId;
+    var match = new URL(link.href, location.href).pathname.match(/^\/drive\/([^/]+)$/);
+    return match && match[1] !== 'all' ? decodeURIComponent(match[1]) : '';
   }
   function showPopular() {
     if (!input || !popularBox || input.value.trim() || document.activeElement !== input) return;
     if (!popularRequest) popularRequest = fetch('/api/drive/search/popular')
       .then(function(r){if(!r.ok)throw Error();return r.json();})
-      .then(function(j){popularItems=j.items||[];return popularItems;})
-      .catch(function(){popularRequest=null;return [];});
-    popularRequest.then(function(items){
+      .catch(function(){popularRequest=null;return {items:[]};});
+    popularRequest.then(function(data){
+      var items=data.items||[];
       if (!items.length || input.value.trim() || document.activeElement !== input) return;
       popularBox.replaceChildren(); popularActive = -1;
-      var heading=document.createElement('div'); heading.className='sg0'; heading.textContent='Popular searches'; popularBox.appendChild(heading);
-      items.forEach(function(term,i){
+      var heading=document.createElement('div'); heading.className='sg0';
+      heading.textContent=data.popular?'Popular titles':'Project titles'; popularBox.appendChild(heading);
+      items.forEach(function(item,i){
         var link=document.createElement('a'); link.className='sg'; link.id='drive-popular-'+i;
-        link.href='/drive/all?q='+encodeURIComponent(term); link.setAttribute('role','option');
-        link.dataset.popularTerm=term; link.textContent=term; popularBox.appendChild(link);
+        link.href='/drive/'+encodeURIComponent(item.id); link.setAttribute('role','option');
+        link.dataset.popularId=item.id;
+        var label=document.createElement('span'); label.className='sgn'; label.textContent=item.name;
+        link.appendChild(label); popularBox.appendChild(link);
       });
       popularBox.hidden=false; input.setAttribute('aria-expanded','true');
     });
@@ -81,7 +91,7 @@
     input.addEventListener('focus', showPopular);
     input.addEventListener('keydown', function(e){
       if (!input.value.trim() && !popularBox.hidden) {
-        var links=$('[data-popular-term]', popularBox);
+        var links=$$('[data-popular-id]', popularBox);
         if (links.length && (e.key==='ArrowDown' || e.key==='ArrowUp')) {
           e.preventDefault(); e.stopImmediatePropagation();
           popularActive=popularActive < 0 ? (e.key==='ArrowDown'?0:links.length-1) : (popularActive+(e.key==='ArrowDown'?1:-1)+links.length)%links.length;
@@ -90,14 +100,14 @@
         }
         if (e.key==='Enter' && links[popularActive]) {
           e.preventDefault(); e.stopImmediatePropagation();
-          recordSearch(links[popularActive].dataset.popularTerm); location.href=links[popularActive].href; return;
+          recordSearch('',links[popularActive].dataset.popularId); location.href=links[popularActive].href; return;
         }
       }
-      if (e.key==='Enter' && input.value.trim()) recordSearch(input.value);
+      if (e.key==='Enter' && input.value.trim()) recordSearch(input.value,projectId($('.sg.on',popularBox)));
     }, true);
     form.addEventListener('click', function(e){
       var link=e.target.closest('a');
-      if (link && popularBox.contains(link)) recordSearch(link.dataset.popularTerm || input.value);
+      if (link && popularBox.contains(link)) recordSearch(input.value,projectId(link));
     }, true);
     form.addEventListener('submit', function(){recordSearch(input.value);});
   } if(input) input.addEventListener('keydown',function(e){if(e.key==='/'&&document.activeElement!==input){e.preventDefault();input.focus();}});
