@@ -383,8 +383,8 @@
             Your browser does not support audio playback.
           </audio>
           <div class="audio-fallback" hidden>
-            <span data-audio-message>Audio could not be played.</span> <a href="{{ vf.url }}" target="_blank" rel="noopener">Open source audio</a> or ask the owner to replace the file.
-            {% if vf.url.startswith('https://github.com/') %}
+            <span data-audio-message>Audio could not be played.</span> <a data-audio-source-link href="{{ vf.url }}" target="_blank" rel="noopener">Open source audio</a> or ask the owner to replace the file.
+            {% if vf.url.startswith('https://github.com/') or vf.url.startswith('/drive/media/vocals/') %}
             <button type="button" class="audio-retry" data-github-audio>Retry direct playback</button>
             {% endif %}
             <details class="audio-diagnostics"><summary>Playback details</summary><pre data-audio-diagnostics></pre></details>
@@ -687,6 +687,7 @@
         var retry=fallback && fallback.querySelector('[data-github-audio]');
         var message=fallback && fallback.querySelector('[data-audio-message]');
         var details=fallback && fallback.querySelector('[data-audio-diagnostics]');
+        var sourceLink=fallback && fallback.querySelector('[data-audio-source-link]');
         var notes=[], attempted=false, loading=false;
         function note(text) {
           notes.push(text);
@@ -709,18 +710,22 @@
           attempted=true; loading=true; retry.disabled=true;
           fallback.hidden=false;
           if (message) message.textContent='Resolving a direct GitHub audio link…';
-          var query=new URLSearchParams({url:source.src});
+          var query=new URLSearchParams({url:source.getAttribute('src')});
           fetch('/api/drive/audio/asset?'+query.toString(), {cache:'no-store'})
             .then(function(r) {
               return r.json().catch(function(){return {};}).then(function(data) {
                 if (!r.ok) {
                   note('GitHub link lookup returned HTTP '+r.status+(data.error ? ': '+data.error : '.'));
-                  throw Error('lookup');
+                  var lookupError=Error('lookup');
+                  lookupError.displayMessage=data.error || 'Could not resolve the audio link.';
+                  lookupError.missing=!!data.missing;
+                  throw lookupError;
                 }
                 return data;
               });
             }).then(function(asset) {
               if (!asset.direct_url) { note('The server did not return a direct media URL.'); throw Error('lookup'); }
+              if (sourceLink && asset.source_url) { sourceLink.href=asset.source_url; sourceLink.hidden=false; }
               note('Direct media link resolved. The browser will load audio from GitHub.');
               loading=false; retry.disabled=false;
               audio.src=asset.direct_url; audio.load();
@@ -731,7 +736,8 @@
               });
             }).catch(function(error) {
               if (error.message !== 'lookup') note('Link lookup failed: '+(error.name || 'network error')+'.');
-              if (message) message.textContent='Direct link lookup failed. Open the source audio instead.';
+              if (message) message.textContent=error.displayMessage || 'Direct link lookup failed.';
+              if (sourceLink && error.missing) sourceLink.hidden=true;
               loading=false; retry.disabled=false;
             });
         }

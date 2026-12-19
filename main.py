@@ -3367,9 +3367,40 @@ def _drive_release_asset_index(tag, time_bucket):
     """Cache public release metadata. Audio bytes never pass through this endpoint."""
     url = f"https://api.github.com/repos/{GITHUB_REPO_FULL}/releases/tags/{requests.utils.quote(tag, safe='')}"
     response = requests.get(url, headers={"Accept": "application/vnd.github+json"}, timeout=10)
+    if response.status_code == 404:
+        return {}
     response.raise_for_status()
     return {asset["name"]: (asset["id"], asset.get("size", 0))
             for asset in response.json().get("assets", []) if "name" in asset and "id" in asset}
+
+
+@lru_cache(maxsize=4)
+def _drive_audio_release_tags(time_bucket):
+    """List numbered audio releases without downloading any audio."""
+    url = f"https://api.github.com/repos/{GITHUB_REPO_FULL}/git/matching-refs/tags/flp-audio-"
+    response = requests.get(url, headers={"Accept": "application/vnd.github+json"}, timeout=10)
+    response.raise_for_status()
+    tags = []
+    for ref in response.json():
+        match = re.fullmatch(r"refs/tags/(flp-audio-\d{3,})", ref.get("ref", ""))
+        if match:
+            tags.append(match.group(1))
+    return tuple(sorted(set(tags)))
+
+
+@lru_cache(maxsize=256)
+def _drive_find_release_asset(tag, filename, time_bucket):
+    """Find the exact filename in its release, including older misplaced links."""
+    asset = _drive_release_asset_index(tag, time_bucket).get(filename)
+    if asset:
+        return tag, asset
+    for candidate in _drive_audio_release_tags(time_bucket):
+        if candidate == tag:
+            continue
+        asset = _drive_release_asset_index(candidate, time_bucket).get(filename)
+        if asset:
+            return candidate, asset
+    return tag, None
 
 
 @lru_cache(maxsize=256)
@@ -3392,7 +3423,20 @@ def _drive_direct_audio_url(tag, filename, time_bucket):
 
 @app.route('/api/drive/audio/asset')
 def drive_audio_asset():
-    source = urlparse(request.args.get("url", ""))
+    raw_source = request.args.get("url", "")
+    source = urlparse(raw_source)
+    # The player normally receives a local media URL backed by a stored release URL.
+    if not source.scheme and not source.netloc:
+        local_parts = [unquote(part) for part in source.path.strip("/").split("/")]
+        if (len(local_parts) != 5 or local_parts[:3] != ["drive", "media", "vocals"]
+                or any(secure_filename(part) != part for part in local_parts[3:])):
+            return jsonify(error="Unknown local audio source."), 400
+        flp_id, filename = local_parts[3:]
+        rec = flp_store.get_audio_file("vocals", flp_id, filename)
+        if not rec:
+            return jsonify(error="This audio entry is no longer available.", missing=True), 404
+        stored_name, mimetype, github_url = rec
+        source = urlparse(github_url or _github_audio_url("vocals", flp_id, filename) or "")
     parts = [unquote(part) for part in source.path.strip("/").split("/")]
     if (source.scheme != "https" or source.hostname != "github.com" or len(parts) != 6
             or not GITHUB_REPO_FULL or "/".join(parts[:2]).casefold() != GITHUB_REPO_FULL.casefold()
@@ -3402,13 +3446,16 @@ def drive_audio_asset():
     if tag != GITHUB_RELEASE_TAG and not re.fullmatch(r"flp-audio-\d{3,}", tag):
         return jsonify(error="Unknown audio release."), 400
     try:
-        assets = _drive_release_asset_index(tag, int(time.time() // 21600))
-        asset = assets.get(filename)
-        if not asset or not 0 < asset[1] <= 50 * 1024 * 1024:
-            return jsonify(error="Audio asset unavailable or too large for browser loading."), 404
+        tag, asset = _drive_find_release_asset(tag, filename, int(time.time() // 21600))
+        if not asset:
+            return jsonify(error="This exact audio file is missing from the GitHub releases.", missing=True), 404
+        if not 0 < asset[1] <= 50 * 1024 * 1024:
+            return jsonify(error="This audio file is unavailable or too large for browser loading."), 413
         direct_url = _drive_direct_audio_url(tag, filename, int(time.time() // 90))
+        source_url = (f"https://github.com/{GITHUB_REPO_FULL}/releases/download/"
+                      f"{requests.utils.quote(tag, safe='')}/{requests.utils.quote(filename, safe='')}")
         response = jsonify(url=f"https://api.github.com/repos/{GITHUB_REPO_FULL}/releases/assets/{asset[0]}",
-                           direct_url=direct_url, size=asset[1])
+                           direct_url=direct_url, source_url=source_url, size=asset[1])
         response.headers["Cache-Control"] = "no-store"
         return response
     except ValueError as exc:
