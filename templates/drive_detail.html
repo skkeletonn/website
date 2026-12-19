@@ -219,6 +219,8 @@
     .vocal-item h3{font-size:15px;margin-bottom:8px}
     .audio-fallback{font-size:14px;color:var(--sec);margin-top:8px}
     .audio-fallback a{color:var(--link);text-decoration:underline}
+    .local-audio-picker{display:block;margin-top:10px;font-weight:600;color:var(--text)}
+    .local-audio-picker input{display:block;max-width:100%;margin-top:5px;font-size:13px}
     .audio-panel audio,.audio-panel iframe{width:100%;max-width:100%}
     .audio-panel iframe{height:120px;border:0}
     .audio-panel .instrumental-download{display:inline-block;margin-top:8px}
@@ -377,7 +379,13 @@
             <source src="{{ vf.url }}" type="{{ audio_type or '' }}">
             Your browser does not support audio playback.
           </audio>
-          <p class="audio-fallback" hidden><span data-audio-message>Audio could not be played.</span> <a href="{{ vf.url }}" target="_blank" rel="noopener">Open source audio</a> or ask the owner to replace the file.</p>
+          <div class="audio-fallback" hidden>
+            <span data-audio-message>Audio could not be played.</span> <a href="{{ vf.url }}" target="_blank" rel="noopener">Open source audio</a> or ask the owner to replace the file.
+            <label class="local-audio-picker">Play a downloaded copy
+              <input type="file" accept="audio/*,.wav,.flac,.m4a,.ogg,.mp3" data-local-audio>
+            </label>
+            <span>Local playback stays on this device.</span>
+          </div>
           {% if vf.url.startswith('/drive/media/vocals/') %}<a class="instrumental-download" href="{{ vf.url }}" download="{{ vf.filename }}">Download vocals</a>{% endif %}
           {% endif %}
         </div>
@@ -684,7 +692,23 @@
         audio.addEventListener('error', failed);
         var source = audio.querySelector('source');
         if (source) source.addEventListener('error', failed);
-        audio.addEventListener('loadedmetadata', function(){ if (audio.duration === 0) failed(); });
+        var picker = fallback && fallback.querySelector('[data-local-audio]'), localUrl = '';
+        if (picker) picker.addEventListener('change', function() {
+          if (!picker.files.length) return;
+          if (localUrl) URL.revokeObjectURL(localUrl);
+          localUrl = URL.createObjectURL(picker.files[0]);
+          audio.src = localUrl; audio.load();
+          var playing = audio.play();
+          if (playing && playing.catch) playing.catch(function(){});
+        });
+        window.addEventListener('pagehide', function(){ if (localUrl) URL.revokeObjectURL(localUrl); });
+        audio.addEventListener('loadedmetadata', function(){
+          if (audio.duration === 0) failed();
+          else if (localUrl && fallback) {
+            var message = fallback.querySelector('[data-audio-message]');
+            if (message) message.textContent = 'Playing a local copy.';
+          }
+        });
       });
 
       // Audio tabs stop playback in the panel being hidden.
