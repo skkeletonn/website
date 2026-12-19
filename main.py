@@ -2176,17 +2176,17 @@ def _drive_search_catalog(bucket):
     flps = process_flp_data(flps_data, flp_store.get_overrides())
     return tuple({
         "id": flp["id"],
-        "name": flp["display_name"],
+        "name": flp["name"].strip(),
         "aliases": tuple(flp.get("alt_titles") or ()),
         "cover": flp.get("cover") or "",
-    } for flp in flps if flp.get("display_name"))
+    } for flp in flps if (flp.get("name") or "").strip())
 
 
 @app.route('/api/drive/search/popular')
 def drive_popular_searches():
     catalog = _drive_search_catalog(int(time.time() // 300))
-    by_title = {drive_search.normalize(item["name"]): item for item in catalog}
-    ranked = [by_title[title] for title in drive_search.popular(list(by_title)) if title in by_title]
+    by_id = {item["id"]: item for item in catalog}
+    ranked = [by_id[project_id] for project_id in drive_search.popular() if project_id in by_id]
     items = ranked if ranked else catalog
     return jsonify(popular=bool(ranked), items=[
         {"id": item["id"], "name": item["name"]} for item in items[:8]
@@ -2203,7 +2203,7 @@ def drive_record_search():
         item = next((item for item in catalog if query == drive_search.normalize(item["name"])
                      or any(query == drive_search.normalize(a) for a in item["aliases"])), None)
     if item:
-        drive_search.record(item["name"])
+        drive_search.record(item["id"])
     return '', 204
 
 
@@ -3336,8 +3336,11 @@ def _upload_audio_to_github(slot, flp_id, filename, src):
         logger.error(f"GitHub audio: upload skipped, empty data for {slot}/{flp_id}/{filename}")
         return None
     logger.info(f"GitHub audio: uploading {slot}/{flp_id}/{filename} ({file_size} bytes) to {release_tag}")
+    audio_types = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".ogg": "audio/ogg",
+                   ".m4a": "audio/mp4", ".flac": "audio/flac"}
+    audio_type = audio_types.get(os.path.splitext(filename)[1].lower(), "application/octet-stream")
     upload_headers = {"Authorization": f"Bearer {GITHUB_TOKEN}",
-                      "Content-Type": "application/octet-stream",
+                      "Content-Type": audio_type,
                       "Content-Length": str(file_size)}
     upload_url = (f"https://uploads.github.com/repos/{GITHUB_REPO_FULL}/releases/"
                   f"{release_id}/assets?name={requests.utils.quote(asset_name, safe='')}")
