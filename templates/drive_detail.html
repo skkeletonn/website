@@ -264,6 +264,7 @@
   {% include '_drive_nav.html' %}
   <main class="track-detail">
     <header class="track-hero" id="detailPost">
+      {% if flp.cover %}<img class="track-hero-backdrop" src="{{ flp.cover }}" alt="" aria-hidden="true">{% endif %}
       <div class="track-hero-inner">
         {% if flp.cover %}
         <div class="track-art preview">
@@ -274,7 +275,6 @@
         <div class="track-headline">
         <p class="page-kicker">WIFISKELETON DRIVE <span> / </span> FL STUDIO PROJECT</p>
         <h1 class="post-title{% if flp.display_name|length > 72 %} long-title{% endif %}" title="{{ flp.display_name }}">{{ flp.display_name }}</h1>
-        {% if flp.display_name|length > 72 %}<details class="full-track-title"><summary>Show full title</summary><p>{{ flp.display_name }}</p></details>{% endif %}
         <div class="post-meta">
           <span class="fn">{{ flp.filename }}</span>
           <span class="dot"></span>
