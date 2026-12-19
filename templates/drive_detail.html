@@ -201,9 +201,6 @@
       .field-label{width:auto}
     }
       {% include '_drive_theme.css' %}
-    .track-jumps{display:flex;flex-wrap:wrap;gap:8px;padding:14px 0}
-    .track-jumps a{padding:6px 12px;border:1px solid var(--line);border-radius:999px;font-size:14px;color:var(--link)}
-    .track-jumps a:hover{background:var(--gray)}
     #track-about,#instrumental,#lyrics,#suggestions,#comments{scroll-margin-top:85px}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important;transition-delay:0s!important}}
     /* Keep the existing artwork and backdrop while allowing long titles to grow. */
@@ -216,10 +213,12 @@
     .detail-default-art .default-art-title,.detail-default-art .fn{overflow-wrap:anywhere}
     .audio-switch{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}
     .audio-switch button{border:1px solid var(--line);border-radius:99px;padding:8px 16px;font-size:14px;font-weight:600;color:var(--text)}
-    .audio-switch button[aria-selected="true"]{background:var(--btn);border-color:var(--btn);color:white}
+    .audio-switch button[aria-selected="true"]{background:#c7f36b;border-color:#c7f36b;color:#17210d}
     .audio-panel[hidden]{display:none}
     .vocal-item{margin:12px 0;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
     .vocal-item h3{font-size:15px;margin-bottom:8px}
+    .audio-fallback{font-size:14px;color:var(--sec);margin-top:8px}
+    .audio-fallback a{color:var(--link);text-decoration:underline}
     .audio-panel audio,.audio-panel iframe{width:100%;max-width:100%}
     .audio-panel iframe{height:120px;border:0}
     .audio-panel .instrumental-download{display:inline-block;margin-top:8px}
@@ -284,9 +283,6 @@
     </div></div>
 
     <div class="track-detail-content">
-    <nav class="track-jumps" aria-label="Track sections">
-      <a href="#track-about">About</a><a href="#instrumental">Instrumental</a><a href="#lyrics">Lyrics</a><a href="#suggestions">Suggestions</a><a href="#comments">Comments</a>
-    </nav>
     {% if is_owner %}
     <div class="strip" style="margin-top:18px"><svg class="i" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg><span>Owner tools — your edits go live instantly.</span></div>
     {% elif user %}
@@ -376,7 +372,8 @@
           {% if 'soundcloud.com' in vf.url %}
           <iframe title="Vocals SoundCloud player" data-audio-src="https://w.soundcloud.com/player/?url={{ vf.url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true" allow="autoplay"></iframe>
           {% else %}
-          <audio controls preload="none" src="{{ vf.url }}">Your browser does not support audio playback.</audio>
+          <audio controls preload="none" data-vocal-audio src="{{ vf.url }}">Your browser does not support audio playback.</audio>
+          <p class="audio-fallback" hidden>Audio could not be played. <a href="{{ vf.url }}" target="_blank" rel="noopener">Open source audio</a> or ask the owner to replace the file.</p>
           {% if vf.url.startswith('/drive/media/vocals/') %}<a class="instrumental-download" href="{{ vf.url }}" download="{{ vf.filename }}">Download vocals</a>{% endif %}
           {% endif %}
         </div>
@@ -668,6 +665,13 @@
           .then(function(j){if(!j.ok)throw Error(j.error||'Upload failed.');$('#ed-vocals').value=j.url;$('#ed-vocals-filename').value=j.filename||'';hint.textContent='Uploaded. Save the update to attach it.';toast('Vocals uploaded.');})
           .catch(function(e){hint.textContent=e.message||'Upload failed. Try again.';toast(hint.textContent,true);})
           .then(function(){vUpload.disabled=false;});
+      });
+
+      document.querySelectorAll('[data-vocal-audio]').forEach(function(audio) {
+        var message = audio.nextElementSibling;
+        function checkAudio() { if (message) message.hidden = !(audio.error || audio.duration === 0); }
+        audio.addEventListener('error', checkAudio);
+        audio.addEventListener('loadedmetadata', checkAudio);
       });
 
       // Audio tabs stop playback in the panel being hidden.
