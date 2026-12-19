@@ -701,6 +701,9 @@
 
     $$('#chips .chip').forEach(function (c) { c.addEventListener('click', function () { setCat(c.dataset.cat); }); });
     $('#q').addEventListener('input', function () { query = this.value; reset(); });
+    $('#q').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && window.drivePopularSearch) window.drivePopularSearch.record(this.value);
+    });
     $('#sort').addEventListener('change', function () { sort = this.value; reset(); });
     $('#fInst').addEventListener('change', function () { fInst = this.value; reset(); });
     fetch('/api/drive/sizes', { headers: { 'Accept': 'application/json' } })
@@ -734,7 +737,7 @@
     function closeSug() { nsug.hidden = true; nq.setAttribute('aria-expanded', 'false'); nq.removeAttribute('aria-activedescendant'); act = -1; }
     function drawSug() {
       var raw = nq.value.trim(), q = raw.toLowerCase();
-      if (!q) { closeSug(); return; }
+      if (!q) { closeSug(); if (window.drivePopularSearch) window.drivePopularSearch.show(); return; }
       if (!idx) buildIdx();
       var all = suggest(raw), h = '';
       cur = all.slice(0, 6); act = -1;

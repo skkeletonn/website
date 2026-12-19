@@ -42,6 +42,7 @@ except ImportError:
     FLP_DRIVE_FOLDER_IDS = {}
 from drive_ranks import DRIVE_RANKS, rank_info
 import flp_store
+import drive_search
 import moderation
 import avatar_tools
 import sys as _sys, os as _os
@@ -2168,6 +2169,29 @@ def drive_search_suggestions():
     return jsonify(items=[{"id": item["id"], "name": item["display_name"],
                           "file": item["filename"], "cover": item.get("cover") or ""}
                          for _, item in ranked[:7]])
+
+
+@lru_cache(maxsize=2)
+def _drive_search_catalog(bucket):
+    flps = process_flp_data(flps_data, flp_store.get_overrides())
+    return tuple(
+        drive_search.normalize(value)
+        for flp in flps
+        for value in [flp.get("display_name"), flp.get("filename"), *(flp.get("alt_titles") or [])]
+        if value
+    )
+
+
+@app.route('/api/drive/search/popular')
+def drive_popular_searches():
+    return jsonify(items=drive_search.popular())
+
+
+@app.route('/api/drive/search/record', methods=['POST'])
+def drive_record_search():
+    q = request.form.get('q', '')
+    drive_search.record(q, _drive_search_catalog(int(time.time() // 300)))
+    return '', 204
 
 
 @app.route('/drive/u/<username>')

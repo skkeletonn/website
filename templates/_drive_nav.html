@@ -46,14 +46,68 @@
   if ('scrollRestoration' in history) history.scrollRestoration = 'auto';
   var $=function(s,r){return(r||document).querySelector(s);}, $$=function(s,r){return[].slice.call((r||document).querySelectorAll(s));};
   var nav=$('#gnav'); if(nav) window.addEventListener('scroll',function(){nav.classList.toggle('s',window.scrollY>8);},{passive:true});
-  var form=$('.drive-nav-search'), input=form&&$('input',form); if(input) input.addEventListener('keydown',function(e){if(e.key==='/'&&document.activeElement!==input){e.preventDefault();input.focus();}});
+  var form=$('.drive-nav-search'), input=form&&$('input',form);
+  // Popular terms are fetched on focus, never on every keystroke.
+  var popularBox = form && $('#nsug', form), popularItems = null, popularRequest = null, popularActive = -1;
+  var lastRecorded = '', lastRecordedAt = 0;
+  function recordSearch(q) {
+    q = (q || '').trim();
+    if (!q || (q === lastRecorded && Date.now() - lastRecordedAt < 1000)) return;
+    lastRecorded = q; lastRecordedAt = Date.now();
+    var body = new URLSearchParams({q:q});
+    if (navigator.sendBeacon && navigator.sendBeacon('/api/drive/search/record', body)) return;
+    fetch('/api/drive/search/record', {method:'POST', body:body, keepalive:true}).catch(function(){});
+  }
+  function showPopular() {
+    if (!input || !popularBox || input.value.trim() || document.activeElement !== input) return;
+    if (!popularRequest) popularRequest = fetch('/api/drive/search/popular')
+      .then(function(r){if(!r.ok)throw Error();return r.json();})
+      .then(function(j){popularItems=j.items||[];return popularItems;})
+      .catch(function(){popularRequest=null;return [];});
+    popularRequest.then(function(items){
+      if (!items.length || input.value.trim() || document.activeElement !== input) return;
+      popularBox.replaceChildren(); popularActive = -1;
+      var heading=document.createElement('div'); heading.className='sg0'; heading.textContent='Popular searches'; popularBox.appendChild(heading);
+      items.forEach(function(term,i){
+        var link=document.createElement('a'); link.className='sg'; link.id='drive-popular-'+i;
+        link.href='/drive/all?q='+encodeURIComponent(term); link.setAttribute('role','option');
+        link.dataset.popularTerm=term; link.textContent=term; popularBox.appendChild(link);
+      });
+      popularBox.hidden=false; input.setAttribute('aria-expanded','true');
+    });
+  }
+  window.drivePopularSearch = {show:showPopular, record:recordSearch};
+  if (input && popularBox) {
+    input.addEventListener('focus', showPopular);
+    input.addEventListener('keydown', function(e){
+      if (!input.value.trim() && !popularBox.hidden) {
+        var links=$('[data-popular-term]', popularBox);
+        if (links.length && (e.key==='ArrowDown' || e.key==='ArrowUp')) {
+          e.preventDefault(); e.stopImmediatePropagation();
+          popularActive=popularActive < 0 ? (e.key==='ArrowDown'?0:links.length-1) : (popularActive+(e.key==='ArrowDown'?1:-1)+links.length)%links.length;
+          links.forEach(function(a,i){a.classList.toggle('on',i===popularActive);});
+          input.setAttribute('aria-activedescendant',links[popularActive].id); return;
+        }
+        if (e.key==='Enter' && links[popularActive]) {
+          e.preventDefault(); e.stopImmediatePropagation();
+          recordSearch(links[popularActive].dataset.popularTerm); location.href=links[popularActive].href; return;
+        }
+      }
+      if (e.key==='Enter' && input.value.trim()) recordSearch(input.value);
+    }, true);
+    form.addEventListener('click', function(e){
+      var link=e.target.closest('a');
+      if (link && popularBox.contains(link)) recordSearch(link.dataset.popularTerm || input.value);
+    }, true);
+    form.addEventListener('submit', function(){recordSearch(input.value);});
+  } if(input) input.addEventListener('keydown',function(e){if(e.key==='/'&&document.activeElement!==input){e.preventDefault();input.focus();}});
   var isListing={{ 'true' if _nav_main else 'false' }};
   if(input&&!isListing){
     var box=$('#nsug'), timer=0, serial=0, items=[], active=-1;
     function esc(s){var d=document.createElement('div');d.textContent=s==null?'':s;return d.innerHTML;}
     function closeSug(){if(!box)return;box.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');active=-1;}
     function activate(n){active=n;$$('.sg',box).forEach(function(el,i){el.classList.toggle('on',i===n);if(i===n){el.scrollIntoView({block:'nearest'});input.setAttribute('aria-activedescendant',el.id);}});}
-    function draw(){var q=input.value.trim(), request=++serial;if(!q){closeSug();return;}fetch('/api/drive/search?q='+encodeURIComponent(q),{headers:{'Accept':'application/json'}}).then(function(r){if(!r.ok)throw Error();return r.json();}).then(function(j){if(request!==serial||!box)return;items=j.items||[];active=-1;box.replaceChildren();if(!items.length){var empty=document.createElement('div');empty.className='sg0';empty.textContent='No matches for “'+q+'”';box.appendChild(empty);}items.forEach(function(it,i){var a=document.createElement('a');a.className='sg';a.id='dsg'+i;a.href='/drive/'+encodeURIComponent(it.id);a.setAttribute('role','option');var thumb=document.createElement('span');thumb.className='th';if(it.cover){var img=document.createElement('img');img.src=it.cover;img.alt='';img.onerror=function(){this.remove();};thumb.appendChild(img);}else{thumb.classList.add('sg-placeholder');thumb.textContent=(it.name||'?').slice(0,1).toUpperCase();}var text=document.createElement('span');text.className='sgt';var name=document.createElement('span');name.className='sgn';name.textContent=it.name;var file=document.createElement('span');file.className='sgm';file.textContent=it.file;text.append(name,file);a.append(thumb,text);box.appendChild(a);});if(items.length){var more=document.createElement('a');more.className='sga';more.href='/drive/all?q='+encodeURIComponent(q);more.textContent='See all results for “'+q+'”';box.appendChild(more);}box.hidden=false;input.setAttribute('aria-expanded','true');}).catch(function(){if(request===serial)closeSug();});}
+    function draw(){var q=input.value.trim(), request=++serial;if(!q){closeSug();showPopular();return;}fetch('/api/drive/search?q='+encodeURIComponent(q),{headers:{'Accept':'application/json'}}).then(function(r){if(!r.ok)throw Error();return r.json();}).then(function(j){if(request!==serial||!box)return;items=j.items||[];active=-1;box.replaceChildren();if(!items.length){var empty=document.createElement('div');empty.className='sg0';empty.textContent='No matches for “'+q+'”';box.appendChild(empty);}items.forEach(function(it,i){var a=document.createElement('a');a.className='sg';a.id='dsg'+i;a.href='/drive/'+encodeURIComponent(it.id);a.setAttribute('role','option');var thumb=document.createElement('span');thumb.className='th';if(it.cover){var img=document.createElement('img');img.src=it.cover;img.alt='';img.onerror=function(){this.remove();};thumb.appendChild(img);}else{thumb.classList.add('sg-placeholder');thumb.textContent=(it.name||'?').slice(0,1).toUpperCase();}var text=document.createElement('span');text.className='sgt';var name=document.createElement('span');name.className='sgn';name.textContent=it.name;var file=document.createElement('span');file.className='sgm';file.textContent=it.file;text.append(name,file);a.append(thumb,text);box.appendChild(a);});if(items.length){var more=document.createElement('a');more.className='sga';more.href='/drive/all?q='+encodeURIComponent(q);more.textContent='See all results for “'+q+'”';box.appendChild(more);}box.hidden=false;input.setAttribute('aria-expanded','true');}).catch(function(){if(request===serial)closeSug();});}
     input.addEventListener('input',function(){clearTimeout(timer);timer=setTimeout(draw,120);});
     input.addEventListener('focus',function(){if(input.value.trim())draw();});
     input.addEventListener('keydown',function(e){var n=items.length&&!box.hidden?items.length:0;if(e.key==='ArrowDown'&&n){e.preventDefault();activate((active+1)%n);}else if(e.key==='ArrowUp'&&n){e.preventDefault();activate((active-1+n)%n);}else if(e.key==='Enter'){e.preventDefault();if(active>-1&&items[active])location.href='/drive/'+encodeURIComponent(items[active].id);else if(input.value.trim())location.href='/drive/all?q='+encodeURIComponent(input.value.trim());}else if(e.key==='Escape')closeSug();else if(e.key==='Tab')closeSug();});
