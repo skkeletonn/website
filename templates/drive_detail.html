@@ -264,14 +264,15 @@
   {% include '_drive_nav.html' %}
   <main class="track-detail">
     <header class="track-hero" id="detailPost">
-      {% if flp.cover %}<img class="track-hero-backdrop" src="{{ flp.cover }}" alt="" aria-hidden="true">{% endif %}
+      {% if flp.cover %}<img class="track-hero-backdrop" src="{{ flp.cover }}" alt="" aria-hidden="true" loading="eager">{% endif %}
       <div class="track-hero-inner">
-        {% if flp.cover %}
         <div class="track-art preview">
-          <img id="detailCoverImage" src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">
+          {% if flp.cover %}<img id="detailCoverImage" src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">{% endif %}
+          <div class="detail-default-art" id="detailDefaultArt" data-seed="{{ flp.id }}"{% if flp.cover %} hidden{% endif %}>
+            <div class="preview-ph"><div class="lbl">FL STUDIO PROJECT</div><div class="default-art-title">{{ flp.display_name }}</div><div class="fn">{{ flp.filename }}</div></div>
+          </div>
           {% if flp.soundcloud %}<button class="cover-play" type="button" id="coverPlay" aria-label="Play the linked SoundCloud track"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play track</span></button><div class="cover-player" id="coverPlayer" hidden></div>{% endif %}
         </div>
-        {% endif %}
         <div class="track-headline">
         <p class="page-kicker">WIFISKELETON DRIVE <span> / </span> FL STUDIO PROJECT</p>
         <h1 class="post-title{% if flp.display_name|length > 72 %} long-title{% endif %}" title="{{ flp.display_name }}">{{ flp.display_name }}</h1>
@@ -570,12 +571,53 @@
           .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Server error.' }; }); });
       }
 
-      // Hide unavailable covers so the headline can use the full width.
+      // Reuse the project artwork when available and generate a cover otherwise.
       var coverImage = $('#detailCoverImage');
-      if (coverImage) coverImage.addEventListener('error', function () {
-        var art = coverImage.closest('.track-art');
-        if (art) art.hidden = true;
-      });
+      var fallbackArt = $('#detailDefaultArt');
+      var hero = $('#detailPost');
+      if (fallbackArt && hero) {
+        var hash = 2166136261;
+        var seedText = fallbackArt.dataset.seed || '';
+        for (var n = 0; n < seedText.length; n++) {
+          hash ^= seedText.charCodeAt(n);
+          hash = Math.imul(hash, 16777619);
+        }
+        var hues = [262, 280, 312, 340, 10, 28, 205, 175];
+        var hue = hues[(hash >>> 0) % hues.length];
+        fallbackArt.style.setProperty('--art-h', hue);
+        var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', 'gen');
+        svg.setAttribute('viewBox', '0 0 100 100');
+        svg.setAttribute('aria-hidden', 'true');
+        for (var row = 0; row < 7; row++) {
+          for (var col = 0; col < 5; col++) {
+            hash = (Math.imul(hash, 1664525) + 1013904223) | 0;
+            if ((hash >>> 0) % 3 === 0) continue;
+            var rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            rect.setAttribute('x', col * 20 + 2);
+            rect.setAttribute('y', row * 14 + 5);
+            rect.setAttribute('width', 9 + ((hash >>> 8) % 9));
+            rect.setAttribute('height', 8);
+            rect.setAttribute('rx', 4);
+            rect.setAttribute('fill', 'white');
+            rect.setAttribute('opacity', '.75');
+            svg.appendChild(rect);
+          }
+        }
+        fallbackArt.insertBefore(svg, fallbackArt.firstChild);
+        hero.style.setProperty('--art-h', hue);
+        hero.style.setProperty('--cover-color', 'hsl(' + hue + ' 70% 38%)');
+        if (coverImage) {
+          function showFallback() {
+            coverImage.hidden = true;
+            fallbackArt.hidden = false;
+            var backdrop = hero.querySelector('.track-hero-backdrop');
+            if (backdrop) backdrop.hidden = true;
+          }
+          coverImage.addEventListener('error', showFallback);
+          if (coverImage.complete && !coverImage.naturalWidth) showFallback();
+        }
+      }
 
       var nav = $('#gnav');
       window.addEventListener('scroll', function () { if (nav) nav.classList.toggle('s', scrollY > 8); }, { passive: true });
