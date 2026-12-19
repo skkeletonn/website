@@ -15,7 +15,7 @@ import requests
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from markupsafe import Markup
-from utils import inject_meta_tags, server_pinger
+from utils import inject_meta_tags as _inject_meta_tags, server_pinger
 from functools import wraps, lru_cache
 from flask import Flask, request, jsonify, send_file, redirect, send_from_directory, make_response, render_template, session, Response
 from datetime import datetime, timedelta
@@ -47,7 +47,6 @@ import avatar_tools
 import sys as _sys, os as _os
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'templates'))
 from projects_data import projects, project_categories, process_projects_data, get_spotlight_projects
-from utils import inject_meta_tags
 from key_system import KeySystemManager
 from verification_timer import VerificationTimer
 from analytics_db import log_execution as log_execution_to_db, get_analytics as get_analytics_from_db
@@ -80,6 +79,32 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
+
+# Public names used by the shared templates and social previews.
+_SITE_BRANDS = {
+    "vadrifts.onrender.com": "Vadrifts",
+    "valorium.onrender.com": "Valorium",
+    "vastral.onrender.com": "Vastral",
+}
+
+
+def _site_brand():
+    host = request.host.partition(":")[0].lower()
+    return _SITE_BRANDS.get(host, "Vadrifts")
+
+
+@app.context_processor
+def site_brand_context():
+    return {"site_brand": _site_brand()}
+
+
+def inject_meta_tags(html_content, meta_tags):
+    host = request.host.partition(":")[0].lower()
+    if host in _SITE_BRANDS:
+        meta_tags = meta_tags.replace("Vadrifts", _site_brand()).replace(
+            "https://vadrifts.onrender.com", f"https://{host}")
+    return _inject_meta_tags(html_content, meta_tags)
+
 # Render proxies traffic to the container over HTTP and marks the real
 # scheme/host with X-Forwarded-* headers. Trust those so request.host_url
 # (used to build Google OAuth callback URLs) resolves to https:// —
@@ -2717,24 +2742,29 @@ def _proxy_drive_download(file_id, filename, log_label):
     return Response(generate(), status=200, headers=resp_headers)
 
 
+def _github_project_download(flp_id):
+    """Redirect to the published project ZIP without streaming through Render."""
+    repo = GITHUB_REPO_FULL or "skkeletonn/vadrifts-releases"
+    tag = requests.utils.quote(GITHUB_RELEASE_TAG, safe="")
+    asset = requests.utils.quote(f"{flp_id}.zip", safe="")
+    return redirect(f"https://github.com/{repo}/releases/download/{tag}/{asset}")
+
+
 @app.route('/drive/download/<flp_id>')
 def drive_download(flp_id):
-    """Download a single FLP via the shared Drive proxy."""
+    """Download the published ZIP for one project."""
     flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
     if not flp:
         return jsonify({"error": "FLP not found."}), 404
-    file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
-    # Individual FLPs are FL Studio project files (.flp), not zip archives.
-    # Serving them as .zip made browsers/unzip tools reject the download as
-    # invalid. The full-drive bundle (download-full) is the actual zip.
-    filename = (flp.get("filename") or "flp") + ".flp"
-    return _proxy_drive_download(file_id, filename, flp_id)
+    return _github_project_download(flp_id)
 
 
 @app.route('/drive/download-full')
 def drive_download_full():
-    """Download the entire Drive as one zip (the full-drive bundle)."""
-    return _proxy_drive_download(FLP_DRIVE_FILE_ID, "wifiskeleton drive.zip", "full-drive")
+    """Open the full bundle on Google Drive without transferring it through Render."""
+    url = (os.environ.get("FULL_DRIVE_URL") or
+           "https://drive.google.com/file/d/1LmcVLoOQ_b-VuhPcU7vt_avWbi5-h_P7/view")
+    return redirect(url)
 
 
 def _drive_api(path, params=None):
@@ -3042,82 +3072,11 @@ def _build_folder_zip_bg(flp_id, folder_id, file_id, base_name, zip_name):
 
 
 def _download_folder_zip(flp_id):
-    """Download the whole FLP folder (flp + backups + audio) as one zip.
-
-    Returns the cached zip if it's already built (instant). Otherwise
-    triggers a background build and returns 202 - the user retries (or
-    the page polls) until the zip is ready, then it streams instantly.
-    """
+    """Download the published ZIP for this project's folder."""
     flp = get_flp_by_id(flps_data, flp_id, flp_store.get_overrides(), flp_store.get_drive_file_ids())
     if not flp:
         return jsonify({"error": "FLP not found."}), 404
-    file_id = flp.get("drive_id") or FLP_DRIVE_FILE_ID
-    base_name = flp.get("filename") or flp_id
-    zip_name = f"{base_name}.zip"
-
-    # GitHub Releases backend: if configured, redirect to the pre-built zip
-    # on GitHub's CDN. Instant, no Drive, no build, no Render disk.
-    if GITHUB_REPO_FULL:
-        # Assets are uploaded as {flp_id}.zip by build_github_releases.py.
-        asset_url = (
-            f"https://github.com/{GITHUB_REPO_FULL}"
-            f"/releases/download/{GITHUB_RELEASE_TAG}/{flp_id}.zip"
-        )
-        return redirect(asset_url)
-
-    if not DRIVE_API_KEY:
-        filename = (flp.get("filename") or "flp") + ".flp"
-        return _proxy_drive_download(file_id, filename, flp_id)
-
-    folder_id = FLP_DRIVE_FOLDER_IDS.get(flp_id)
-    if not folder_id:
-        filename = (flp.get("filename") or "flp") + ".flp"
-        return _proxy_drive_download(file_id, filename, flp_id)
-
-    with _folder_zip_lock:
-        entry = _folder_zip_cache.get(flp_id)
-        # Expire stale builds
-        if entry and entry["status"] == "ready" and time.time() - entry.get("built_at", 0) > _FOLDER_ZIP_TTL:
-            try:
-                import os as _os
-                _os.unlink(entry["path"])
-            except Exception:
-                pass
-            entry = None
-            _folder_zip_cache[flp_id] = None
-
-    # Zip is ready - stream it instantly.
-    if entry and entry["status"] == "ready":
-        resp = send_file(
-            entry["path"],
-            mimetype="application/zip",
-            as_attachment=True,
-            download_name=zip_name,
-            conditional=True,
-        )
-        return resp
-
-    # Not built yet - start the build in the background and tell the user.
-    if not entry or entry["status"] == "failed":
-        with _folder_zip_lock:
-            _folder_zip_cache[flp_id] = {"status": "building"}
-        threading.Thread(
-            target=_build_folder_zip_bg,
-            args=(flp_id, folder_id, file_id, base_name, zip_name),
-            daemon=True,
-        ).start()
-        return jsonify({
-            "ok": False,
-            "status": "building",
-            "message": "Folder is being packaged. Retry in a few seconds to download.",
-        }), 202
-
-    # Already building.
-    return jsonify({
-        "ok": False,
-        "status": "building",
-        "message": "Folder is still being packaged. Retry in a few seconds to download.",
-    }), 202
+    return _github_project_download(flp_id)
 
 
 @app.route('/drive/download-folder/<flp_id>')
@@ -5181,8 +5140,9 @@ if __name__ == '__main__':
     # Auto-sync vocals from Google Drive into durable storage. Runs in a
     # background thread so it never blocks the server; skips FLPs that already
     # have vocals (one-time per FLP since the data is durable). Gated by
-    # SYNC_VOCALS_FROM_DRIVE (default on) and only when Postgres is available.
-    if flp_store._pg_available and os.environ.get("SYNC_VOCALS_FROM_DRIVE", "1") != "0":
+    # SYNC_VOCALS_FROM_DRIVE=1 and only when Postgres is available. Bulk
+    # downloads stay off during ordinary restarts and deploys.
+    if flp_store._pg_available and os.environ.get("SYNC_VOCALS_FROM_DRIVE", "0") == "1":
         def _sync_vocals():
             try:
                 _sync_vocals_from_drive()
