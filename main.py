@@ -2122,6 +2122,18 @@ def _render_drive(all_page=False):
         return jsonify({"error": "Drive not found"}), 404
 
 
+@app.route('/drive/download-name-list')
+def drive_download_name_list():
+    flps = process_flp_data(flps_data, flp_store.get_overrides(), flp_store.get_drive_file_ids())
+    lines = ["INCOMPLETE — names may change as the catalog is updated.", ""]
+    for flp in sorted(flps, key=lambda item: (item.get("filename") or "").casefold()):
+        name = flp.get("name") or "[unnamed]"
+        lines.append(f"{flp.get('filename') or flp['id']} - {name}")
+    response = Response("\n".join(lines) + "\n", mimetype="text/plain; charset=utf-8")
+    response.headers["Content-Disposition"] = 'attachment; filename="wifiskeleton-flp-names-INCOMPLETE.txt"'
+    return response
+
+
 @app.route('/drive')
 def drive_page():
     return _render_drive()
