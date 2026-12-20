@@ -265,6 +265,15 @@ if psycopg2 and DATABASE_URL:
         except Exception as e:
             logger.error(f"Drive store: vocals table migration FAILED: {e}")
             _conn.rollback()
+        _cur.execute("""
+            CREATE TABLE IF NOT EXISTS drive_vocal_names (
+                flp_id TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                original_name TEXT NOT NULL,
+                source TEXT NOT NULL,
+                PRIMARY KEY (flp_id, filename)
+            )
+        """)
         _conn.commit()
         _cur.close()
         _conn.close()
@@ -1205,6 +1214,74 @@ def get_audio_file(slot, flp_id, filename=None):
             return None
         mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
         return name, mime, None
+
+
+
+def get_vocal_names(flp_id):
+    """Return original display names keyed by the stored audio filename."""
+    if _pg_available:
+        try:
+            with _lock:
+                conn = _get_conn()
+                try:
+                    cur = conn.cursor()
+                    cur.execute("SELECT filename, original_name, source FROM drive_vocal_names WHERE flp_id = %s", (flp_id,))
+                    result = {row[0]: {"name": row[1], "source": row[2]} for row in cur.fetchall()}
+                    cur.close()
+                    return result
+                finally:
+                    _put_conn(conn)
+        except Exception as exc:
+            logger.warning("Could not read vocal names: %s", exc)
+            return {}
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", flp_id):
+        return {}
+    path = os.path.join(DATA_DIR, "vocal_names", flp_id + ".json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def set_vocal_name(flp_id, filename, original_name, source="original"):
+    """Save a display name without changing the stored audio or its URL."""
+    name = str(original_name).replace("\\", "/").rsplit("/", 1)[-1]
+    name = "".join(c for c in name if c.isprintable()).strip()[:250]
+    if not name or not re.fullmatch(r"[A-Za-z0-9_-]+", flp_id):
+        return False
+    with _lock:
+        if _pg_available:
+            try:
+                conn = _get_conn()
+                try:
+                    cur = conn.cursor()
+                    cur.execute(
+                        "INSERT INTO drive_vocal_names (flp_id, filename, original_name, source) "
+                        "VALUES (%s, %s, %s, %s) ON CONFLICT (flp_id, filename) DO NOTHING",
+                        (flp_id, filename, name, source))
+                    conn.commit()
+                    cur.close()
+                    return True
+                except Exception:
+                    conn.rollback()
+                    raise
+                finally:
+                    _put_conn(conn)
+            except Exception as exc:
+                logger.warning("Could not save vocal name: %s", exc)
+                return False
+        path = os.path.join(DATA_DIR, "vocal_names", flp_id + ".json")
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            names = get_vocal_names(flp_id)
+            names.setdefault(filename, {"name": name, "source": source})
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(names, f, ensure_ascii=False)
+            return True
+        except OSError as exc:
+            logger.warning("Could not save vocal name: %s", exc)
+            return False
 
 
 def list_audio_files(slot, flp_id):
