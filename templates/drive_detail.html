@@ -372,7 +372,7 @@
       <div class="audio-panel" role="tabpanel" id="vocPanel" aria-labelledby="vocTab" hidden>
         {% for vf in flp.vocals_files %}
         <div class="vocal-item">
-          <h3>{{ vf.filename }}</h3>
+          <h3{% if vf.name_source == 'size-match' %} title="Recovered by matching file size; may need review"{% endif %}>{{ vf.display_name or vf.filename }}</h3>
           {% if 'soundcloud.com' in vf.url %}
           <iframe title="Vocals SoundCloud player" data-audio-src="https://w.soundcloud.com/player/?url={{ vf.url|urlencode }}&color=%23c7f36b&auto_play=false&hide_related=true" allow="autoplay"></iframe>
           {% else %}
