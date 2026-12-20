@@ -2580,12 +2580,12 @@ _pending_logins = {}
 def _drive_public_audio_tags(time_bucket):
     """Find numbered audio releases alongside the original release."""
     tags = {GITHUB_RELEASE_TAG, "flp-zips"}
-    url = f"https://api.github.com/repos/{GITHUB_REPO_FULL}/git/matching-refs/tags/flp-audio-"
+    url = f"https://api.github.com/repos/{GITHUB_REPO_FULL}/git/matching-refs/tags/flp-"
     response = requests.get(url, headers={"Accept": "application/vnd.github+json"}, timeout=10)
     if response.status_code != 404:
         response.raise_for_status()
         for ref in response.json():
-            match = re.fullmatch(r"refs/tags/(flp-audio-\d{3,})", ref.get("ref", ""))
+            match = re.fullmatch(r"refs/tags/((?:flp-audio|flp-preview-mp3)-\d{3,})", ref.get("ref", ""))
             if match:
                 tags.add(match.group(1))
     return tuple(sorted(tags))
@@ -2605,8 +2605,12 @@ def _drive_github_project_vocals(flp_id, time_bucket):
                 continue
             url = (f"https://github.com/{GITHUB_REPO_FULL}/releases/download/"
                    f"{requests.utils.quote(tag, safe='')}/{requests.utils.quote(name, safe='')}")
-            found.setdefault(name, (url, ext, size))
-    return tuple((name, *found[name]) for name in sorted(found, key=str.casefold))
+            # A converted MP3 replaces its matching WAV in the player.
+            stem = os.path.splitext(name)[0].casefold()
+            previous = found.get(stem)
+            if previous is None or (ext == ".mp3" and previous[2] != ".mp3"):
+                found[stem] = (name, url, ext, size)
+    return tuple(sorted(found.values(), key=lambda item: item[0].casefold()))
 
 
 @app.route('/drive/<flp_id>')
@@ -3426,12 +3430,12 @@ def _drive_release_asset_index(tag, time_bucket):
 @lru_cache(maxsize=4)
 def _drive_audio_release_tags(time_bucket):
     """List numbered audio releases without downloading any audio."""
-    url = f"https://api.github.com/repos/{GITHUB_REPO_FULL}/git/matching-refs/tags/flp-audio-"
+    url = f"https://api.github.com/repos/{GITHUB_REPO_FULL}/git/matching-refs/tags/flp-"
     response = requests.get(url, headers={"Accept": "application/vnd.github+json"}, timeout=10)
     response.raise_for_status()
     tags = []
     for ref in response.json():
-        match = re.fullmatch(r"refs/tags/(flp-audio-\d{3,})", ref.get("ref", ""))
+        match = re.fullmatch(r"refs/tags/((?:flp-audio|flp-preview-mp3)-\d{3,})", ref.get("ref", ""))
         if match:
             tags.append(match.group(1))
     return tuple(sorted(set(tags)))
@@ -3492,7 +3496,7 @@ def drive_audio_asset():
             or parts[2:4] != ["releases", "download"]):
         return jsonify(error="This source is not a configured GitHub release."), 400
     tag, filename = parts[4:]
-    if tag != GITHUB_RELEASE_TAG and not re.fullmatch(r"flp-audio-\d{3,}", tag):
+    if tag != GITHUB_RELEASE_TAG and not re.fullmatch(r"(?:flp-audio|flp-preview-mp3)-\d{3,}", tag):
         return jsonify(error="Unknown audio release."), 400
     try:
         tag, asset = _drive_find_release_asset(tag, filename, int(time.time() // 21600))
