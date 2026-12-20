@@ -2620,10 +2620,16 @@ def drive_detail_page(flp_id):
     # Build the vocals-files map for this FLP so the vocals tab can show
     # every vocal stem (multi-vocals support), not just the first one.
     vocals_map = None
+    vfiles, vocal_names = [], {}
     if flp_id in {f.get("id") for f in flps_data}:
         vfiles = flp_store.list_audio_files("vocals", flp_id)
+        vocal_names = flp_store.get_vocal_names(flp_id)
         if vfiles:
-            vocals_map = {flp_id: vfiles}
+            vocals_map = {flp_id: [
+                dict(v, display_name=(vocal_names.get(v["filename"]) or {}).get("name"),
+                     name_source=(vocal_names.get(v["filename"]) or {}).get("source"))
+                for v in vfiles
+            ]}
     flp = get_flp_by_id(flps_data, flp_id, overrides, drive_ids, vocals_map)
     if not flp:
         return jsonify({"error": "FLP not found"}), 404
@@ -2631,10 +2637,18 @@ def drive_detail_page(flp_id):
         try:
             assets = _drive_github_project_vocals(flp_id, int(time.time() // 21600))
             if assets:
-                github_vocals = [
-                    {"filename": f"Vocals {i}{ext}", "url": url, "size": size, "mimetype": ""}
-                    for i, (_, url, ext, size) in enumerate(assets, 1)
-                ]
+                names_by_stem = {
+                    os.path.splitext(v["filename"])[0].casefold(): vocal_names[v["filename"]]
+                    for v in vfiles if v["filename"] in vocal_names
+                }
+                github_vocals = []
+                for i, (asset_name, url, ext, size) in enumerate(assets, 1):
+                    stored = asset_name[len(f"vocals_{flp_id}_"):]
+                    label = names_by_stem.get(os.path.splitext(stored)[0].casefold()) or {}
+                    github_vocals.append({
+                        "filename": f"Vocals {i}{ext}", "url": url, "size": size, "mimetype": "",
+                        "display_name": label.get("name"), "name_source": label.get("source"),
+                    })
                 # Keep separately supplied previews such as SoundCloud links.
                 release_prefix = f"https://github.com/{GITHUB_REPO_FULL}/releases/download/"
                 extras = [v for v in flp["vocals_files"]
@@ -2897,7 +2911,7 @@ def _find_parent_folder(file_id):
     return parents[0] if parents else None
 
 
-def _enumerate_folder(folder_id, base_path=""):
+def _enumerate_folder(folder_id, base_path="", include_size=False):
     """Recursively list all files in a folder with their zip-relative paths.
 
     Returns list of (relative_path, file_id). Skips subfolders themselves
@@ -2912,12 +2926,14 @@ def _enumerate_folder(folder_id, base_path=""):
             "supportsAllDrives": "true",
             "includeItemsFromAllDrives": "true",
             "pageSize": "1000",
-            "fields": "nextPageToken,files(id,name,mimeType)",
+            "fields": "nextPageToken,files(id,name,mimeType,size)" if include_size else "nextPageToken,files(id,name,mimeType)",
         }
         if token:
             params["pageToken"] = token
         data = _drive_api("files", params)
         if not data:
+            if include_size:
+                raise RuntimeError("Drive folder metadata could not be read completely.")
             break
         for f in data.get("files", []):
             if not isinstance(f, dict):
@@ -2925,7 +2941,9 @@ def _enumerate_folder(folder_id, base_path=""):
             name = f.get("name") or ""
             rel = f"{base_path}/{name}" if base_path else name
             if f.get("mimeType") == "application/vnd.google-apps.folder":
-                items.extend(_enumerate_folder(f["id"], rel))
+                items.extend(_enumerate_folder(f["id"], rel, include_size))
+            elif include_size:
+                items.append((rel, f["id"], int(f.get("size") or 0)))
             else:
                 items.append((rel, f["id"]))
         token = data.get("nextPageToken")
@@ -2982,6 +3000,49 @@ def _download_one_file(sess, rel_path, fid, tmpdir, idx):
             break
     logger.warning(f"Drive folder-zip: skipped {rel_path} after retries: {last_err}")
     return rel_path, None
+
+
+
+def _recover_vocal_names():
+    """Match legacy names using unique file sizes within each Drive folder."""
+    if not DRIVE_API_KEY:
+        logger.warning("Vocal name recovery skipped: Drive API key unavailable")
+        return
+    matched = 0
+    for flp_id, folder_id in FLP_DRIVE_FOLDER_IDS.items():
+        try:
+            files = flp_store.list_audio_files("vocals", flp_id)
+            names = flp_store.get_vocal_names(flp_id)
+            candidates = [v for v in files if re.fullmatch(r"[0-9a-f]{32}\.[A-Za-z0-9]+", v.get("filename", ""))]
+            if not any(v["filename"] not in names for v in candidates):
+                continue
+            items = _enumerate_folder(folder_id, include_size=True)
+            audio = [item for item in items if os.path.splitext(item[0])[1].lower() in _DRIVE_AUDIO_EXTENSIONS]
+            preferred = [item for item in audio if item[0].lower().startswith("audio/")]
+            audio = preferred or audio
+            drive_sizes, stored_sizes = defaultdict(list), defaultdict(list)
+            for rel, _, size in audio:
+                if size > 0:
+                    drive_sizes[(size, os.path.splitext(rel)[1].lower())].append(os.path.basename(rel))
+            for v in files:
+                if v.get("size", 0) > 0:
+                    stored_sizes[(v["size"], os.path.splitext(v["filename"])[1].lower())].append(v)
+            for v in candidates:
+                filename = v["filename"]
+                if filename in names:
+                    continue
+                expected = f"vocals_{flp_id}_{filename}"
+                if not (v.get("url") or "").split("?")[0].endswith("/" + expected):
+                    continue
+                key = (v.get("size", 0), os.path.splitext(filename)[1].lower())
+                if len(drive_sizes[key]) == 1 and len(stored_sizes[key]) == 1:
+                    if flp_store.set_vocal_name(flp_id, filename, drive_sizes[key][0], "size-match"):
+                        matched += 1
+        except Exception as exc:
+            logger.warning("Vocal name recovery skipped %s: %s", flp_id, exc)
+        finally:
+            time.sleep(0.4)
+    logger.info("Vocal name recovery finished: %s unique size matches", matched)
 
 
 def _sync_vocals_from_drive(force=False):
@@ -3060,6 +3121,7 @@ def _sync_vocals_from_drive(force=False):
                         logger.warning(f"Drive vocals sync: DB read-only, pausing 15s for {flp_id}")
                         time.sleep(15)
                     continue
+                flp_store.set_vocal_name(flp_id, stored_name, original_name)
                 # Use the GitHub URL as the primary vocals_url so the media
                 # route redirects there (no Render bandwidth). Fall back to
                 # the local media URL if GitHub upload didn't happen.
@@ -3284,6 +3346,8 @@ def _drive_audio_upload(slot):
         except OSError:
             pass
         return jsonify({"ok": False, "error": "Could not store that audio file."}), 500
+    if slot == "vocals":
+        flp_store.set_vocal_name(safe_id, filename, upload.filename or original_name)
     try:
         os.unlink(tmp_path)
     except OSError:
@@ -5346,6 +5410,10 @@ if __name__ == '__main__':
             except Exception as e:
                 logger.warning(f"Drive vocals sync crashed: {e}")
         threading.Thread(target=_sync_vocals, daemon=True).start()
+
+    # Optional metadata-only recovery. Disable after reviewing the results.
+    if flp_store._pg_available and os.environ.get("RECOVER_VOCAL_NAMES", "0") == "1":
+        threading.Thread(target=_recover_vocal_names, daemon=True).start()
 
     # On Render, the previous instance can still be holding the assigned port
     # when the new one starts (deploy race). Werkzeug swallows the bind error,
