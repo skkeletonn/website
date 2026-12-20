@@ -242,15 +242,6 @@ if psycopg2 and DATABASE_URL:
                 created_at TIMESTAMP NOT NULL
             )
         """)
-        _cur.execute("""
-            CREATE TABLE IF NOT EXISTS drive_vocal_names (
-                flp_id TEXT NOT NULL,
-                filename TEXT NOT NULL,
-                original_name TEXT NOT NULL,
-                source TEXT NOT NULL,
-                PRIMARY KEY (flp_id, filename)
-            )
-        """)
         # Migration for existing DBs: the old table used flp_id as PK (one row
         # per FLP). Add an id column with a proper sequence, drop the old PK,
         # re-key on id, and index flp_id so multiple vocal stems per FLP are
@@ -274,6 +265,15 @@ if psycopg2 and DATABASE_URL:
         except Exception as e:
             logger.error(f"Drive store: vocals table migration FAILED: {e}")
             _conn.rollback()
+        _cur.execute("""
+            CREATE TABLE IF NOT EXISTS drive_vocal_names (
+                flp_id TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                original_name TEXT NOT NULL,
+                source TEXT NOT NULL,
+                PRIMARY KEY (flp_id, filename)
+            )
+        """)
         _conn.commit()
         _cur.close()
         _conn.close()
