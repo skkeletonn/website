@@ -318,7 +318,16 @@
             <input type="text" id="ed-name" maxlength="500" placeholder="Current: {{ flp.display_name }}">
             <label for="ed-alt-titles">Alternate titles</label>
             <textarea id="ed-alt-titles" maxlength="2500" rows="3" placeholder="One alternate title per line"></textarea>
-            <label for="ed-sc">SoundCloud track</label>
+            <div id="titleRows" style="display:grid;gap:6px"></div>
+            <button type="button" class="btn ghost" id="addTitle">Add alternate title</button>
+            <label for="ed-sc-links">Additional SoundCloud tracks</label>
+            <textarea id="ed-sc-links" maxlength="6000" rows="3" placeholder="One SoundCloud URL per line"></textarea>
+            <label for="ed-cover">Cover image URL</label>
+            <input type="url" id="ed-cover" maxlength="500" placeholder="Direct image URL">
+            <label for="ed-cover-search">Find cover art by project title</label>
+            <input type="search" id="ed-cover-search" autocomplete="off" placeholder="Search projects">
+            <div id="ed-cover-results" style="display:flex;flex-wrap:wrap;gap:8px" aria-live="polite"></div>
+            <label for="ed-sc">Primary SoundCloud track</label>
             <input type="text" id="ed-sc" maxlength="500" placeholder="Paste a SoundCloud track URL to capture its cover art">
             <label for="ed-about">About</label>
             <textarea id="ed-about" maxlength="1200" placeholder="Short context about this project…"></textarea>
@@ -331,15 +340,6 @@
             <p class="hint" id="instUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 100 MB.</p>
             <label for="ed-instrumental-filename">Instrumental file name</label>
             <input type="text" id="ed-instrumental-filename" maxlength="300" placeholder="Optional file name">
-            <label for="ed-vocals">Vocals SoundCloud URL</label>
-            <input type="text" id="ed-vocals" maxlength="500" placeholder="https://soundcloud.com/artist/vocals">
-            {% if is_owner %}
-            <label for="vFile">Upload vocal audio</label>
-            <div class="upload-row"><input type="file" id="vFile" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac,.mp3,.wav,.ogg,.m4a,.flac"><button type="button" class="btn ghost" id="vUpload">Upload vocals</button></div>
-            <p class="hint" id="vUploadHint">Choose a vocal audio file to attach to this update.</p>
-            {% endif %}
-            <label for="ed-vocals-filename">Vocals file name</label>
-            <input type="text" id="ed-vocals-filename" maxlength="300" placeholder="Optional file name">
             <div class="actions">
               <button type="button" class="btn primary" id="saveEdits">{{ 'Save updates' if can_direct else 'Submit suggestions' }}</button>
               <button type="button" class="btn ghost" id="clearEdits">Clear fields</button>
@@ -623,6 +623,38 @@
         coverPlayer.replaceChildren(frame, close); coverPlayer.hidden = false; coverPlay.hidden = true;
       });
 
+
+      var addTitle=$('#addTitle'), titleRows=$('#titleRows');
+      if(addTitle) addTitle.addEventListener('click',function(){
+        var field=document.createElement('input');field.type='text';field.maxLength=500;
+        field.placeholder='Alternate title';field.setAttribute('aria-label','Additional alternate title');
+        var row=document.createElement('div'), remove=document.createElement('button');
+        row.style.display='flex';row.style.gap='6px';remove.type='button';remove.textContent='Remove';
+        remove.addEventListener('click',function(){row.remove();});
+        row.append(field,remove);titleRows.appendChild(row);field.focus();
+      });
+      var coverSearch=$('#ed-cover-search'), covers=$('#ed-cover-results'), timer, serial=0;
+      if(coverSearch) coverSearch.addEventListener('input',function(){
+        clearTimeout(timer);var q=this.value.trim(), current=++serial;covers.replaceChildren();
+        if(!q)return;
+        timer=setTimeout(function(){
+          fetch('/api/drive/search?q='+encodeURIComponent(q)).then(function(r){if(!r.ok)throw Error();return r.json();})
+            .then(function(data){
+              if(current!==serial)return;
+              var items=(data.items||[]).filter(function(item){return !!item.cover;});
+              items.forEach(function(item){
+                var button=document.createElement('button'), image=document.createElement('img'), label=document.createElement('span');
+                button.type='button';button.style.cssText='width:94px;color:inherit;border:1px solid #435043;border-radius:8px;padding:4px';
+                image.src=item.cover;image.alt='';image.style.cssText='width:100%;height:68px;object-fit:cover;border-radius:5px';
+                label.textContent=item.name;label.style.cssText='display:block;font-size:11px;overflow-wrap:anywhere';
+                button.append(image,label);button.addEventListener('click',function(){$('#ed-cover').value=item.cover;toast('Cover selected.');});
+                covers.appendChild(button);
+              });
+              if(!items.length)covers.textContent='No matching covers.';
+            }).catch(function(){if(current===serial)covers.textContent='Cover search unavailable.';});
+        },180);
+      });
+
       // combined save
       var saveBtn = $('#saveEdits');
       if (saveBtn) saveBtn.addEventListener('click', function () {
@@ -634,8 +666,10 @@
         if ($('#ed-lyrics').value.trim()) edits.lyrics = $('#ed-lyrics').value.trim();
         if ($('#ed-instrumental').value.trim()) edits.instrumental = $('#ed-instrumental').value.trim();
         if (edits.instrumental && $('#ed-instrumental-filename').value.trim()) edits.instrumental_filename = $('#ed-instrumental-filename').value.trim();
-        if ($('#ed-vocals').value.trim()) edits.vocals = $('#ed-vocals').value.trim();
-        if (edits.vocals && $('#ed-vocals-filename').value.trim()) edits.vocals_filename = $('#ed-vocals-filename').value.trim();
+        if ($('#ed-sc-links').value.trim()) edits.soundcloud_links = $('#ed-sc-links').value.trim();
+        if ($('#ed-cover').value.trim()) edits.cover = $('#ed-cover').value.trim();
+        var titles=Array.from(document.querySelectorAll('#titleRows input')).map(function(el){return el.value.trim();}).filter(Boolean);
+        if(titles.length) edits.alt_titles=[$('#ed-alt-titles').value.trim()].concat(titles).filter(Boolean).join('\n');
         if (!Object.keys(edits).length) { toast('Fill in at least one field.', true); return; }
         saveBtn.disabled = true;
         post('/api/drive/edit', { flp_id: FLP_ID, edits: edits })
@@ -652,8 +686,10 @@
       // clear
       var clearBtn = $('#clearEdits');
       if (clearBtn) clearBtn.addEventListener('click', function () {
-        ['ed-name','ed-alt-titles','ed-sc','ed-about','ed-lyrics','ed-instrumental','ed-instrumental-filename','ed-vocals','ed-vocals-filename'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
-        ['instFile','vFile'].forEach(function(id){var file=$('#'+id);if(file)file.value='';});
+        ['ed-name','ed-alt-titles','ed-sc','ed-sc-links','ed-cover','ed-cover-search','ed-about','ed-lyrics','ed-instrumental','ed-instrumental-filename'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
+        var rows=$('#titleRows'); if(rows) rows.replaceChildren();
+        var covers=$('#ed-cover-results'); if(covers) covers.replaceChildren();
+        ['instFile'].forEach(function(id){var file=$('#'+id);if(file)file.value='';});
       });
 
       var uploadBtn = $('#instUpload');
@@ -667,19 +703,6 @@
           .then(function(j){if(!j.ok)throw Error(j.error||'Upload failed.');$('#ed-instrumental').value=j.url;$('#ed-instrumental-filename').value=j.filename||'';hint.textContent='Uploaded and attached to this update. Submit the form to send it for review.';toast('Instrumental uploaded.');})
           .catch(function(e){hint.textContent=e.message||'Upload failed. Try again.';toast(hint.textContent,true);})
           .then(function(){uploadBtn.disabled=false;});
-      });
-
-      var vUpload = $('#vUpload');
-      if (vUpload) vUpload.addEventListener('click', function () {
-        var file = $('#vFile').files[0], hint = $('#vUploadHint');
-        if (!file) { toast('Choose a vocal audio file first.', true); return; }
-        var body = new FormData(); body.append('flp_id', FLP_ID); body.append('audio', file);
-        vUpload.disabled = true; hint.textContent = 'Uploading vocals…';
-        fetch('/api/drive/vocals/upload', { method: 'POST', body: body })
-          .then(function(r){return r.json();})
-          .then(function(j){if(!j.ok)throw Error(j.error||'Upload failed.');$('#ed-vocals').value=j.url;$('#ed-vocals-filename').value=j.filename||'';hint.textContent='Uploaded. Save the update to attach it.';toast('Vocals uploaded.');})
-          .catch(function(e){hint.textContent=e.message||'Upload failed. Try again.';toast(hint.textContent,true);})
-          .then(function(){vUpload.disabled=false;});
       });
 
       document.querySelectorAll('[data-vocal-audio]').forEach(function(audio) {

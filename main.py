@@ -3375,7 +3375,7 @@ def drive_instrumental_upload():
 
 @app.route('/api/drive/vocals/upload', methods=['POST'])
 def drive_vocals_upload():
-    return _drive_audio_upload("vocals")
+    return jsonify({"ok": False, "error": "Vocals are managed by the archive sync."}), 410
 
 
 def _github_audio_url(slot, flp_id, filename, release_tag=None):
@@ -3663,7 +3663,7 @@ def submit_drive_request():
 
     if not flp_id:
         return jsonify({"ok": False, "error": "Missing FLP."}), 400
-    if kind not in DRIVE_REQUEST_KINDS:
+    if kind not in DRIVE_REQUEST_KINDS or kind == "vocals":
         return jsonify({"ok": False, "error": "Unknown request type."}), 400
     if not value:
         return jsonify({"ok": False, "error": "Add something to the request."}), 400
@@ -3812,8 +3812,7 @@ def submit_drive_edit_batch():
     # Normalise: only keep valid kinds with a non-empty value.
     cleaned = {}
     limits = {"name": 500, "cover": 500, "soundcloud": 500, "soundcloud_links": 6000, "alt_titles": 2500, "about": 1200,
-              "lyrics": 20000, "instrumental": 500, "instrumental_filename": 300,
-              "vocals": 500, "vocals_filename": 300}
+              "lyrics": 20000, "instrumental": 500, "instrumental_filename": 300}
     for kind, limit in limits.items():
         val = (edits.get(kind) or "").strip()
         if val:

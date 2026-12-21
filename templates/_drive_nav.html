@@ -9,7 +9,7 @@
       <a class="nlink{% if _dp.startswith('/drive/all') or (_dp.startswith('/drive/') and _dp not in ['/drive/guidelines', '/drive/admin']) and not _dp.startswith('/drive/u/') %} on{% endif %}" href="/drive/all">Projects</a>
     </div>
     <div class="gr">
-      <form class="nsearch drive-nav-search" id="nsearch" role="search" action="/drive/all" method="get">
+      <form autocomplete="off" class="nsearch drive-nav-search" id="nsearch" role="search" action="/drive/all" method="get">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         <input type="text" name="q" id="nq" value="{{ request.args.get('q','') }}" placeholder="Search for something" aria-label="Search projects" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="nsug" aria-autocomplete="list">
         <kbd>/</kbd>
