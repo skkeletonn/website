@@ -2658,7 +2658,8 @@ def drive_detail_page(flp_id):
                     stored = asset_name[len(f"vocals_{flp_id}_"):]
                     label = names_by_stem.get(os.path.splitext(stored)[0].casefold()) or {}
                     github_vocals.append({
-                        "filename": f"Vocals {i}{ext}", "url": url, "size": size, "mimetype": "",
+                        "filename": f"Vocals {i}{ext}", "stored_filename": stored,
+                        "url": url, "size": size, "mimetype": "",
                         "display_name": label.get("name"), "name_source": label.get("source"),
                     })
                 # Keep separately supplied previews such as SoundCloud links.
@@ -3610,9 +3611,34 @@ def _drive_audio_media(slot, flp_id, filename):
     # naming convention if github_url isn't stored, so old rows still work.
     gh_url = github_url or _github_audio_url(slot, safe_id, safe_name)
     if gh_url and GITHUB_REPO_FULL:
-        # For downloads, append ?download=1 is meaningless on GitHub - the
-        # browser will download the asset. For inline playback, GitHub serves
-        # the file directly. Both work.
+        if request.args.get("download") == "1":
+            # Proxy only explicit downloads so we can preserve the archive's
+            # original filename; GitHub's release asset name is an internal ID.
+            upstream = None
+            try:
+                upstream = requests.get(gh_url, stream=True, timeout=(10, 90))
+                upstream.raise_for_status()
+                def stream_audio():
+                    try:
+                        for chunk in upstream.iter_content(128 * 1024):
+                            if chunk:
+                                yield chunk
+                    finally:
+                        upstream.close()
+                response = Response(stream_audio(), content_type=mimetype or "application/octet-stream")
+                if slot == "vocals":
+                    vocal_name = (flp_store.get_vocal_names(safe_id).get(stored_name) or {}).get("name")
+                else:
+                    vocal_name = None
+                download_name = vocal_name or stored_name
+                response.headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + quote(download_name)
+                response.headers["Cache-Control"] = "private, no-store"
+                return response
+            except requests.RequestException as exc:
+                if upstream is not None:
+                    upstream.close()
+                logger.warning("Drive audio download proxy failed (%s/%s): %s", slot, safe_id, exc)
+                return jsonify({"error": "Could not download this audio right now."}), 502
         return redirect(gh_url)
     # Fallback: no GitHub URL and GITHUB_REPO_FULL not set. This only happens
     # in local-dev (where bytes exist on disk). In production, audio is always
