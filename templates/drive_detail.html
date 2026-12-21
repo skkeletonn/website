@@ -316,10 +316,10 @@
             <p class="edit-intro">Leave a field blank to keep what’s there. Every filled field is included in this one submission.</p>
             <label for="ed-name">Track name</label>
             <input type="text" id="ed-name" maxlength="500" placeholder="Current: {{ flp.display_name }}">
+            <label for="ed-sc">Primary SoundCloud track</label>
+            <input type="text" id="ed-sc" maxlength="500" placeholder="Paste a SoundCloud track URL to capture its cover art">
             <label for="ed-alt-titles">Alternate titles</label>
             <textarea id="ed-alt-titles" maxlength="2500" rows="3" placeholder="One alternate title per line"></textarea>
-            <div id="titleRows" style="display:grid;gap:6px"></div>
-            <button type="button" class="btn ghost" id="addTitle">Add alternate title</button>
             <label for="ed-sc-links">Additional SoundCloud tracks</label>
             <textarea id="ed-sc-links" maxlength="6000" rows="3" placeholder="One SoundCloud URL per line"></textarea>
             <label for="ed-cover">Cover image URL</label>
@@ -327,8 +327,6 @@
             <label for="ed-cover-search">Find cover art by project title</label>
             <input type="search" id="ed-cover-search" autocomplete="off" placeholder="Search projects">
             <div id="ed-cover-results" style="display:flex;flex-wrap:wrap;gap:8px" aria-live="polite"></div>
-            <label for="ed-sc">Primary SoundCloud track</label>
-            <input type="text" id="ed-sc" maxlength="500" placeholder="Paste a SoundCloud track URL to capture its cover art">
             <label for="ed-about">About</label>
             <textarea id="ed-about" maxlength="1200" placeholder="Short context about this project…"></textarea>
             <label for="ed-lyrics">Lyrics</label>
@@ -624,15 +622,6 @@
       });
 
 
-      var addTitle=$('#addTitle'), titleRows=$('#titleRows');
-      if(addTitle) addTitle.addEventListener('click',function(){
-        var field=document.createElement('input');field.type='text';field.maxLength=500;
-        field.placeholder='Alternate title';field.setAttribute('aria-label','Additional alternate title');
-        var row=document.createElement('div'), remove=document.createElement('button');
-        row.style.display='flex';row.style.gap='6px';remove.type='button';remove.textContent='Remove';
-        remove.addEventListener('click',function(){row.remove();});
-        row.append(field,remove);titleRows.appendChild(row);field.focus();
-      });
       var coverSearch=$('#ed-cover-search'), covers=$('#ed-cover-results'), timer, serial=0;
       if(coverSearch) coverSearch.addEventListener('input',function(){
         clearTimeout(timer);var q=this.value.trim(), current=++serial;covers.replaceChildren();
@@ -668,8 +657,6 @@
         if (edits.instrumental && $('#ed-instrumental-filename').value.trim()) edits.instrumental_filename = $('#ed-instrumental-filename').value.trim();
         if ($('#ed-sc-links').value.trim()) edits.soundcloud_links = $('#ed-sc-links').value.trim();
         if ($('#ed-cover').value.trim()) edits.cover = $('#ed-cover').value.trim();
-        var titles=Array.from(document.querySelectorAll('#titleRows input')).map(function(el){return el.value.trim();}).filter(Boolean);
-        if(titles.length) edits.alt_titles=[$('#ed-alt-titles').value.trim()].concat(titles).filter(Boolean).join('\n');
         if (!Object.keys(edits).length) { toast('Fill in at least one field.', true); return; }
         saveBtn.disabled = true;
         post('/api/drive/edit', { flp_id: FLP_ID, edits: edits })
@@ -687,7 +674,6 @@
       var clearBtn = $('#clearEdits');
       if (clearBtn) clearBtn.addEventListener('click', function () {
         ['ed-name','ed-alt-titles','ed-sc','ed-sc-links','ed-cover','ed-cover-search','ed-about','ed-lyrics','ed-instrumental','ed-instrumental-filename'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
-        var rows=$('#titleRows'); if(rows) rows.replaceChildren();
         var covers=$('#ed-cover-results'); if(covers) covers.replaceChildren();
         ['instFile'].forEach(function(id){var file=$('#'+id);if(file)file.value='';});
       });
@@ -1049,5 +1035,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6d5d5344912dd30',t:'MTc5Nzg0NTA1Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6d5d5344912dd30',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
