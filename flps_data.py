@@ -2248,6 +2248,24 @@ def process_flp_data(flps, overrides=None, drive_ids=None, vocals_files=None):
             return []
         alt_titles = _list_value(ov.get("alt_titles"))
         sc_links = _list_value(ov.get("soundcloud_links"))
+        raw_tracks = ov.get("soundcloud_tracks") or []
+        if isinstance(raw_tracks, str):
+            try:
+                raw_tracks = json.loads(raw_tracks)
+            except (ValueError, TypeError):
+                raw_tracks = []
+        soundcloud_tracks = []
+        if isinstance(raw_tracks, list):
+            for track in raw_tracks[:20]:
+                if not isinstance(track, dict):
+                    continue
+                title = str(track.get("title") or "").strip()[:200]
+                url = str(track.get("url") or "").strip()[:500]
+                cover_url = str(track.get("cover") or "").strip()[:500]
+                aliases = _list_value(track.get("aliases"))[:20]
+                if title or url:
+                    soundcloud_tracks.append({"title": title, "url": url,
+                                              "cover": cover_url, "aliases": aliases})
         if sc and sc not in sc_links:
             sc_links.insert(0, sc)
         # Per-project Drive file ID if set; otherwise fall back to the whole zip.
@@ -2273,6 +2291,7 @@ def process_flp_data(flps, overrides=None, drive_ids=None, vocals_files=None):
             "cover": cover,
             "soundcloud": sc,
             "soundcloud_links": sc_links,
+            "soundcloud_tracks": soundcloud_tracks,
             "alt_titles": alt_titles,
             "drive_id": fid,
         })
