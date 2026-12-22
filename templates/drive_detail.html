@@ -215,6 +215,7 @@
     .audio-switch button{border:1px solid var(--line);border-radius:99px;padding:8px 16px;font-size:14px;font-weight:600;color:var(--text)}
     .audio-switch button[aria-selected="true"]{background:#c7f36b;border-color:#c7f36b;color:#17210d}
     .audio-panel[hidden]{display:none}
+    .track-versions{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0 12px}.track-version{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;padding:5px 10px;color:var(--sec);font-size:13px}.track-version.active{border-color:var(--link);color:var(--text)}.track-version small{opacity:.72}
     .vocal-item{margin:12px 0;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
     .vocal-item h3{font-size:15px;margin-bottom:8px}
     .audio-fallback{font-size:14px;color:var(--sec);margin-top:8px}
@@ -238,19 +239,22 @@
 {% include '_drive_report.html' %}
   {% include '_drive_nav.html' %}
   <main class="track-detail">
+    {% set detail_cover = selected_track.cover if selected_track and selected_track.cover else flp.cover %}
+    {% set detail_soundcloud = selected_track.url if selected_track and selected_track.url else flp.soundcloud %}
     <header class="track-hero" id="detailPost" data-palette="/api/drive/palette/{{ flp.id|urlencode }}">
-      {% if flp.cover %}<img class="track-hero-backdrop" src="{{ flp.cover }}" alt="" aria-hidden="true" loading="eager">{% endif %}
+      {% if detail_cover %}<img class="track-hero-backdrop" src="{{ detail_cover }}" alt="" aria-hidden="true" loading="eager">{% endif %}
       <div class="track-hero-inner">
         <div class="track-art preview">
-          {% if flp.cover %}<img id="detailCoverImage" src="{{ flp.cover }}" alt="Cover art for {{ flp.display_name }}">{% endif %}
-          <div class="detail-default-art" id="detailDefaultArt" data-seed="{{ flp.id }}"{% if flp.cover %} hidden{% endif %}>
+          {% if detail_cover %}<img id="detailCoverImage" src="{{ detail_cover }}" alt="Cover art for {{ flp.display_name }}">{% endif %}
+          <div class="detail-default-art" id="detailDefaultArt" data-seed="{{ flp.id }}"{% if detail_cover %} hidden{% endif %}>
             <div class="preview-ph"><div class="lbl">FL STUDIO PROJECT</div><div class="default-art-title">{{ flp.display_name }}</div><div class="fn">{{ flp.filename }}</div></div>
           </div>
-          {% if flp.soundcloud %}<button class="cover-play" type="button" id="coverPlay" aria-label="Play the linked SoundCloud track"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play track</span></button><div class="cover-player" id="coverPlayer" hidden></div>{% endif %}
+          {% if detail_soundcloud %}<button class="cover-play" type="button" id="coverPlay" aria-label="Play the linked SoundCloud track"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play track</span></button><div class="cover-player" id="coverPlayer" hidden></div>{% endif %}
         </div>
         <div class="track-headline">
         <p class="page-kicker">WIFISKELETON DRIVE <span> / </span> FL STUDIO PROJECT</p>
         <h1 class="post-title {% if not flp.name %}cut{% endif %}">{{ flp.display_name }}</h1>
+        {% if flp.soundcloud_tracks %}<div class="track-versions" aria-label="Tracks in this project">{% for track in flp.soundcloud_tracks %}<a class="track-version{% if selected_track and selected_track_index == loop.index0 %} active{% endif %}" href="/drive/{{ flp.id|urlencode }}?track={{ loop.index0 }}">{{ track.title }}{% if track.aliases %}<small>({{ track.aliases|join(' · ') }})</small>{% endif %}</a>{% endfor %}</div>{% endif %}
         <div class="post-meta">
           <span class="fn">{{ flp.filename }}</span>
           <span class="dot"></span>
@@ -320,6 +324,9 @@
             <input type="text" id="ed-sc" maxlength="500" placeholder="Paste a SoundCloud track URL to capture its cover art">
             <label for="ed-alt-titles">Alternate titles</label>
             <textarea id="ed-alt-titles" maxlength="2500" rows="3" placeholder="One alternate title per line"></textarea>
+            <label for="ed-track-versions">Track versions in this FLP</label>
+            <textarea id="ed-track-versions" maxlength="16000" rows="8" placeholder='[{"title":"And fuck ariana grande","url":"https://soundcloud.com/artist/track","cover":"https://.../cover.jpg","aliases":["And fuck cat from victorious"]}]'></textarea>
+            <p class="hint">JSON list: each entry has a title, SoundCloud URL, optional direct cover URL, and optional alternate names. Keep these distinct from FLP-level aliases.</p>
             <label for="ed-sc-links">Additional SoundCloud tracks</label>
             <textarea id="ed-sc-links" maxlength="6000" rows="3" placeholder="One SoundCloud URL per line"></textarea>
             <label for="ed-cover">Cover image URL</label>
@@ -387,6 +394,7 @@
             {% endif %}
             <details class="audio-diagnostics"><summary>Playback details</summary><pre data-audio-diagnostics></pre></details>
           </div>
+          {% if vf.url.startswith('/drive/media/vocals/') %}<a class="instrumental-download" href="{{ vf.url }}" download="{{ vf.filename }}">Download vocals</a>{% endif %}
           {% endif %}
         </div>
         {% else %}
@@ -613,7 +621,7 @@
       var coverPlay = $('#coverPlay'), coverPlayer = $('#coverPlayer');
       if (coverPlay && coverPlayer) coverPlay.addEventListener('click', function () {
         var frame = document.createElement('iframe');
-        frame.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent({{ flp.soundcloud|tojson }}) + '&color=%23c7f36b&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true';
+        frame.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent({{ detail_soundcloud|tojson }}) + '&color=%23c7f36b&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true';
         frame.allow = 'autoplay'; frame.title = 'SoundCloud player for {{ flp.display_name|e }}';
         var close = document.createElement('button'); close.type = 'button'; close.className = 'cover-player-close'; close.setAttribute('aria-label', 'Close player'); close.textContent = '×';
         close.addEventListener('click', function () { coverPlayer.hidden = true; coverPlayer.replaceChildren(); coverPlay.hidden = false; });
@@ -655,6 +663,7 @@
         if ($('#ed-instrumental').value.trim()) edits.instrumental = $('#ed-instrumental').value.trim();
         if (edits.instrumental && $('#ed-instrumental-filename').value.trim()) edits.instrumental_filename = $('#ed-instrumental-filename').value.trim();
         if ($('#ed-sc-links').value.trim()) edits.soundcloud_links = $('#ed-sc-links').value.trim();
+        if ($('#ed-track-versions').value.trim()) edits.soundcloud_tracks = $('#ed-track-versions').value.trim();
         if ($('#ed-cover').value.trim()) edits.cover = $('#ed-cover').value.trim();
         if (!Object.keys(edits).length) { toast('Fill in at least one field.', true); return; }
         saveBtn.disabled = true;
@@ -672,7 +681,7 @@
       // clear
       var clearBtn = $('#clearEdits');
       if (clearBtn) clearBtn.addEventListener('click', function () {
-        ['ed-name','ed-alt-titles','ed-sc','ed-sc-links','ed-cover','ed-cover-search','ed-about','ed-lyrics','ed-instrumental','ed-instrumental-filename'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
+        ['ed-name','ed-alt-titles','ed-sc','ed-sc-links','ed-track-versions','ed-cover','ed-cover-search','ed-about','ed-lyrics','ed-instrumental','ed-instrumental-filename'].forEach(function(id){var field=$('#'+id);if(field)field.value='';});
         var covers=$('#ed-cover-results'); if(covers) covers.replaceChildren();
         ['instFile'].forEach(function(id){var file=$('#'+id);if(file)file.value='';});
       });
@@ -1034,5 +1043,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6e1c6d668c1a398',t:'MTc5Nzk3MDI5Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6e1c6d668c1a398',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6e1cfee8ef9fa58',t:'MTc5Nzk3MDY2OQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6e1cfee8ef9fa58',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
