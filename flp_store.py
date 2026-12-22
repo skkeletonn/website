@@ -117,6 +117,7 @@ if psycopg2 and DATABASE_URL:
                 verified         BOOLEAN,
                 alt_titles       TEXT,
                 soundcloud_links TEXT,
+                soundcloud_tracks TEXT,
                 updated_at       TIMESTAMP NOT NULL
             )
         """)
@@ -156,6 +157,7 @@ if psycopg2 and DATABASE_URL:
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS has_vocals BOOLEAN")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS alt_titles TEXT")
         _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS soundcloud_links TEXT")
+        _cur.execute("ALTER TABLE drive_overrides ADD COLUMN IF NOT EXISTS soundcloud_tracks TEXT")
         _cur.execute("ALTER TABLE drive_requests ADD COLUMN IF NOT EXISTS extra TEXT")
         _cur.execute("""
             CREATE TABLE IF NOT EXISTS drive_notifications (
@@ -989,7 +991,7 @@ def get_overrides():
         try:
             conn = _get_conn()
             cur = conn.cursor()
-            cur.execute("SELECT flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, vocals_url, vocals_filename, has_instrumental, has_vocals, verified, alt_titles, soundcloud_links FROM drive_overrides")
+            cur.execute("SELECT flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, vocals_url, vocals_filename, has_instrumental, has_vocals, verified, alt_titles, soundcloud_links, soundcloud_tracks FROM drive_overrides")
             rows = cur.fetchall()
             cur.close()
             _put_conn(conn)
@@ -1000,7 +1002,7 @@ def get_overrides():
                        "vocals_filename": r[9],
                        "has_instrumental": r[10], "has_vocals": r[11],
                        "verified": r[12], "alt_titles": r[13],
-                       "soundcloud_links": r[14]}
+                       "soundcloud_links": r[14], "soundcloud_tracks": r[15]}
                 for r in rows
             }
             _cache_set("overrides", result)
@@ -1021,8 +1023,8 @@ def save_override(flp_id, data):
                 conn = _get_conn()
                 cur = conn.cursor()
                 cur.execute("""
-                    INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, vocals_url, vocals_filename, has_instrumental, has_vocals, verified, alt_titles, soundcloud_links, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    INSERT INTO drive_overrides (flp_id, name, cover, soundcloud, about, lyrics, instrumental_url, instrumental_filename, vocals_url, vocals_filename, has_instrumental, has_vocals, verified, alt_titles, soundcloud_links, soundcloud_tracks, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (flp_id) DO UPDATE SET
                         name = COALESCE(EXCLUDED.name, drive_overrides.name),
                         cover = COALESCE(EXCLUDED.cover, drive_overrides.cover),
@@ -1038,6 +1040,7 @@ def save_override(flp_id, data):
                         verified = COALESCE(EXCLUDED.verified, drive_overrides.verified),
                         alt_titles = COALESCE(EXCLUDED.alt_titles, drive_overrides.alt_titles),
                         soundcloud_links = COALESCE(EXCLUDED.soundcloud_links, drive_overrides.soundcloud_links),
+                        soundcloud_tracks = COALESCE(EXCLUDED.soundcloud_tracks, drive_overrides.soundcloud_tracks),
                         updated_at = EXCLUDED.updated_at
                 """, (
                     flp_id, data.get("name"), data.get("cover"),
@@ -1047,6 +1050,7 @@ def save_override(flp_id, data):
                     data.get("has_instrumental"), data.get("has_vocals"), data.get("verified"),
                     json.dumps(data.get("alt_titles")) if isinstance(data.get("alt_titles"), list) else data.get("alt_titles"),
                     json.dumps(data.get("soundcloud_links")) if isinstance(data.get("soundcloud_links"), list) else data.get("soundcloud_links"),
+                    json.dumps(data.get("soundcloud_tracks")) if isinstance(data.get("soundcloud_tracks"), (list, dict)) else data.get("soundcloud_tracks"),
                     datetime.utcnow(),
                 ))
                 conn.commit()
@@ -1059,7 +1063,7 @@ def save_override(flp_id, data):
                 return False
         overrides = _json_load("drive_overrides.json", {})
         entry = overrides.setdefault(flp_id, {})
-        for key in ("name", "cover", "soundcloud", "about", "lyrics", "instrumental_url", "instrumental_filename", "vocals_url", "vocals_filename", "has_instrumental", "has_vocals", "verified", "alt_titles", "soundcloud_links"):
+        for key in ("name", "cover", "soundcloud", "about", "lyrics", "instrumental_url", "instrumental_filename", "vocals_url", "vocals_filename", "has_instrumental", "has_vocals", "verified", "alt_titles", "soundcloud_links", "soundcloud_tracks"):
             if key in data and data[key] is not None:
                 entry[key] = data[key]
         _json_save("drive_overrides.json", overrides)
