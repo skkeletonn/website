@@ -1831,6 +1831,7 @@ DRIVE_REQUEST_KINDS = {
     "cover":      {"label": "COVER IMAGE",  "points": 15, "color": 0x4CC9F0, "placeholder": "Direct image URL (imgur, etc.)"},
     "soundcloud": {"label": "SOUNDCLOUD",   "points": 15, "color": 0xFFD166, "placeholder": "https://soundcloud.com/..."},
     "soundcloud_links": {"label": "SOUNDCLOUD LINKS", "points": 15, "color": 0xFFD166, "placeholder": "One SoundCloud URL per line"},
+    "soundcloud_tracks": {"label": "TRACK VERSIONS", "points": 15, "color": 0xFFD166, "placeholder": "Track titles, SoundCloud links and covers"},
     "alt_titles": {"label": "ALTERNATE TITLES", "points": 10, "color": 0xC77DFF, "placeholder": "One alternate title per line"},
     "about":      {"label": "TRACK BIO",   "points": 10, "color": 0x8DE3A4, "placeholder": "A short note about this project"},
     "lyrics":     {"label": "LYRICS",      "points": 20, "color": 0xC7F36B, "placeholder": "Paste or edit lyrics"},
@@ -1984,6 +1985,11 @@ def _apply_request(req, approval_bonus=10):
                 logger.warning(f"SoundCloud artwork fetch failed: {e}")
     elif req["kind"] == "alt_titles":
         override["alt_titles"] = [line.strip() for line in req["value"].splitlines() if line.strip()]
+    elif req["kind"] == "soundcloud_tracks":
+        try:
+            override["soundcloud_tracks"] = json.loads(req["value"])
+        except (ValueError, TypeError):
+            return 0, 0
     elif req["kind"] in ("about", "lyrics"):
         override[req["kind"]] = req["value"]
     elif req["kind"] == "instrumental":
@@ -2016,7 +2022,7 @@ def _apply_request(req, approval_bonus=10):
     return override, bonus
 
 
-_KIND_LABEL = {"name": "Name", "cover": "Cover", "soundcloud": "SoundCloud", "soundcloud_links": "SoundCloud links", "alt_titles": "Alternate titles", "about": "About", "lyrics": "Lyrics", "instrumental": "Instrumental", "vocals": "Vocals"}
+_KIND_LABEL = {"name": "Name", "cover": "Cover", "soundcloud": "SoundCloud", "soundcloud_links": "SoundCloud links", "soundcloud_tracks": "Track versions", "alt_titles": "Alternate titles", "about": "About", "lyrics": "Lyrics", "instrumental": "Instrumental", "vocals": "Vocals"}
 
 
 def _fmt_date(v, fmt="%b %d, %Y"):
@@ -2146,41 +2152,41 @@ def drive_all_page():
 
 @app.route('/api/drive/search')
 def drive_search_suggestions():
-    """Return a small public catalog slice for the shared Drive navbar search."""
+    """Search FLPs and individual SoundCloud versions, returning matching art."""
     query = (request.args.get('q') or '').strip().casefold()[:100]
     if not query:
         return jsonify(items=[])
     flps = process_flp_data(flps_data, flp_store.get_overrides(), flp_store.get_drive_file_ids())
     ranked = []
+    def score_text(value):
+        text = str(value or '').strip().casefold()
+        if not text:
+            return 0
+        if text == query: return 110
+        if text.startswith(query): return 100
+        if any(word.startswith(query) for word in re.split(r'[\s\-_.()]+', text)): return 90
+        if query in text: return 80
+        return 0
     for item in flps:
-        name = (item.get('display_name') or '').strip()
-        filename = (item.get('filename') or '').strip()
-        n = name.casefold()
-        f = filename.casefold()
-        aliases = [str(alias).casefold() for alias in item.get("alt_titles", [])]
-        score = 0
-        if n == query:
-            score = 100
-        elif n.startswith(query):
-            score = 90
-        elif any(word.startswith(query) for word in re.split(r'[\s\-_.()]+', n)):
-            score = 80
-        elif query in n:
-            score = 70
-        elif query in f:
-            score = 60
-        elif any(query == alias for alias in aliases):
-            score = 88
-        elif any(alias.startswith(query) for alias in aliases):
-            score = 78
-        elif any(query in alias for alias in aliases):
-            score = 68
-        if score:
-            ranked.append((score, item))
-    ranked.sort(key=lambda pair: (-pair[0], (pair[1].get('display_name') or '').casefold()))
-    return jsonify(items=[{"id": item["id"], "name": item["display_name"],
-                          "file": item["filename"], "cover": item.get("cover") or ""}
-                         for _, item in ranked[:7]])
+        name = item.get('display_name') or ''
+        filename = item.get('filename') or ''
+        base_score = max(score_text(name), score_text(filename) - 10)
+        for alias in item.get('alt_titles') or []:
+            base_score = max(base_score, score_text(alias) - 8)
+        if base_score:
+            ranked.append((base_score, {"id": item["id"], "name": name,
+                                        "file": filename, "cover": item.get("cover") or "",
+                                        "track_index": None, "track_name": ""}))
+        for index, track in enumerate(item.get("soundcloud_tracks") or []):
+            track_score = max(score_text(track.get("title")),
+                              *(score_text(alias) - 8 for alias in track.get("aliases") or []))
+            if track_score:
+                ranked.append((track_score + 3, {"id": item["id"],
+                    "name": track.get("title") or name, "file": filename,
+                    "cover": track.get("cover") or item.get("cover") or "",
+                    "track_index": index, "track_name": track.get("title") or name}))
+    ranked.sort(key=lambda pair: (-pair[0], pair[1]["name"].casefold(), pair[1]["id"]))
+    return jsonify(items=[item for _, item in ranked[:10]])
 
 
 @lru_cache(maxsize=2)
@@ -2645,6 +2651,10 @@ def drive_detail_page(flp_id):
     flp = get_flp_by_id(flps_data, flp_id, overrides, drive_ids, vocals_map)
     if not flp:
         return jsonify({"error": "FLP not found"}), 404
+    selected_track_index = request.args.get("track", type=int)
+    selected_track = None
+    if selected_track_index is not None and 0 <= selected_track_index < len(flp.get("soundcloud_tracks", [])):
+        selected_track = flp["soundcloud_tracks"][selected_track_index]
     if GITHUB_REPO_FULL:
         try:
             assets = _drive_github_project_vocals(flp_id, int(time.time() // 21600))
@@ -2658,8 +2668,7 @@ def drive_detail_page(flp_id):
                     stored = asset_name[len(f"vocals_{flp_id}_"):]
                     label = names_by_stem.get(os.path.splitext(stored)[0].casefold()) or {}
                     github_vocals.append({
-                        "filename": f"Vocals {i}{ext}", "stored_filename": stored,
-                        "url": url, "size": size, "mimetype": "",
+                        "filename": f"Vocals {i}{ext}", "url": url, "size": size, "mimetype": "",
                         "display_name": label.get("name"), "name_source": label.get("source"),
                     })
                 # Keep separately supplied previews such as SoundCloud links.
@@ -2704,6 +2713,8 @@ def drive_detail_page(flp_id):
         html_content = render_template(
             'drive_detail.html',
             flp=flp,
+            selected_track=selected_track,
+            selected_track_index=selected_track_index,
             pending=pending,
             history=history,
             pending_by_kind=dict(pending_by_kind),
@@ -3611,34 +3622,9 @@ def _drive_audio_media(slot, flp_id, filename):
     # naming convention if github_url isn't stored, so old rows still work.
     gh_url = github_url or _github_audio_url(slot, safe_id, safe_name)
     if gh_url and GITHUB_REPO_FULL:
-        if request.args.get("download") == "1":
-            # Proxy only explicit downloads so we can preserve the archive's
-            # original filename; GitHub's release asset name is an internal ID.
-            upstream = None
-            try:
-                upstream = requests.get(gh_url, stream=True, timeout=(10, 90))
-                upstream.raise_for_status()
-                def stream_audio():
-                    try:
-                        for chunk in upstream.iter_content(128 * 1024):
-                            if chunk:
-                                yield chunk
-                    finally:
-                        upstream.close()
-                response = Response(stream_audio(), content_type=mimetype or "application/octet-stream")
-                if slot == "vocals":
-                    vocal_name = (flp_store.get_vocal_names(safe_id).get(stored_name) or {}).get("name")
-                else:
-                    vocal_name = None
-                download_name = vocal_name or stored_name
-                response.headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + quote(download_name)
-                response.headers["Cache-Control"] = "private, no-store"
-                return response
-            except requests.RequestException as exc:
-                if upstream is not None:
-                    upstream.close()
-                logger.warning("Drive audio download proxy failed (%s/%s): %s", slot, safe_id, exc)
-                return jsonify({"error": "Could not download this audio right now."}), 502
+        # For downloads, append ?download=1 is meaningless on GitHub - the
+        # browser will download the asset. For inline playback, GitHub serves
+        # the file directly. Both work.
         return redirect(gh_url)
     # Fallback: no GitHub URL and GITHUB_REPO_FULL not set. This only happens
     # in local-dev (where bytes exist on disk). In production, audio is always
@@ -3837,7 +3823,7 @@ def submit_drive_edit_batch():
 
     # Normalise: only keep valid kinds with a non-empty value.
     cleaned = {}
-    limits = {"name": 500, "cover": 500, "soundcloud": 500, "soundcloud_links": 6000, "alt_titles": 2500, "about": 1200,
+    limits = {"name": 500, "cover": 500, "soundcloud": 500, "soundcloud_links": 6000, "soundcloud_tracks": 16000, "alt_titles": 2500, "about": 1200,
               "lyrics": 20000, "instrumental": 500, "instrumental_filename": 300}
     for kind, limit in limits.items():
         val = (edits.get(kind) or "").strip()
@@ -3887,6 +3873,7 @@ def submit_drive_edit_batch():
         meta = DRIVE_REQUEST_KINDS[kind]
         current = {"name": flp.get("name"), "cover": flp.get("cover"),
                    "soundcloud": flp.get("soundcloud"), "soundcloud_links": "\n".join(flp.get("soundcloud_links") or []),
+                   "soundcloud_tracks": json.dumps(flp.get("soundcloud_tracks") or [], ensure_ascii=False),
                    "alt_titles": "\n".join(flp.get("alt_titles") or []), "about": flp.get("about"),
                    "lyrics": flp.get("lyrics"), "instrumental": flp.get("instrumental_url")}.get(kind)
         if (current or "").strip().lower() == value.lower():
