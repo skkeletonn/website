@@ -726,8 +726,14 @@
     function buildIdx() {
       idx = tiles.map(function (t, i) {
         var img = $('.art img', t);
-        return { i: i, id: t.dataset.id, name: $('.tn', t).textContent.trim(), file: $('.fn', t).textContent.split('\u00a0')[0].trim(), key: t.dataset.name, cover: img ? img.getAttribute('src') : '' };
+        return { i: i, id: t.dataset.id, name: $('.tn', t).textContent.trim(), file: $('.fn', t).textContent.split('\u00a0')[0].trim(), key: t.dataset.name, cover: img ? img.getAttribute('src') : '', track_index: null };
       });
+      var versionItems = [
+        {% for project in flps %}{% for track in project.soundcloud_tracks %}
+        {id:{{ project.id|tojson }},name:{{ track.title|tojson }},file:{{ project.display_name|tojson }},cover:{{ (track.cover or project.cover or '')|tojson }},key:{{ ([track.title] + (track.aliases or []))|join(' ')|lower|tojson }},track_index:{{ loop.index0 }}},
+        {% endfor %}{% endfor %}
+      ];
+      idx = idx.concat(versionItems);
     }
     function suggest(raw) {
       var q = raw.trim().toLowerCase(), toks = q.split(/\s+/);
@@ -752,7 +758,7 @@
       var all = suggest(raw), h = '';
       cur = all.slice(0, 6); act = -1;
       cur.forEach(function (it, n) {
-        h += '<a class="sg" role="option" id="sg' + n + '" href="/drive/' + encodeURIComponent(it.id) + '"><span class="th" data-id="' + esc(it.id) + '">' + (it.cover ? '<img src="' + esc(it.cover) + '" alt="" onerror="this.remove()">' : '') + '</span><span class="sgt"><span class="sgn">' + hl(it.name, q) + '</span><span class="sgm">' + esc(it.file) + '</span></span></a>';
+        h += '<a class="sg" role="option" id="sg' + n + '" href="/drive/' + encodeURIComponent(it.id) + (it.track_index === null ? '' : '?track=' + it.track_index) + '"><span class="th" data-id="' + esc(it.id) + '">' + (it.cover ? '<img src="' + esc(it.cover) + '" alt="" onerror="this.remove()">' : '') + '</span><span class="sgt"><span class="sgn">' + hl(it.name, q) + '</span><span class="sgm">' + esc(it.file) + '</span></span></a>';
       });
       if (!cur.length) h += '<div class="sg0">No matches for \u201c' + esc(raw) + '\u201d</div>';
       else h += '<a class="sga" href="/drive/all?q=' + encodeURIComponent(raw) + '">See all ' + all.length + ' result' + (all.length === 1 ? '' : 's') + ' for \u201c' + esc(raw) + '\u201d</a>';
@@ -776,7 +782,7 @@
       else if (e.key === 'Enter') {
         e.preventDefault();
         var v = nq.value.trim();
-        if (act > -1 && cur[act]) location.href = '/drive/' + encodeURIComponent(cur[act].id);
+        if (act > -1 && cur[act]) location.href = '/drive/' + encodeURIComponent(cur[act].id) + (cur[act].track_index === null ? '' : '?track=' + cur[act].track_index);
         else if (v && ALL) { $('#q').value = v; query = v; shown = PER; render(); closeSug(); nq.blur(); $('#projects').scrollIntoView({ behavior: 'smooth' }); }
         else if (v) location.href = '/drive/all?q=' + encodeURIComponent(v);
       }
@@ -1362,5 +1368,5 @@
   });
 })();
 </script>
-</body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6e1d5c28fed2259',t:'MTc5Nzk3MDkwOA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6e1d5c28fed2259',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
