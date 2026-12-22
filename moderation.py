@@ -22,6 +22,7 @@ Environment variables (all optional, comma separated):
 import io
 import os
 import re
+import json
 import unicodedata
 from urllib.parse import urlparse
 
@@ -374,6 +375,48 @@ def check_request_value(kind, value, flp_id=None):
             if item not in clean:
                 clean.append(item)
         return "\n".join(clean), None
+    if kind == "soundcloud_tracks":
+        try:
+            tracks = json.loads(value)
+        except (ValueError, TypeError):
+            return None, "Track details must be valid JSON."
+        if not isinstance(tracks, list) or len(tracks) > 20:
+            return None, "Provide up to 20 track entries."
+        cleaned = []
+        for track in tracks:
+            if not isinstance(track, dict):
+                return None, "Each track needs title, url, cover, and aliases fields."
+            title = re.sub(r"\s+", " ", str(track.get("title") or "")).strip()
+            if not title or len(title) > 200:
+                return None, "Every track needs a title (200 characters max)."
+            ok, why = check_free_text(title, "That track title", light=True)
+            if not ok:
+                return None, why
+            url, why = clean_soundcloud_url(str(track.get("url") or ""))
+            if why:
+                return None, why
+            cover = str(track.get("cover") or "").strip()
+            if cover:
+                cover, why = clean_image_url(cover)
+                if why:
+                    return None, why
+            aliases = track.get("aliases") or []
+            if isinstance(aliases, str):
+                aliases = [line.strip() for line in aliases.splitlines() if line.strip()]
+            if not isinstance(aliases, list) or len(aliases) > 20:
+                return None, "Each track can have up to 20 alternate names."
+            safe_aliases = []
+            for alias in aliases:
+                alias = re.sub(r"\s+", " ", str(alias)).strip()
+                if not alias or len(alias) > 100:
+                    return None, "Alternate names must be 100 characters or fewer."
+                ok, why = check_free_text(alias, "That alternate name", light=True)
+                if not ok:
+                    return None, why
+                if alias.casefold() not in {a.casefold() for a in safe_aliases}:
+                    safe_aliases.append(alias)
+            cleaned.append({"title": title, "url": url, "cover": cover, "aliases": safe_aliases})
+        return json.dumps(cleaned, ensure_ascii=False), None
     if kind == "alt_titles":
         titles = [re.sub(r"\s+", " ", line).strip() for line in value.splitlines() if line.strip()]
         if len(titles) > 20 or any(len(title) > 100 for title in titles):
