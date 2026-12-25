@@ -2267,8 +2267,18 @@ def process_flp_data(flps, overrides=None, drive_ids=None, vocals_files=None):
                     kind = "instrumental" if str(track.get("kind") or "track").casefold() == "instrumental" else "track"
                     soundcloud_tracks.append({"title": title, "url": url, "kind": kind,
                                               "cover": cover_url, "aliases": aliases})
+        primary_track_cover = ov.get("primary_track_cover") or (cover if not soundcloud_tracks else "")
         if sc and sc not in sc_links:
             sc_links.insert(0, sc)
+        # The saved version list contains secondary versions. Expose the legacy
+        # primary metadata as version zero so the detail selector can always
+        # switch back to it and search can link directly to it.
+        track_versions = []
+        if name or sc or cover or soundcloud_tracks:
+            track_versions.append({"title": name or flp.get("filename", ""),
+                                   "url": sc or "", "cover": primary_track_cover or "",
+                                   "aliases": alt_titles, "kind": "track", "is_primary": True})
+        track_versions.extend(dict(track, is_primary=False) for track in soundcloud_tracks)
         # Per-project Drive file ID if set; otherwise fall back to the whole zip.
         fid = drive_ids.get(flp.get("id")) or ov.get("drive_id") or flp.get("drive_id") or FLP_DRIVE_FILE_ID
         processed.append({
@@ -2290,9 +2300,11 @@ def process_flp_data(flps, overrides=None, drive_ids=None, vocals_files=None):
             "content_cat": flp_content_category(name),
             "verified": bool(ov.get("verified") or flp.get("verified")),
             "cover": cover,
+            "primary_track_cover": primary_track_cover,
             "soundcloud": sc,
             "soundcloud_links": sc_links,
             "soundcloud_tracks": soundcloud_tracks,
+            "track_versions": track_versions,
             "alt_titles": alt_titles,
             "drive_id": fid,
         })
