@@ -721,7 +721,7 @@
       .then(function (j) { var sizes = j.sizes || {}; tiles.forEach(function (t) { if (sizes[t.dataset.id]) t.dataset.size = (sizes[t.dataset.id] / (1024 * 1024)).toFixed(1); }); reset(); })
       .catch(function () {});
     /* ---------- nav search: suggestions dropdown only, never filters the grid ---------- */
-    var nq = $('#nq'), nsug = $('#nsug'), nbox = $('#nsearch'), idx = null, cur = [], act = -1;
+    var nq = $('#nq'), nsug = $('#nsug'), nbox = $('#nsearch'), idx = null, cur = [], act = -1, searchSerial = 0, remoteSearchTimer = null;
     function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
     function buildIdx() {
       idx = tiles.map(function (t, i) {
@@ -730,7 +730,7 @@
       });
       var versionItems = [
         {% for project in flps %}{% for track in project.soundcloud_tracks %}
-        {i:10000+{{ loop.index0 }},id:{{ project.id|tojson }},name:{{ track.title|tojson }},file:{{ project.display_name|tojson }},cover:{{ (track.cover or project.cover or '')|tojson }},key:{{ ([track.title] + (track.aliases or []))|join(' ')|lower|tojson }},track_index:{{ loop.index0 }}},
+        {i:10000+{{ loop.index0 }},id:{{ project.id|tojson }},name:{{ track.title|tojson }},file:{{ project.display_name|tojson }},cover:{{ (track.cover or '')|tojson }},key:{{ ([track.title] + (track.aliases or []))|join(' ')|lower|tojson }},track_index:{{ loop.index0 }}},
         {% endfor %}{% endfor %}
       ];
       idx = idx.concat(versionItems);
@@ -752,7 +752,7 @@
     }
     function hl(text, q) { var i = text.toLowerCase().indexOf(q); return i < 0 ? esc(text) : esc(text.slice(0, i)) + '<b>' + esc(text.slice(i, i + q.length)) + '</b>' + esc(text.slice(i + q.length)); }
     function closeSug() { nsug.hidden = true; nq.setAttribute('aria-expanded', 'false'); nq.removeAttribute('aria-activedescendant'); act = -1; }
-    function drawSug() {
+    function drawSug(skipRemote) {
       var raw = nq.value.trim(), q = raw.toLowerCase();
       if (!q) { closeSug(); return; }
       if (!idx) buildIdx();
@@ -766,6 +766,20 @@
       nsug.innerHTML = h;
       $$('.th', nsug).forEach(function (el) { art(el, el.dataset.id); });
       nsug.hidden = false; nq.setAttribute('aria-expanded', 'true');
+      if (!skipRemote) {
+        clearTimeout(remoteSearchTimer); var requestId = ++searchSerial;
+        remoteSearchTimer = setTimeout(function () {
+          fetch('/api/drive/search?q=' + encodeURIComponent(raw)).then(function (r) { return r.ok ? r.json() : { items: [] }; }).then(function (data) {
+            if (requestId !== searchSerial || nq.value.trim() !== raw) return;
+            var remote = data.items || [];
+            cur.forEach(function (local) {
+              var match = remote.find(function (item) { return item.id === local.id && item.track_index === local.track_index; });
+              if (match) { if (match.cover) local.cover = match.cover; if (match.name) local.name = match.name; if (match.file) local.file = match.file; }
+            });
+            drawSug(true);
+          }).catch(function () {});
+        }, 110);
+      }
     }
     function setAct(n) {
       act = n;
@@ -1369,5 +1383,5 @@
   });
 })();
 </script>
-</body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6fba7940ef7a398',t:'MTc5ODI0MTY0Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6fba7940ef7a398',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
