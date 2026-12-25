@@ -2264,7 +2264,8 @@ def process_flp_data(flps, overrides=None, drive_ids=None, vocals_files=None):
                 cover_url = str(track.get("cover") or "").strip()[:500]
                 aliases = _list_value(track.get("aliases"))[:20]
                 if title or url:
-                    soundcloud_tracks.append({"title": title, "url": url,
+                    kind = "instrumental" if str(track.get("kind") or "track").casefold() == "instrumental" else "track"
+                    soundcloud_tracks.append({"title": title, "url": url, "kind": kind,
                                               "cover": cover_url, "aliases": aliases})
         if sc and sc not in sc_links:
             sc_links.insert(0, sc)
