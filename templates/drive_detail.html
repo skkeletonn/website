@@ -221,7 +221,8 @@
     .edit-panel[hidden]{display:none}.sticky-edit-actions{position:sticky;bottom:0;z-index:5;padding:12px 0;background:linear-gradient(180deg,transparent,var(--bg) 18%);backdrop-filter:blur(10px)}
     .track-alias-line{margin:-3px 0 10px;color:var(--sec);font-size:15px}
     .track-version-cards{display:grid;gap:10px;margin:8px 0}.track-edit-card{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--surface)}.track-edit-card label{margin:9px 0 4px}.track-edit-card input{width:100%}.track-edit-preview{width:72px;height:72px;object-fit:cover;border-radius:8px;margin-top:8px}.track-edit-actions{display:flex;justify-content:space-between;align-items:center;gap:8px}
-    .track-versions{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0 12px}.track-version{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;padding:5px 10px;color:var(--sec);font-size:13px}.track-version.active{border-color:var(--link);color:var(--text)}.track-version small{opacity:.72}
+    .editor{min-width:0;overflow:visible}.edit-panel{min-width:0;max-width:100%}.editor-tabs{overflow-x:auto;flex-wrap:nowrap}.editor-tab{flex:0 0 auto}.aka-trigger{display:block;margin:-2px 0 6px;color:var(--link);font-size:13px;font-weight:650;text-align:left}.aka-trigger[hidden]{display:none}.aka-connected{position:relative;margin:0 0 14px 12px;padding:9px 0 0 14px;border-left:2px solid var(--link);animation:aka-in .22s ease-out}.aka-connected[hidden]{display:none}@keyframes aka-in{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:none}}.version-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:20px 0 8px;flex-wrap:wrap}.version-section-head small{display:block;color:var(--sec);font-size:12px}.track-version-cards{min-width:0}.track-edit-card{min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;overflow:hidden}.track-edit-actions,.version-kind-switch,.track-edit-preview{grid-column:1/-1}.track-edit-field{min-width:0}.track-edit-field input{box-sizing:border-box;min-width:0;width:100%;max-width:100%}.track-edit-actions{margin-bottom:2px}.track-remove{color:var(--red);font-size:12px}.version-kind-switch{display:flex;width:max-content;max-width:100%;gap:3px;padding:3px;border-radius:999px;background:var(--gray)}.version-kind-switch button{padding:6px 11px;border-radius:999px;color:var(--sec);font-size:12px}.version-kind-switch button.active{background:var(--btn);color:var(--ink);font-weight:700}.track-edit-preview{width:60px;height:60px}.sticky-edit-actions{padding-bottom:max(12px,env(safe-area-inset-bottom))}@media(max-width:520px){.track-edit-card{grid-template-columns:minmax(0,1fr)}.track-edit-actions,.version-kind-switch,.track-edit-preview{grid-column:1}}
+    .track-versions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}.track-version{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:100%;border:1px solid var(--line);border-radius:999px;padding:7px 12px;color:var(--sec);font-size:13px;background:var(--surface);transition:background .18s,border-color .18s,color .18s}.track-version:hover{border-color:var(--link);color:var(--text)}.track-version.active{background:var(--btn);border-color:var(--btn);color:var(--ink);font-weight:700}.version-kind{font-size:10px;text-transform:uppercase;letter-spacing:.06em;opacity:.75}.version-arrow{position:absolute;z-index:3;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;background:rgba(10,14,11,.72);color:#fff;font-size:24px;display:grid;place-items:center;cursor:pointer}.version-prev{left:10px}.version-next{right:10px}.track-alias-line[hidden]{display:none}.track-alias-line{margin:-4px 0 10px;color:var(--sec);font-size:15px}
     .vocal-item{margin:12px 0;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
     .vocal-item h3{font-size:15px;margin-bottom:8px}
     .audio-fallback{font-size:14px;color:var(--sec);margin-top:8px}
@@ -245,23 +246,26 @@
 {% include '_drive_report.html' %}
   {% include '_drive_nav.html' %}
   <main class="track-detail">
-    {% set detail_cover = selected_track.cover if selected_track and selected_track.cover else flp.cover %}
-    {% set detail_soundcloud = selected_track.url if selected_track and selected_track.url else flp.soundcloud %}
+    {% set active_track_index = selected_track_index if selected_track else (0 if flp.soundcloud_tracks else none) %}
+    {% set active_track = flp.soundcloud_tracks[active_track_index] if active_track_index is not none else none %}
+    {% set detail_cover = active_track.cover if active_track and active_track.cover else flp.cover %}
+    {% set detail_soundcloud = active_track.url if active_track and active_track.url else flp.soundcloud %}
     <header class="track-hero" id="detailPost" data-palette="/api/drive/palette/{{ flp.id|urlencode }}">
-      {% if detail_cover %}<img class="track-hero-backdrop" src="{{ detail_cover }}" alt="" aria-hidden="true" loading="eager">{% endif %}
+      <img id="detailBackdrop" class="track-hero-backdrop" src="{{ detail_cover or '' }}" alt="" aria-hidden="true" loading="eager"{% if not detail_cover %} hidden{% endif %}>
       <div class="track-hero-inner">
         <div class="track-art preview">
-          {% if detail_cover %}<img id="detailCoverImage" src="{{ detail_cover }}" alt="Cover art for {{ flp.display_name }}">{% endif %}
+          {% if flp.soundcloud_tracks|length > 1 %}<button class="version-arrow version-prev" type="button" aria-label="Previous version">‹</button><button class="version-arrow version-next" type="button" aria-label="Next version">›</button>{% endif %}
+          <img id="detailCoverImage" src="{{ detail_cover or '' }}" alt="Cover art for {{ active_track.title if active_track else flp.display_name }}"{% if not detail_cover %} hidden{% endif %}>
           <div class="detail-default-art" id="detailDefaultArt" data-seed="{{ flp.id }}"{% if detail_cover %} hidden{% endif %}>
             <div class="preview-ph"><div class="lbl">FL STUDIO PROJECT</div><div class="default-art-title">{{ flp.display_name }}</div><div class="fn">{{ flp.filename }}</div></div>
           </div>
-          {% if detail_soundcloud %}<button class="cover-play" type="button" id="coverPlay" aria-label="Play the linked SoundCloud track"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play track</span></button><div class="cover-player" id="coverPlayer" hidden></div>{% endif %}
+          {% if detail_soundcloud %}<button class="cover-play" type="button" id="coverPlay" data-soundcloud-url="{{ detail_soundcloud|e }}" aria-label="Play the selected SoundCloud track"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play track</span></button><div class="cover-player" id="coverPlayer" hidden></div>{% endif %}
         </div>
         <div class="track-headline">
         <p class="page-kicker">WIFISKELETON DRIVE <span> / </span> FL STUDIO PROJECT</p>
-        <h1 class="post-title {% if not flp.name %}cut{% endif %}">{{ selected_track.title if selected_track else flp.display_name }}</h1>
-        {% if selected_track and selected_track.aliases %}<p class="track-alias-line">({{ selected_track.aliases|join(' · ') }})</p>{% endif %}
-        {% if flp.soundcloud_tracks %}<div class="track-versions" aria-label="Tracks in this project">{% for track in flp.soundcloud_tracks %}<a class="track-version{% if selected_track and selected_track_index == loop.index0 %} active{% endif %}" href="/drive/{{ flp.id|urlencode }}?track={{ loop.index0 }}">{% if track.kind == 'instrumental' %}Instrumental: {% endif %}{{ track.title }}{% if track.aliases %}<small>({{ track.aliases|join(' · ') }})</small>{% endif %}</a>{% endfor %}</div>{% endif %}
+        <h1 id="detailTrackTitle" class="post-title {% if not flp.name %}cut{% endif %}">{{ active_track.title if active_track else flp.display_name }}</h1>
+        <p id="detailTrackAliases" class="track-alias-line"{% if not active_track or not active_track.aliases %} hidden{% endif %}>{% if active_track and active_track.aliases %}({{ active_track.aliases|join(' · ') }}){% endif %}</p>
+        {% if flp.soundcloud_tracks %}<div class="track-versions" role="group" aria-label="Choose a version of this project">{% for track in flp.soundcloud_tracks %}<a class="track-version{% if active_track_index == loop.index0 %} active{% endif %}" aria-pressed="{{ 'true' if active_track_index == loop.index0 else 'false' }}" data-track-index="{{ loop.index0 }}" href="/drive/{{ flp.id|urlencode }}?track={{ loop.index0 }}"><span class="version-kind">{{ 'Instrumental' if track.kind == 'instrumental' else 'Version' }}</span>{{ track.title }}</a>{% endfor %}</div>{% endif %}
         <div class="post-meta">
           <span class="fn">{{ flp.filename }}</span>
           <span class="dot"></span>
@@ -327,42 +331,41 @@
             <p class="edit-intro">Edit one section at a time. Leave fields blank to keep existing details.</p>
             <div class="editor-tabs" role="tablist" aria-label="Edit track sections">
               <button type="button" role="tab" aria-selected="true" class="editor-tab active" data-edit-tab="title">Title</button>
-              <button type="button" role="tab" aria-selected="false" class="editor-tab" data-edit-tab="versions">Versions</button>
-              <button type="button" role="tab" aria-selected="false" class="editor-tab" data-edit-tab="about">About & audio</button>
+              <button type="button" role="tab" aria-selected="false" class="editor-tab" data-edit-tab="art">Artwork & audio</button>
+              <button type="button" role="tab" aria-selected="false" class="editor-tab" data-edit-tab="about">More</button>
             </div>
             <section class="edit-panel" data-edit-panel="title" role="tabpanel">
             <label for="ed-name">Track name</label>
             <input type="text" id="ed-name" maxlength="500" placeholder="Current: {{ flp.display_name }}">
+            <button type="button" class="aka-trigger" id="addAltName" hidden>Add an aka / alternate title</button>
+            <div id="akaConnected" class="aka-connected" hidden><label for="ed-alt-titles">Also known as</label><textarea id="ed-alt-titles" maxlength="2500" rows="2" placeholder="One alternate title per line"></textarea></div>
             <label for="ed-sc">Primary SoundCloud track</label>
-            <input type="text" id="ed-sc" maxlength="500" placeholder="Paste a SoundCloud track URL to capture its cover art">
-            <label for="ed-alt-titles">Alternate titles</label>
-            <textarea id="ed-alt-titles" maxlength="2500" rows="3" placeholder="One alternate title per line"></textarea>
-            <label for="ed-cover">FLP cover image URL</label>
-            <input type="url" id="ed-cover" maxlength="500" placeholder="Direct image URL">
-            <label for="ed-cover-search">Find cover art by project title</label>
-            <input type="search" id="ed-cover-search" autocomplete="off" placeholder="Search projects">
-            <div id="ed-cover-results" style="display:flex;flex-wrap:wrap;gap:8px" aria-live="polite"></div>
-            </section>
-            <section class="edit-panel" data-edit-panel="versions" role="tabpanel" hidden>
-            <label>Other tracks and instrumentals in this FLP</label>
+            <input type="text" id="ed-sc" maxlength="500" placeholder="Paste a SoundCloud URL">
+            <div class="version-section-head"><div><b>Other versions</b><small>Separate songs from this same FLP</small></div><button type="button" class="btn ghost" id="addTrackVersion">＋ Add version</button></div>
             <div id="trackVersionCards" class="track-version-cards"></div>
-            <button type="button" class="btn ghost" id="addTrackVersion">Add a track version</button>
             <textarea id="ed-track-versions" hidden aria-hidden="true"></textarea>
-            <label for="ed-sc-links">Additional SoundCloud tracks</label>
-            <textarea id="ed-sc-links" maxlength="6000" rows="3" placeholder="One SoundCloud URL per line"></textarea>
+            <label for="ed-sc-links">Other SoundCloud links</label>
+            <textarea id="ed-sc-links" maxlength="6000" rows="2" placeholder="One link per line"></textarea>
+            </section>
+            <section class="edit-panel" data-edit-panel="art" role="tabpanel" hidden>
+            <label for="ed-cover">Cover image URL</label>
+            <input type="url" id="ed-cover" maxlength="500" placeholder="Direct image URL">
+            <label for="ed-cover-search">Find a cover from a project</label>
+            <input type="search" id="ed-cover-search" autocomplete="off" placeholder="Search project titles">
+            <div id="ed-cover-results" style="display:flex;flex-wrap:wrap;gap:8px" aria-live="polite"></div>
+            <label for="ed-instrumental">Instrumental SoundCloud URL</label>
+            <input type="text" id="ed-instrumental" maxlength="500" placeholder="https://soundcloud.com/artist/instrumental">
+            <label for="instFile">Upload instrumental audio</label>
+            <div class="upload-row"><input type="file" id="instFile" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac,.mp3,.wav,.ogg,.m4a,.flac"><button type="button" class="btn ghost" id="instUpload">Upload audio</button></div>
+            <p class="hint" id="instUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 100 MB.</p>
+            <label for="ed-instrumental-filename">Download file name (optional)</label>
+            <input type="text" id="ed-instrumental-filename" maxlength="300" placeholder="Original file name">
             </section>
             <section class="edit-panel" data-edit-panel="about" role="tabpanel" hidden>
             <label for="ed-about">About</label>
             <textarea id="ed-about" maxlength="1200" placeholder="Short context about this project…"></textarea>
             <label for="ed-lyrics">Lyrics</label>
             <textarea id="ed-lyrics" maxlength="20000" rows="8" placeholder="Paste or edit lyrics…"></textarea>
-            <label for="ed-instrumental">Instrumental SoundCloud URL</label>
-            <input type="text" id="ed-instrumental" maxlength="500" placeholder="https://soundcloud.com/artist/instrumental">
-            <label for="instFile">Or upload an instrumental audio file</label>
-            <div class="upload-row"><input type="file" id="instFile" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac,.mp3,.wav,.ogg,.m4a,.flac"><button type="button" class="btn ghost" id="instUpload">Upload audio</button></div>
-            <p class="hint" id="instUploadHint">MP3, WAV, OGG, M4A or FLAC · up to 100 MB.</p>
-            <label for="ed-instrumental-filename">Instrumental file name</label>
-            <input type="text" id="ed-instrumental-filename" maxlength="300" placeholder="Optional file name">
             </section>
             <div class="actions sticky-edit-actions">
               <button type="button" class="btn primary" id="saveEdits">{{ 'Save updates' if can_direct else 'Submit suggestions' }}</button>
@@ -637,10 +640,27 @@
       });
 
       // Load the linked track into the artwork only after a deliberate click.
+      var versionData={{ flp.soundcloud_tracks|tojson }}, activeVersion={{ active_track_index|tojson }}, baseCover={{ (flp.cover or '')|tojson }};
+      var titleNode=$('#detailTrackTitle'), aliasNode=$('#detailTrackAliases'), coverImg=$('#detailCoverImage'), backdrop=$('#detailBackdrop'), baseSoundcloud={{ (flp.soundcloud or '')|tojson }};
+      function chooseVersion(index,updateUrl){
+        if(!versionData.length||index<0||index>=versionData.length)return;
+        activeVersion=index;var item=versionData[index], art=item.cover||baseCover;
+        if(titleNode)titleNode.textContent=item.title||'';
+        if(aliasNode){aliasNode.textContent=item.aliases&&item.aliases.length?'('+item.aliases.join(' · ')+')':'';aliasNode.hidden=!(item.aliases&&item.aliases.length);}
+        [coverImg,backdrop].forEach(function(img){if(!img)return;img.hidden=!art;if(art)img.src=art;});
+        if(coverImg){coverImg.alt='Cover art for '+(item.title||'this version');paletteFromCoverImage();}
+        if(coverPlay){coverPlay.dataset.soundcloudUrl=item.url||baseSoundcloud;coverPlay.hidden=!(item.url||baseSoundcloud);if(coverPlayer){coverPlayer.hidden=true;coverPlayer.replaceChildren();}}
+        document.querySelectorAll('[data-track-index]').forEach(function(link){var on=Number(link.dataset.trackIndex)===index;link.classList.toggle('active',on);link.setAttribute('aria-pressed',on?'true':'false');});
+        if(updateUrl){var u=new URL(location.href);u.searchParams.set('track',String(index));history.replaceState({},'',u);}
+      }
+      document.querySelectorAll('[data-track-index]').forEach(function(link){link.addEventListener('click',function(event){event.preventDefault();chooseVersion(Number(link.dataset.trackIndex),true);});});
+      var prevVersion=document.querySelector('.version-prev'), nextVersion=document.querySelector('.version-next');
+      if(prevVersion)prevVersion.addEventListener('click',function(){chooseVersion((activeVersion-1+versionData.length)%versionData.length,true);});
+      if(nextVersion)nextVersion.addEventListener('click',function(){chooseVersion((activeVersion+1)%versionData.length,true);});
       var coverPlay = $('#coverPlay'), coverPlayer = $('#coverPlayer');
       if (coverPlay && coverPlayer) coverPlay.addEventListener('click', function () {
         var frame = document.createElement('iframe');
-        frame.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent({{ detail_soundcloud|tojson }}) + '&color=%23c7f36b&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true';
+        frame.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(coverPlay.dataset.soundcloudUrl || '') + '&color=%23c7f36b&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true';
         frame.allow = 'autoplay'; frame.title = 'SoundCloud player for {{ flp.display_name|e }}';
         var close = document.createElement('button'); close.type = 'button'; close.className = 'cover-player-close'; close.setAttribute('aria-label', 'Close player'); close.textContent = '×';
         close.addEventListener('click', function () { coverPlayer.hidden = true; coverPlayer.replaceChildren(); coverPlay.hidden = false; });
@@ -648,6 +668,11 @@
       });
 
 
+      var nameInput=$('#ed-name'), akaButton=$('#addAltName'), akaBox=$('#akaConnected');
+      function updateAka(){var hasName=!!(nameInput&&nameInput.value.trim());if(akaButton)akaButton.hidden=!hasName;if(akaBox&&nameInput&&nameInput.value.trim()&&$('#ed-alt-titles').value.trim())akaBox.hidden=false;}
+      if(nameInput){nameInput.addEventListener('input',updateAka);updateAka();}
+      if(akaButton)akaButton.addEventListener('click',function(){akaBox.hidden=false;$('#ed-alt-titles').focus();});
+      if(akaBox)akaBox.addEventListener('input',function(){akaBox.classList.add('open');});
       var editTabs=Array.from(document.querySelectorAll('[data-edit-tab]'));
       editTabs.forEach(function(tab){tab.addEventListener('click',function(){
         editTabs.forEach(function(t){var on=t===tab;t.classList.toggle('active',on);t.setAttribute('aria-selected',on?'true':'false');});
@@ -655,22 +680,22 @@
       });});
       var trackCards=$('#trackVersionCards'), addTrack=$('#addTrackVersion'), trackVersionsTouched=false;
       function makeTrackCard(item){
-        item=item||{};var card=document.createElement('div');card.className='track-edit-card';card.addEventListener('input',function(){trackVersionsTouched=true;});card.addEventListener('change',function(){trackVersionsTouched=true;});
-        function field(labelText,placeholder,value,type){var label=document.createElement('label'),input=document.createElement('input');label.textContent=labelText;input.type=type||'text';input.placeholder=placeholder;input.value=value||'';card.append(label,input);return input;}
-        var top=document.createElement('div');top.className='track-edit-actions';var note=document.createElement('b');note.textContent='Track version';var remove=document.createElement('button');remove.type='button';remove.className='btn ghost';remove.textContent='Remove';remove.addEventListener('click',function(){trackVersionsTouched=true;card.remove();});top.append(note,remove);card.append(top);
-        var typeLabel=document.createElement('label'),type=document.createElement('select');typeLabel.textContent='Version type';[['track','Song / track'],['instrumental','Instrumental']].forEach(function(option){var node=document.createElement('option');node.value=option[0];node.textContent=option[1];type.append(node);});type.value=item.kind||'track';card.append(typeLabel,type);
-        var title=field('Title','Song title',item.title), aliases=field('Alternate names (optional, comma-separated)','Former/original title',(item.aliases||[]).join(', '));
-        var url=field('SoundCloud URL','https://soundcloud.com/artist/track',item.url,'url'), cover=field('Cover image URL (optional)','Paste a direct image URL',item.cover,'url');
+        item=item||{};var card=document.createElement('div');card.className='track-edit-card';card.dataset.kind=item.kind||'track';card.addEventListener('input',function(){trackVersionsTouched=true;});card.addEventListener('change',function(){trackVersionsTouched=true;});
+        function field(labelText,placeholder,value,type){var wrap=document.createElement('div'),label=document.createElement('label'),input=document.createElement('input');wrap.className='track-edit-field';label.textContent=labelText;input.type=type||'text';input.placeholder=placeholder;input.value=value||'';wrap.append(label,input);card.append(wrap);return input;}
+        var top=document.createElement('div');top.className='track-edit-actions';var note=document.createElement('b');note.textContent='Version details';var remove=document.createElement('button');remove.type='button';remove.className='track-remove';remove.textContent='Remove';remove.addEventListener('click',function(){trackVersionsTouched=true;card.remove();});top.append(note,remove);card.append(top);
+        var kinds=document.createElement('div');kinds.className='version-kind-switch';[['track','Song'],['instrumental','Instrumental']].forEach(function(entry){var btn=document.createElement('button');btn.type='button';btn.textContent=entry[1];btn.classList.toggle('active',card.dataset.kind===entry[0]);btn.addEventListener('click',function(){card.dataset.kind=entry[0];kinds.querySelectorAll('button').forEach(function(other){other.classList.toggle('active',other===btn);});trackVersionsTouched=true;});kinds.append(btn);});card.append(kinds);
+        field('Title','Song title',item.title);
+        field('Also known as','Comma-separated alternate names',(item.aliases||[]).join(', '));
+        var url=field('SoundCloud link','soundcloud.com/artist/track',item.url,'url'), cover=field('Cover image URL','Optional direct image link',item.cover,'url');
         var preview=document.createElement('img');preview.className='track-edit-preview';preview.alt='Cover preview';preview.hidden=true;card.append(preview);
         function syncPreview(){var src=cover.value.trim();if(src){preview.src=src;preview.hidden=false;}else preview.hidden=true;}
         cover.addEventListener('input',syncPreview);syncPreview();
-        var timer;
-        url.addEventListener('input',function(){if(cover.value.trim()||!/^https?:\/\/soundcloud\.com\//i.test(url.value.trim()))return;clearTimeout(timer);timer=setTimeout(function(){fetch('/api/drive/soundcloud/artwork?url='+encodeURIComponent(url.value.trim())).then(function(r){return r.ok?r.json():{};}).then(function(j){if(j.artwork&&!cover.value.trim()){cover.value=j.artwork;syncPreview();}}).catch(function(){});},700);});
+        var timer;url.addEventListener('input',function(){if(cover.value.trim()||!/^https?:\/\/soundcloud\.com\//i.test(url.value.trim()))return;clearTimeout(timer);timer=setTimeout(function(){fetch('/api/drive/soundcloud/artwork?url='+encodeURIComponent(url.value.trim())).then(function(r){return r.ok?r.json():{};}).then(function(j){if(j.artwork&&!cover.value.trim()){cover.value=j.artwork;syncPreview();}}).catch(function(){});},650);});
         trackCards.append(card);
       }
       if(addTrack)addTrack.addEventListener('click',function(){trackVersionsTouched=true;makeTrackCard({});});
       ({{ flp.soundcloud_tracks|tojson }}||[]).forEach(makeTrackCard);
-      function serializeTrackCards(){return JSON.stringify(Array.from(trackCards.querySelectorAll('.track-edit-card')).map(function(card){var fields=card.querySelectorAll('input');var select=card.querySelector('select');return {kind:select.value,title:fields[0].value.trim(),aliases:fields[1].value.split(',').map(function(x){return x.trim();}).filter(Boolean),url:fields[2].value.trim(),cover:fields[3].value.trim()};}).filter(function(t){return t.title&&t.url;}));}
+      function serializeTrackCards(){return JSON.stringify(Array.from(trackCards.querySelectorAll('.track-edit-card')).map(function(card){var fields=card.querySelectorAll('input');var select=card.querySelector('select');return {kind:card.dataset.kind,title:fields[0].value.trim(),aliases:fields[1].value.split(',').map(function(x){return x.trim();}).filter(Boolean),url:fields[2].value.trim(),cover:fields[3].value.trim()};}).filter(function(t){return t.title&&t.url;}));}
       var coverSearch=$('#ed-cover-search'), covers=$('#ed-cover-results'), timer, serial=0;
       var primarySc=$('#ed-sc');
       if(primarySc)primarySc.addEventListener('change',function(){var url=this.value.trim();if(!url||$('#ed-cover').value.trim())return;fetch('/api/drive/soundcloud/artwork?url='+encodeURIComponent(url)).then(function(r){return r.ok?r.json():{};}).then(function(j){if(j.artwork&&!$('#ed-cover').value.trim()){$('#ed-cover').value=j.artwork;covers.innerHTML='<img src=\"'+j.artwork+'\" alt=\"SoundCloud cover preview\" style=\"width:90px;height:90px;object-fit:cover;border-radius:8px\">';}}).catch(function(){});});
@@ -1088,5 +1113,5 @@
     window.addEventListener('scroll', function () { if (activeEl) hide(); }, { passive: true });
   })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a623eccb383b9a4d',t:'MTc5NTk3OTU1Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a623eccb383b9a4d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a68829a1987f4eb0',t:'MTc5NzAzMDYyNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a68829a1987f4eb0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6fb97791f8f2a09',t:'MTc5ODI0MDk4Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6fb97791f8f2a09',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
