@@ -1988,6 +1988,13 @@ def _apply_request(req, approval_bonus=10):
     elif req["kind"] == "soundcloud_tracks":
         try:
             override["soundcloud_tracks"] = json.loads(req["value"])
+            missing_covers = [(index, track.get("url")) for index, track in enumerate(override["soundcloud_tracks"])
+                              if not track.get("cover") and track.get("url")]
+            if missing_covers:
+                with ThreadPoolExecutor(max_workers=min(4, len(missing_covers))) as pool:
+                    for (index, _), artwork in zip(missing_covers,
+                            pool.map(_soundcloud_artwork, [url for _, url in missing_covers])):
+                        override["soundcloud_tracks"][index]["cover"] = artwork or ""
         except (ValueError, TypeError):
             return 0, 0
     elif req["kind"] in ("about", "lyrics"):
@@ -2183,10 +2190,27 @@ def drive_search_suggestions():
             if track_score:
                 ranked.append((track_score + 3, {"id": item["id"],
                     "name": track.get("title") or name, "file": filename,
-                    "cover": track.get("cover") or item.get("cover") or "",
+                    "cover": track.get("cover") or "",
                     "track_index": index, "track_name": track.get("title") or name}))
     ranked.sort(key=lambda pair: (-pair[0], pair[1]["name"].casefold(), pair[1]["id"]))
-    return jsonify(items=[item for _, item in ranked[:10]])
+    results = [item for _, item in ranked[:10]]
+    missing = []
+    by_id = {flp["id"]: flp for flp in flps}
+    for result in results:
+        if result.get("track_index") is None or result.get("cover"):
+            continue
+        parent = by_id.get(result["id"], {})
+        tracks = parent.get("soundcloud_tracks") or []
+        index = result["track_index"]
+        if 0 <= index < len(tracks) and tracks[index].get("url"):
+            missing.append((result, tracks[index]["url"]))
+        if len(missing) >= 4:
+            break
+    if missing:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for (result, _), artwork in zip(missing, pool.map(_soundcloud_artwork, [url for _, url in missing])):
+                result["cover"] = artwork or ""
+    return jsonify(items=results)
 
 
 @lru_cache(maxsize=2)
@@ -2653,6 +2677,19 @@ def drive_detail_page(flp_id):
         return jsonify({"error": "FLP not found"}), 404
     selected_track_index = request.args.get("track", type=int)
     selected_track = None
+    tracks_changed = False
+    missing_art = [(idx, item.get("url")) for idx, item in enumerate(flp.get("soundcloud_tracks", []))
+                   if not item.get("cover") and item.get("url")]
+    missing_art.sort(key=lambda entry: (entry[0] != selected_track_index, entry[0]))
+    missing_art = missing_art[:8]
+    if missing_art:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for (idx, _), artwork in zip(missing_art, pool.map(_soundcloud_artwork, [url for _, url in missing_art])):
+                if artwork:
+                    flp["soundcloud_tracks"][idx]["cover"] = artwork
+                    tracks_changed = True
+    if tracks_changed:
+        flp_store.save_override(flp_id, {"soundcloud_tracks": flp["soundcloud_tracks"]})
     if selected_track_index is not None and 0 <= selected_track_index < len(flp.get("soundcloud_tracks", [])):
         selected_track = flp["soundcloud_tracks"][selected_track_index]
     if GITHUB_REPO_FULL:
@@ -5253,6 +5290,7 @@ def drive_admin_import_ids():
     return jsonify({"ok": True, "matched": len(mapping), "skipped": skipped})
 
 
+@lru_cache(maxsize=512)
 def _soundcloud_artwork(url):
     """Fetch artwork for a SoundCloud track via the public oEmbed endpoint."""
     if not url or "soundcloud.com" not in url:
@@ -5261,13 +5299,28 @@ def _soundcloud_artwork(url):
         r = requests.get(
             "https://soundcloud.com/oembed",
             params={"url": url, "format": "json"},
-            timeout=8,
+            timeout=4,
         )
         if r.status_code == 200:
             return r.json().get("thumbnail_url")
     except Exception:
         pass
     return None
+
+
+@app.route('/api/drive/soundcloud/artwork')
+def drive_soundcloud_artwork_preview():
+    """Return SoundCloud oEmbed artwork for an authenticated Drive editor."""
+    user, err_resp, err_status = _login_required_api()
+    if err_resp:
+        return err_resp, err_status
+    value, error = moderation.clean_soundcloud_url(request.args.get("url", ""))
+    if error:
+        return jsonify({"error": error}), 400
+    artwork = _soundcloud_artwork(value)
+    if not artwork:
+        return jsonify({"error": "SoundCloud did not provide cover art."}), 404
+    return jsonify({"artwork": artwork})
 
 
 def _soundcloud_track_info(url):
