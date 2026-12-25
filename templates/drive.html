@@ -729,11 +729,12 @@
         return { i: i, id: t.dataset.id, name: $('.tn', t).textContent.trim(), file: $('.fn', t).textContent.split('\u00a0')[0].trim(), key: t.dataset.name, cover: img ? img.getAttribute('src') : '', track_index: null };
       });
       var versionItems = [
-        {% for project in flps %}{% for track in project.soundcloud_tracks %}
-        {i:10000+{{ loop.index0 }},id:{{ project.id|tojson }},name:{{ track.title|tojson }},file:{{ project.display_name|tojson }},cover:{{ (track.cover or '')|tojson }},key:{{ ([track.title] + (track.aliases or []))|join(' ')|lower|tojson }},track_index:{{ loop.index0 }}},
+        {% for project in flps %}{% for track in project.track_versions %}
+        {i:10000+{{ loop.index0 }},id:{{ project.id|tojson }},name:{{ track.title|tojson }},file:{{ project.display_name|tojson }},cover:{{ (track.cover or '')|tojson }},key:{{ ([track.title] + (track.aliases or []) + ([project.filename] if track.is_primary else []))|join(' ')|lower|tojson }},track_index:{{ loop.index0 }}},
         {% endfor %}{% endfor %}
       ];
-      idx = idx.concat(versionItems);
+      var primaryIds=Object.create(null);versionItems.forEach(function(it){if(it.track_index===0)primaryIds[it.id]=true;});
+      idx = idx.filter(function(it){return !primaryIds[it.id];}).concat(versionItems);
     }
     function suggest(raw) {
       var q = raw.trim().toLowerCase(), toks = q.split(/\s+/);
@@ -1383,5 +1384,5 @@
   });
 })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6fba7940ef7a398',t:'MTc5ODI0MTY0Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6fba7940ef7a398',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6fbbf56afb9dd30',t:'MTc5ODI0MjYxOQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6fbbf56afb9dd30',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
