@@ -415,7 +415,11 @@ def check_request_value(kind, value, flp_id=None):
                     return None, why
                 if alias.casefold() not in {a.casefold() for a in safe_aliases}:
                     safe_aliases.append(alias)
-            cleaned.append({"title": title, "url": url, "cover": cover, "aliases": safe_aliases})
+            kind = str(track.get("kind") or "track").casefold()
+            if kind not in ("track", "instrumental"):
+                return None, "Version type must be track or instrumental."
+            cleaned.append({"title": title, "url": url, "cover": cover,
+                            "aliases": safe_aliases, "kind": kind})
         return json.dumps(cleaned, ensure_ascii=False), None
     if kind == "alt_titles":
         titles = [re.sub(r"\s+", " ", line).strip() for line in value.splitlines() if line.strip()]
