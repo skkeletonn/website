@@ -1963,6 +1963,7 @@ def _apply_request(req, approval_bonus=10):
         override["name"] = req["value"]
     elif req["kind"] == "cover":
         override["cover"] = req["value"]
+        override["primary_track_cover"] = req["value"]
     elif req["kind"] == "soundcloud":
         override["soundcloud"] = req["value"]
         override["soundcloud_links"] = [req["value"]]
@@ -1970,6 +1971,7 @@ def _apply_request(req, approval_bonus=10):
             art = _soundcloud_artwork(req["value"])
             if art:
                 override["cover"] = art
+                override["primary_track_cover"] = art
         except Exception as e:
             logger.warning(f"SoundCloud artwork fetch failed: {e}")
     elif req["kind"] == "soundcloud_links":
@@ -2180,13 +2182,15 @@ def drive_search_suggestions():
         base_score = max(score_text(name), score_text(filename) - 10)
         for alias in item.get('alt_titles') or []:
             base_score = max(base_score, score_text(alias) - 8)
-        if base_score:
+        versions = item.get("track_versions") or []
+        if base_score and not versions:
             ranked.append((base_score, {"id": item["id"], "name": name,
                                         "file": filename, "cover": item.get("cover") or "",
                                         "track_index": None, "track_name": ""}))
-        for index, track in enumerate(item.get("soundcloud_tracks") or []):
+        for index, track in enumerate(versions):
             track_score = max(score_text(track.get("title")),
-                              *(score_text(alias) - 8 for alias in track.get("aliases") or []))
+                              *(score_text(alias) - 8 for alias in track.get("aliases") or []),
+                              score_text(filename) - (10 if track.get("is_primary") else 60))
             if track_score:
                 ranked.append((track_score + 3, {"id": item["id"],
                     "name": track.get("title") or name, "file": filename,
@@ -2200,7 +2204,7 @@ def drive_search_suggestions():
         if result.get("track_index") is None or result.get("cover"):
             continue
         parent = by_id.get(result["id"], {})
-        tracks = parent.get("soundcloud_tracks") or []
+        tracks = parent.get("track_versions") or []
         index = result["track_index"]
         if 0 <= index < len(tracks) and tracks[index].get("url"):
             missing.append((result, tracks[index]["url"]))
@@ -2678,7 +2682,8 @@ def drive_detail_page(flp_id):
     selected_track_index = request.args.get("track", type=int)
     selected_track = None
     tracks_changed = False
-    missing_art = [(idx, item.get("url")) for idx, item in enumerate(flp.get("soundcloud_tracks", []))
+    primary_art_changed = False
+    missing_art = [(idx, item.get("url")) for idx, item in enumerate(flp.get("track_versions", []))
                    if not item.get("cover") and item.get("url")]
     missing_art.sort(key=lambda entry: (entry[0] != selected_track_index, entry[0]))
     missing_art = missing_art[:8]
@@ -2686,12 +2691,22 @@ def drive_detail_page(flp_id):
         with ThreadPoolExecutor(max_workers=4) as pool:
             for (idx, _), artwork in zip(missing_art, pool.map(_soundcloud_artwork, [url for _, url in missing_art])):
                 if artwork:
-                    flp["soundcloud_tracks"][idx]["cover"] = artwork
+                    flp["track_versions"][idx]["cover"] = artwork
+                    if flp["track_versions"][idx].get("is_primary"):
+                        flp["cover"] = artwork
+                        flp["primary_track_cover"] = artwork
+                        primary_art_changed = True
+                    else:
+                        flp["soundcloud_tracks"][idx - 1]["cover"] = artwork
                     tracks_changed = True
     if tracks_changed:
-        flp_store.save_override(flp_id, {"soundcloud_tracks": flp["soundcloud_tracks"]})
-    if selected_track_index is not None and 0 <= selected_track_index < len(flp.get("soundcloud_tracks", [])):
-        selected_track = flp["soundcloud_tracks"][selected_track_index]
+        resolved_metadata = {"soundcloud_tracks": flp["soundcloud_tracks"]}
+        if primary_art_changed:
+            resolved_metadata["cover"] = flp.get("cover")
+            resolved_metadata["primary_track_cover"] = flp.get("primary_track_cover")
+        flp_store.save_override(flp_id, resolved_metadata)
+    if selected_track_index is not None and 0 <= selected_track_index < len(flp.get("track_versions", [])):
+        selected_track = flp["track_versions"][selected_track_index]
     if GITHUB_REPO_FULL:
         try:
             assets = _drive_github_project_vocals(flp_id, int(time.time() // 21600))
