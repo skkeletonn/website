@@ -9,10 +9,6 @@
 </style>
 {% endif %}
 {% if not user and not _nav_main %}
-<style>
-#authBack.back{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(4,7,5,.76);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);opacity:0;visibility:hidden;transition:opacity .35s,visibility .35s}
-#authBack.back.open{opacity:1;visibility:visible}
-</style>
 {% include '_drive_auth_modal.html' %}
 {% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>{% endif %}
 <script>
