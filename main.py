@@ -96,7 +96,7 @@ def _site_brand():
 
 @app.context_processor
 def site_brand_context():
-    return {"site_brand": _site_brand()}
+    return {"site_brand": _site_brand(), "google_auth_enabled": GOOGLE_AUTH_ENABLED, "turnstile_site_key": TURNSTILE_SITE_KEY}
 
 
 def inject_meta_tags(html_content, meta_tags):
@@ -2300,7 +2300,8 @@ def drive_profile_page(username):
     }
     try:
         return render_template('drive_profile.html', p=profile, ranks=DRIVE_RANKS,
-                               user=viewer, viewer_is_owner=bool(viewer and viewer.get("is_owner")))
+                               user=viewer, viewer_is_owner=bool(viewer and viewer.get("is_owner")),
+                               google_profile_setup=bool(is_me and session.get("google_profile_setup")))
     except Exception as e:
         logger.error(f"drive_profile.html render failed: {e}")
         return jsonify({"error": "Profile not found"}), 404
@@ -4169,12 +4170,8 @@ def drive_google_auth():
     """Redirect to Google's OAuth consent screen."""
     if not GOOGLE_AUTH_ENABLED:
         return jsonify({"ok": False, "error": "Google sign-in is not configured on the server."}), 503
-    # Bots must clear the same challenge as register/login - the token is
-    # appended to the link by the auth modal (window.__renderTurnstile).
-    if turnstile_enforced():
-        token = (request.args.get("turnstile") or "").strip()
-        if not token or not verify_turnstile(token, _suggestion_client_ip()):
-            return redirect("/drive?auth_error=captcha", 302)
+    # OAuth relies on Google's account authentication and verified-email claim;
+    # do not make users solve the site's separate email/captcha challenge here.
     state = secrets.token_urlsafe(24)
     session["google_oauth_state"] = state
     params = {
@@ -4241,16 +4238,15 @@ def drive_google_auth_callback():
     if not email or not profile.get("email_verified"):
         return redirect("/drive?auth_error=" + urlencode({"error": "Google must provide a verified email to sign in."}), 302)
 
-    # If this Google account is already linked, sign in directly.
+    # Google's verified OAuth identity is itself the second factor: do not
+    # send these users through the site's separate email-code challenge.
     existing = flp_store.get_user_by_google_id(google_id)
     if existing:
-        if email:
-            flp_store.update_profile(existing["uid"], {"email": email, "email_verified": True})
-        else:
-            return redirect("/drive?auth_error=" + urlencode({"error": "Google did not return an email for this account."}), 302)
-        _pending_logins[existing["uid"]] = {"method": "email", "code": None, "expiry": time.time() + 15 * 60, "attempts": 0, "last_sent": 0}
-        session["google_pending_username"] = existing["username"]
-        return redirect("/drive?google_code=1", 302)
+        flp_store.update_profile(existing["uid"], {"email": email, "email_verified": True})
+        session["drive_uid"] = existing["uid"]
+        session["google_profile_setup"] = True
+        session.pop("google_pending_username", None)
+        return redirect(f"/drive/u/{existing['username']}", 302)
 
     # Otherwise, link to an existing account by email, or auto-create one.
     linked = None
@@ -4262,19 +4258,14 @@ def drive_google_auth_callback():
         # Google proved the email - mark it verified.
         if email:
             flp_store.update_profile(linked["uid"], {"email": email, "email_verified": True})
-        _pending_logins[linked["uid"]] = {"method": "email", "code": None, "expiry": time.time() + 15 * 60, "attempts": 0, "last_sent": 0}
-        session["google_pending_username"] = linked["username"]
-        return redirect("/drive?google_code=1", 302)
+        session["drive_uid"] = linked["uid"]
+        session["google_profile_setup"] = True
+        session.pop("google_pending_username", None)
+        return redirect(f"/drive/u/{linked['username']}", 302)
 
-    # Auto-create an account. Username derived from the Google name (falling
-    # back to email/id), and the Google display name + email are stored so the
-    # profile isn't just the raw email local-part.
-    g_name = (profile.get("name") or profile.get("given_name") or "").strip()
-    base_name = re.sub(r"[^A-Za-z0-9._-]", "", g_name)[:24] if g_name else ""
-    if not base_name:
-        base_name = re.sub(r"[^A-Za-z0-9._-]", "", email.split("@")[0])[:24] if email else ("g" + google_id[-8:])
-    if not base_name:
-        base_name = "user" + google_id[-6:]
+    # Auto-create with a non-identifying username. Never publish the Google
+    # profile name or email local-part as the initial public display name.
+    base_name = "user" + re.sub(r"[^A-Za-z0-9]", "", google_id[-10:])
     username = base_name
     n = 1
     while True:
@@ -4290,18 +4281,10 @@ def drive_google_auth_callback():
     if err or not user:
         return redirect("/drive?auth_error=" + urlencode({"error": err or "Could not create account."}), 302)
     flp_store.link_google_id(user["uid"], google_id)
-    # Store the Google display name + email privately (email is never shown publicly).
-    prof_fields = {}
-    if g_name:
-        prof_fields["display_name"] = g_name
-    if email:
-        prof_fields["email"] = email
-        prof_fields["email_verified"] = True   # Google already verified it
-    if prof_fields:
-        flp_store.update_profile(user["uid"], prof_fields)
-    _pending_logins[user["uid"]] = {"method": "email", "code": None, "expiry": time.time() + 15 * 60, "attempts": 0, "last_sent": 0}
-    session["google_pending_username"] = user["username"]
-    return redirect("/drive?google_code=1", 302)
+    flp_store.update_profile(user["uid"], {"email": email, "email_verified": True})
+    session["drive_uid"] = user["uid"]
+    session["google_profile_setup"] = True
+    return redirect(f"/drive/u/{user['username']}", 302)
 
 
 def _find_user_by_email(email):
@@ -4409,6 +4392,8 @@ def drive_profile_save():
         return jsonify({"ok": False, "error": "Nothing to save."}), 400
     if not flp_store.update_profile(user["uid"], fields):
         return jsonify({"ok": False, "error": "Could not save your profile."}), 500
+    if data.get("done"):
+        session.pop("google_profile_setup", None)
     return jsonify({"ok": True, "username": rename_to or user["username"]})
 
 
