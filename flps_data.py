@@ -2266,7 +2266,9 @@ def process_flp_data(flps, overrides=None, drive_ids=None, vocals_files=None):
                 if title or url:
                     kind = "instrumental" if str(track.get("kind") or "track").casefold() == "instrumental" else "track"
                     soundcloud_tracks.append({"title": title, "url": url, "kind": kind,
-                                              "cover": cover_url, "aliases": aliases})
+                                              "cover": cover_url, "aliases": aliases,
+                                              "instrumental_url": str(track.get("instrumental_url") or "").strip()[:500],
+                                              "instrumental_filename": str(track.get("instrumental_filename") or "").strip()[:300]})
         primary_track_cover = ov.get("primary_track_cover") or (cover if not soundcloud_tracks else "")
         if sc and sc not in sc_links:
             sc_links.insert(0, sc)
