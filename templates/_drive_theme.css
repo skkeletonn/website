@@ -149,7 +149,8 @@ body {
 .foot .wrap { border-color: var(--line); }
 .foot a:hover { color: var(--btn); }
 
-.back:not(a) { background: rgba(4,7,5,.76); }
+.back:not(a) { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(4,7,5,.76); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); opacity: 0; visibility: hidden; transition: opacity .35s,visibility .35s; }
+.back.open { opacity: 1; visibility: visible; }
 .modal { color: var(--text); background: #171c19; border: 1px solid var(--line); box-shadow: 0 40px 100px rgba(0,0,0,.65); }
 .modal input, .modal textarea, .gate input, .editable input[type=text], .editable textarea, .reason-in, .ov-form input, .ov-form select, .ov-form textarea, .reason, .import-area textarea { color: var(--text); background: #101512; border-color: #364139; }
 .modal input::placeholder, .modal textarea::placeholder, .gate input::placeholder, .editable input::placeholder, .editable textarea::placeholder, .reason-in::placeholder, .ov-form input::placeholder, .import-area textarea::placeholder { color: #839087; }
