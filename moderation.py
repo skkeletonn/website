@@ -418,8 +418,16 @@ def check_request_value(kind, value, flp_id=None):
             kind = str(track.get("kind") or "track").casefold()
             if kind not in ("track", "instrumental"):
                 return None, "Version type must be track or instrumental."
+            instrumental_url = str(track.get("instrumental_url") or "").strip()
+            if instrumental_url:
+                instrumental_url, why = clean_soundcloud_url(instrumental_url)
+                if why:
+                    return None, why
+            instrumental_filename = re.sub(r"[\\\\/:*?\"<>|]+", "_", str(track.get("instrumental_filename") or "").strip())[:300]
             cleaned.append({"title": title, "url": url, "cover": cover,
-                            "aliases": safe_aliases, "kind": kind})
+                            "aliases": safe_aliases, "kind": kind,
+                            "instrumental_url": instrumental_url,
+                            "instrumental_filename": instrumental_filename})
         return json.dumps(cleaned, ensure_ascii=False), None
     if kind == "alt_titles":
         titles = [re.sub(r"\s+", " ", line).strip() for line in value.splitlines() if line.strip()]
