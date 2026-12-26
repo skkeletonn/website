@@ -4244,7 +4244,7 @@ def drive_google_auth_callback():
     if existing:
         flp_store.update_profile(existing["uid"], {"email": email, "email_verified": True})
         session["drive_uid"] = existing["uid"]
-        session["google_profile_setup"] = True
+        session["google_profile_setup"] = not bool((flp_store.get_profile(existing["uid"]) or {}).get("profile_done") or (flp_store.get_profile(existing["uid"]) or {}).get("display_name"))
         session.pop("google_pending_username", None)
         return redirect(f"/drive/u/{existing['username']}", 302)
 
@@ -4259,7 +4259,7 @@ def drive_google_auth_callback():
         if email:
             flp_store.update_profile(linked["uid"], {"email": email, "email_verified": True})
         session["drive_uid"] = linked["uid"]
-        session["google_profile_setup"] = True
+        session["google_profile_setup"] = not bool((flp_store.get_profile(linked["uid"]) or {}).get("profile_done") or (flp_store.get_profile(linked["uid"]) or {}).get("display_name"))
         session.pop("google_pending_username", None)
         return redirect(f"/drive/u/{linked['username']}", 302)
 
